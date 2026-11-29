@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -402,6 +403,40 @@ public class EntityExtractionService {
   }
 
   /** 某个库的字典（透出去给探针/测试查"这个库配了什么"）。 */
+  /**
+   * 试抽：按当前字典与规则跑一遍，但**一行都不写库**。
+   *
+   * <p>★ 为什么要它：改完机构后缀或人名清单，想知道「新的配置在这篇文档上会抽出什么」， 现在只有两个办法 —— 传一遍资料（污染库）或整库重建（几分钟且会替换掉现有结果）。
+   * 试抽把这两件事分开：先看，满意了再重建。
+   *
+   * <p>★ 它跑的是**与真实抽取同一条路径**（{@code mergeRuleEntities} + {@code recognizer.relations}），
+   * 不是"另写一个简化版"—— 那种版本给出的结果会和重建对不上，比没有更糟。
+   */
+  public Preview preview(UUID kbId, String text) {
+    if (text == null || text.isBlank()) {
+      return new Preview(List.of(), List.of());
+    }
+    List<EntityRecognizer.Recognized> found =
+        mergeRuleEntities(recognizer.recognize(kbId, text), text, kbId);
+    List<EntityRecognizer.Relation> relations = recognizer.relations(text, found);
+    return new Preview(
+        found.stream()
+            .map(r -> new PreviewEntity(r.type(), r.name(), r.confidence()))
+            .collect(Collectors.toList()),
+        relations.stream()
+            .map(r -> new PreviewRelation(r.type(), r.from(), r.to()))
+            .collect(Collectors.toList()));
+  }
+
+  /** 试抽出来的一个实体（与落库时同源，只是不写）。 */
+  public record PreviewEntity(String type, String name, double confidence) {}
+
+  /** 试抽出来的一个关系。 */
+  public record PreviewRelation(String type, String from, String to) {}
+
+  /** 试抽结果。 */
+  public record Preview(List<PreviewEntity> entities, List<PreviewRelation> relations) {}
+
   public EntityExtractor.Dictionary dictionaryOf(UUID kbId) {
     return dictionaryPort.dictionaryOf(kbId);
   }

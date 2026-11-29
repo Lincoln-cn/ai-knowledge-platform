@@ -1,18 +1,22 @@
 package cn.lincoln.aiplatform.knowledge.web;
 
 import cn.lincoln.aiplatform.knowledge.application.EntityCatalogService;
+import cn.lincoln.aiplatform.knowledge.application.EntityExtractionService;
 import cn.lincoln.aiplatform.knowledge.application.EntityGraphRebuildService;
 import cn.lincoln.aiplatform.knowledge.domain.ExtractionRunRepository.ExtractionRun;
+import cn.lincoln.aiplatform.knowledge.domain.SegmentRepository;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.web.ApiResponse;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,10 +40,18 @@ public class EntityCatalogController {
 
   private final EntityCatalogService catalog;
   private final EntityGraphRebuildService rebuilds;
+  private final EntityExtractionService extractions;
+  private final SegmentRepository segments;
 
-  public EntityCatalogController(EntityCatalogService catalog, EntityGraphRebuildService rebuilds) {
+  public EntityCatalogController(
+      EntityCatalogService catalog,
+      EntityGraphRebuildService rebuilds,
+      EntityExtractionService extractions,
+      SegmentRepository segments) {
     this.catalog = catalog;
     this.rebuilds = rebuilds;
+    this.extractions = extractions;
+    this.segments = segments;
   }
 
   /**
@@ -128,6 +140,30 @@ public class EntityCatalogController {
   }
 
   /** 重建历史（最新在前），界面上的「上次重建于」用它。 */
+  /**
+   * 试抽：按当前配置跑一遍抽取，**不写库**。
+   *
+   * <p>两种输入：贴一段文本（{@code text}），或指定库里的一篇文档（{@code documentId}，取它的全部分段）。 后者更接近真实效果 —— 真实抽取就是按分段跑的。
+   *
+   * <p>★ 权限点 {@code knowledge:view}：它不改任何数据，与"看重抽结果"是同一件事。
+   */
+  @PostMapping("/entity-graph/preview")
+  @PreAuthorize("hasAuthority('knowledge:view')")
+  public ApiResponse<EntityExtractionService.Preview> preview(
+      @PathVariable UUID kbId, @RequestBody PreviewBody body) {
+    String text = body.text();
+    if (body.documentId() != null) {
+      text =
+          segments.findByDocumentId(body.documentId()).stream()
+              .map(segment -> segment.content())
+              .collect(Collectors.joining("\n"));
+    }
+    return ApiResponse.ok(extractions.preview(kbId, text));
+  }
+
+  /** 试抽的入参：两者给一个即可，都给了以 {@code documentId} 为准。 */
+  public record PreviewBody(UUID documentId, String text) {}
+
   @GetMapping("/entity-graph/runs")
   @PreAuthorize("hasAuthority('knowledge:view')")
   public ApiResponse<List<ExtractionRun>> runs(@PathVariable UUID kbId) {

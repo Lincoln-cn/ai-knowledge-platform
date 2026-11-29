@@ -306,4 +306,33 @@ class EntityExtractionServiceTest {
       svc.shutdown();
     }
   }
+
+  @Test
+  @DisplayName("试抽只算不写：仓储与提及、关系都被调用一次都不许")
+  void previewDoesNotWriteAnything() {
+    EntityRepository repo = mock(EntityRepository.class);
+    EntityMentionRepository mentions = mock(EntityMentionRepository.class);
+    EntityRelationRepository relations = mock(EntityRelationRepository.class);
+    EntityRecognizer rec =
+        recognizerOf(
+            Map.of(
+                "综合部隶属财务资产部。",
+                List.of(
+                    new EntityRecognizer.Recognized("ORG", "综合部", 0.9),
+                    new EntityRecognizer.Recognized("ORG", "财务资产部", 0.9))));
+
+    EntityExtractionService service =
+        new EntityExtractionService(
+            rec, repo, mock(EntityDictionaryPort.class), mentions, relations);
+
+    EntityExtractionService.Preview preview = service.preview(KB, "综合部隶属财务资产部。");
+
+    assertThat(preview.entities())
+        .extracting(EntityExtractionService.PreviewEntity::name)
+        .contains("综合部", "财务资产部");
+    // ★ 这条是判据的全部意义：试抽的价值在于「先看，不落库」。
+    //   只要有一次 insertAll / deleteByDocument 走过去，它就会偷偷改掉库里的东西，
+    //   而调用方（界面上的「试抽」按钮）本意只是看看。
+    org.mockito.Mockito.verifyNoInteractions(repo, mentions, relations);
+  }
 }
