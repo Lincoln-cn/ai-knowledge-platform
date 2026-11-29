@@ -102,6 +102,14 @@ public interface DocumentRepository {
   List<Document> findAllByKbId(UUID kbId);
 
   /**
+   * 这个库里所有未删除文档的 id —— <b>不看调用者的密级上限、不看归属</b>。
+   *
+   * <p>★ 只给全库动作（重建图谱）用。原因不是"方便"，而是正确性：重建会先清空整个库的实体再逐篇 重抽，如果取文档这一步按调用者密级过滤，一个低密级管理员点一次重建，就会把高密级文档的实体
+   * <b>删掉且不重抽</b> —— 界面上只表现为"实体变少了"。
+   */
+  List<UUID> allIdsOf(UUID kbId);
+
+  /**
    * 与 {@link #findByKbId} 同条件的总数。★ 过滤之后的数，不能是表行数。
    *
    * <p>★ 必须与列表<strong>同一份谓词、同一个 orgFilter</strong>：两处各拼一遍会出现 "页里有 3 条、total 说 7 条"那种没人会怀疑的读数（{@code

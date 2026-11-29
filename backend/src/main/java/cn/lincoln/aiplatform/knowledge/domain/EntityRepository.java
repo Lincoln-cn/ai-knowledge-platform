@@ -66,4 +66,12 @@ public interface EntityRepository {
 
   /** 一条待写入的实体。 */
   record Candidate(String type, String name, String source, double confidence) {}
+
+  /**
+   * 清掉这个库的全部实体（重建图谱时用）。
+   *
+   * <p>★ 只在"整库重算"时调 —— 平时的重抽是按文档 {@code deleteByDocument}，那一条会保住别的文档的成果。
+   * 整库清空是重建语义：这次算出来的就是全部，不清就会与上一版混在一起。
+   */
+  int deleteAll(UUID kbId);
 }

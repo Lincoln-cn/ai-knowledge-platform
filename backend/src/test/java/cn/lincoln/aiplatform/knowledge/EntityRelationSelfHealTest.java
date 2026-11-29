@@ -201,6 +201,12 @@ class EntityRelationSelfHealTest {
 
   /** 本类不验出处，段 id 传 null 已经让抽取服务跳过 mention；实现仍要能构造。 */
   private static final class NoMentions implements EntityMentionRepository {
+
+    @Override
+    public int deleteAll(java.util.UUID kbId) {
+      return 0;
+    }
+
     private final Map<UUID, List<UUID>> byEntity = new LinkedHashMap<>();
 
     @Override

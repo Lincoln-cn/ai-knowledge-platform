@@ -114,4 +114,9 @@ public class JdbcEntityMentionRepository implements EntityMentionRepository {
         kbId);
     return out;
   }
+
+  @Override
+  public int deleteAll(UUID kbId) {
+    return jdbc.update("delete from kb_entity_mention where kb_id = ?", kbId);
+  }
 }

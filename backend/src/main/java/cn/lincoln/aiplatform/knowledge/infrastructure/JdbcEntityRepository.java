@@ -181,4 +181,9 @@ public class JdbcEntityRepository implements EntityRepository {
             kbId);
     return n == null ? 0 : n;
   }
+
+  @Override
+  public int deleteAll(UUID kbId) {
+    return jdbc.update("delete from kb_entity where kb_id = ?", kbId);
+  }
 }

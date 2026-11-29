@@ -80,4 +80,12 @@ public interface JpaDocumentRepository
   List<Document> findStalePendingParse(
       @Param("status") cn.lincoln.aiplatform.knowledge.domain.DocumentStatus status,
       @Param("cutoff") java.time.Instant cutoff);
+
+  /**
+   * 这个库里还没被软删的文档 id（**不看密级、不看归属**）。
+   *
+   * <p>★ 只给"全库动作"用（重建图谱、重新向量化）。按调用者的密级上限过滤会让一次重建变成 "更高密级的文档被清掉、又没被重抽"—— 数据直接丢，而且界面上只会显示"实体变少了"。
+   */
+  @Query("select d.id from Document d where d.kbId = :kbId and d.deletedAt is null")
+  List<UUID> findIdsByKbId(@Param("kbId") UUID kbId);
 }

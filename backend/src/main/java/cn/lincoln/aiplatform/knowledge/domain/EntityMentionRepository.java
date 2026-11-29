@@ -60,4 +60,7 @@ public interface EntityMentionRepository {
 
   /** 一条待写入的关联。 */
   record Mention(UUID entityId, UUID kbId, UUID documentId, UUID segmentId) {}
+
+  /** 清掉这个库的全部提及（重建图谱时用 —— 提及是实体与分段的桥，不清会留下指向已删实体的行）。 */
+  int deleteAll(UUID kbId);
 }

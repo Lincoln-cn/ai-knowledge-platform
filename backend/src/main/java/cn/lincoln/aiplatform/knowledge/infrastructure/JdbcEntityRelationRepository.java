@@ -255,4 +255,9 @@ public class JdbcEntityRelationRepository implements EntityRelationRepository {
     ordered.removeAll(entityIds);
     return new ArrayList<>(ordered);
   }
+
+  @Override
+  public int deleteAll(UUID kbId) {
+    return jdbc.update("delete from kb_relation where kb_id = ?", kbId);
+  }
 }

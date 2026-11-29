@@ -79,6 +79,13 @@ public class DocumentRepositoryAdapter implements DocumentRepository {
   }
 
   @Override
+  public List<UUID> allIdsOf(UUID kbId) {
+    // ★ 故意走 jpa 的裸查询：filter(...) 里带着"当前用户的密级上限"，异步重建线程没有身份，
+    //   走它必然一行都取不到（2026-11-29 实测事故：重建把 913 条实体清空了、0 篇文档被重抽）。
+    return jpa.findIdsByKbId(kbId);
+  }
+
+  @Override
   public List<Document> findAllByKbId(UUID kbId) {
     // ★ 遍历整库的动作（重新向量化）**不按归属过滤**：过滤会把待补归属的文档静默排除在动作之外
     return jpa.findAll(filter(kbId, OrgAssignment.ANY), sort());

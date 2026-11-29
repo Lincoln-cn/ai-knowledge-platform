@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.knowledge;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cn.lincoln.aiplatform.knowledge.infrastructure.JdbcExtractionRunRepository;
 import cn.lincoln.aiplatform.support.PostgresImage;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -95,6 +96,29 @@ class ExtractionRunTest {
             jdbc.queryForObject(
                 "select count(*) from kb_extraction_run where kb_id = ?", Integer.class, kb))
         .isEqualTo(4);
+  }
+
+  /**
+   * 切换版本时，原来那条 ACTIVE 必须变成 RETIRED。
+   *
+   * <p>这两步在同一个事务里、并且顺序不能反：先退休旧的、再切新的。反过来的话会撞"每库至多一个 ACTIVE"的唯一索引 —— 用户看到的是"重建失败"，而实际上数据都是好的，只是顺序问题。
+   */
+  @Test
+  void activatingARunRetiresThePreviousOne() {
+    JdbcExtractionRunRepository runs = new JdbcExtractionRunRepository(jdbc);
+
+    UUID old = runs.start(kb, "UPLOAD", "rules+v1", "null");
+    runs.activate(old);
+    // 模拟"跑过一次、已经切成当前版本"的状态。
+    UUID fresh = runs.start(kb, "REBUILD", "rules+v2", "null");
+    runs.activate(fresh);
+
+    assertThat(runs.active(kb).orElseThrow().id()).as("当前版本换成新的那条").isEqualTo(fresh);
+    assertThat(
+            jdbc.queryForObject(
+                "select status from kb_extraction_run where id = ?", String.class, old))
+        .as("旧的那条必须是 RETIRED —— 否则它还会被当成「当前版本」，两条并存")
+        .isEqualTo("RETIRED");
   }
 
   /**

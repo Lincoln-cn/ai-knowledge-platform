@@ -151,4 +151,7 @@ public interface EntityRelationRepository {
       UUID documentId,
       UUID segmentId,
       double confidence) {}
+
+  /** 清掉这个库的全部关系边（重建图谱时用，理由同 {@link #deleteAll}）。 */
+  int deleteAll(UUID kbId);
 }
