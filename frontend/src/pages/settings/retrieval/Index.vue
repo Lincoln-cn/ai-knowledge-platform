@@ -173,6 +173,57 @@
         </div>
       </section>
 
+
+      <!-- ── ④ 实测读数（只读 · 数据来自已完成的对话） ───────────────── -->
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="card-title">最近实测</div>
+            <div class="micro muted">
+              已完成的对话里，检索每一段实际花了多久。看 p95 而不是平均 —— 平均值会被大量 0ms 的段稀释成一个好看但不真的数。
+            </div>
+          </div>
+          <div class="panel-actions">
+            <el-radio-group v-model="statsDays" size="small" @change="loadStats">
+              <el-radio-button :value="7">7 天</el-radio-button>
+              <el-radio-button :value="30">30 天</el-radio-button>
+            </el-radio-group>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div v-if="statsLoading" class="micro muted">读…</div>
+          <div v-else-if="!stats?.stages.length" class="micro muted">
+            最近 {{ statsDays }} 天还没有读数 —— 带读数的对话跑过一轮之后再来
+            <template v-if="stats">（窗口内带读数的消息 {{ stats.measuredMessages }} 条）</template>
+          </div>
+          <template v-else>
+            <div class="micro muted stats-note">
+              窗口内带读数的消息 {{ stats!.measuredMessages }} 条。各阶段是并列的，这一列不能相加。
+            </div>
+            <el-table :data="stats!.stages" size="small" class="stats-table">
+              <el-table-column prop="name" label="阶段" min-width="140" />
+              <el-table-column prop="samples" label="样本" width="90" align="right" />
+              <el-table-column label="p50" width="100" align="right">
+                <template #default="{ row }">{{ msText(row.p50Ms) }}</template>
+              </el-table-column>
+              <el-table-column label="p95" width="100" align="right">
+                <template #default="{ row }">
+                  <span :class="{ warn: row.p95Ms >= 1000 }">{{ msText(row.p95Ms) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="最长" width="100" align="right">
+                <template #default="{ row }">{{ msText(row.maxMs) }}</template>
+              </el-table-column>
+              <template #empty>
+                <div class="micro muted">
+                  {{ statsDays }} 天窗口内还没有带读数的消息 —— 对话跑过一轮之后，这里会按阶段列出 p50 / p95 / 最长。
+                </div>
+              </template>
+            </el-table>
+          </template>
+        </div>
+      </section>
+
       <div class="page-foot">
         <span v-if="!canEdit" class="micro muted">
           只读：需要「检索引擎调参」权限（platform:retrieval:manage）
@@ -196,8 +247,10 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import {
   getEngineSettings,
+  getRetrievalStageStats,
   updateEngineSettings,
-  type RetrievalEngineSettingsUpdate
+  type RetrievalEngineSettingsUpdate,
+  type RetrievalStageReport
 } from '@/api/retrieval'
 import { ApiError } from '@/api/types'
 import { PERM } from '@/constants/permissions'
@@ -299,7 +352,40 @@ async function save() {
   }
 }
 
-onMounted(load)
+/* ──────────────────── ④ 实测读数（只读） ──────────────────── */
+
+/**
+ * 窗口天数。
+ *
+ * ★ 只给 7 / 30 两档：再细的区间在"样本不够"的时候读不出 p95（几个数算出来的 p95 只是个更大的数），
+ *   给太多档位反而会让人对着 3 条样本的 p95 做决定。
+ */
+const statsDays = ref(7)
+const stats = ref<RetrievalStageReport | null>(null)
+const statsLoading = ref(false)
+
+async function loadStats() {
+  if (!canEdit.value) return
+  statsLoading.value = true
+  try {
+    stats.value = await getRetrievalStageStats(statsDays.value)
+  } catch {
+    // ★ 读不到就不显示：这是"锦上添花"的一块，不该因为它报错而挡住调参
+    stats.value = null
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+/** 毫秒转人话：过了 1 秒就换成秒，否则读数字更直观。 */
+function msText(ms: number) {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`
+}
+
+onMounted(async () => {
+  await load()
+  await loadStats()
+})
 </script>
 
 <style scoped>
@@ -308,5 +394,20 @@ onMounted(load)
    曾经把这些类写进 chat 页的 scoped 里，结果本页拿到的是空类：字段挤成一列。 */
 .warn-text {
   color: var(--color-warn);
+}
+
+/* ── ④ 实测读数 ───────────────────────────────────────────────── */
+.panel-actions {
+  margin-left: auto;
+}
+
+.stats-note {
+  margin-bottom: var(--space-2);
+}
+
+/* ★ 过 1 秒的 p95 用醒目色：那一段就是"用户等在那儿"的地方 */
+.stats-table .warn {
+  color: var(--color-warn);
+  font-weight: 500;
 }
 </style>

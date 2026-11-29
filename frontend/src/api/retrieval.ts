@@ -222,3 +222,41 @@ export const getEngineSettings = () =>
 
 export const updateEngineSettings = (body: RetrievalEngineSettingsUpdate) =>
   request<RetrievalEngineSettings>({ method: 'PUT', url: '/retrieval/settings', body })
+
+/* ──────────────────── 分段耗时聚合（只读 · 第 3 部分） ──────────────────── */
+
+/**
+ * 一个分段名在窗口内的分布。
+ *
+ * ★ 为什么给的是 p50/p95/max 而不是平均：用户感受到的"慢"是尾巴。
+ *   平均值会被大量 0ms 的段（没命中的实体扩召回）稀释成一个很好看的数，而那就把这个功能的意义抹掉了。
+ */
+export interface RetrievalStageStat {
+  name: string
+  /** 窗口内出现次数（不是消息条数 —— 一条消息里同一段只记一次） */
+  samples: number
+  p50Ms: number
+  p95Ms: number
+  maxMs: number
+}
+
+export interface RetrievalStageReport {
+  days: number
+  /** 窗口内**带读数**的消息条数。没测过的不进这个数，也不进上面那些百分位的分母 */
+  measuredMessages: number
+  /** 按 p95 倒序 */
+  stages: RetrievalStageStat[]
+}
+
+/**
+ * 最近若干天的检索分段耗时（`GET /conversations/retrieval-stats`）。
+ *
+ * ★ 路径挂在 `conversations` 下而不是 `retrieval` 下：数据在 `cv_message`，
+ *   而后端 `retrieval` 模块不得依赖 `conversation`（模块金丝雀守的那条分层边）。
+ */
+export const getRetrievalStageStats = (days = 7) =>
+  request<RetrievalStageReport>({
+    method: 'GET',
+    url: '/conversations/retrieval-stats',
+    query: { days }
+  })
