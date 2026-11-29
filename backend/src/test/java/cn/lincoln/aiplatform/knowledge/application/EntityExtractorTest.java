@@ -244,4 +244,19 @@ class EntityExtractorTest {
                 + "（2026-11-29 实测：库里还剩「规范公司」「评估内部」两条，而模型的同名写法已被挡住）")
         .noneMatch(c -> "ORG".equals(c.type()) && "规范公司".equals(c.name()));
   }
+
+  @org.junit.jupiter.api.Test
+  void namesStartingWithGuoSurviveUnlessTheyAreFragments() {
+    var suffixes = java.util.List.of("部", "科", "室", "中心", "公司", "集团", "局", "委员会", "领导小组");
+    // 真机构：国务院/国有/国家 之后跟的是政务词，必须留下
+    org.assertj.core.api.Assertions.assertThat(EntityExtractor.tidyOrgName("国有独资公司", suffixes))
+        .as("「国有…」是真机构 —— 把「国」当首字黑名单会一次砍掉九条（2026-11-29 黄金集实测 87.1%）")
+        .isEqualTo("国有独资公司");
+    org.assertj.core.api.Assertions.assertThat(EntityExtractor.tidyOrgName("国务院财政部", suffixes))
+        .isEqualTo("国务院财政部");
+    // 片段：从「中华人民共和国财政部」中间切出来的，必须丢
+    org.assertj.core.api.Assertions.assertThat(EntityExtractor.tidyOrgName("国财政部", suffixes))
+        .as("「国财政」不是任何机构 —— 它是长名字被切掉前半的残片")
+        .isNull();
+  }
 }
