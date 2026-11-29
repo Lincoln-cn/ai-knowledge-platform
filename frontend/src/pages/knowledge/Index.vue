@@ -266,6 +266,7 @@
           <EntityGraphPanel
             v-else-if="activeTab === 'entities'"
             :kb-id="openedKb.id"
+            :can-manage="canManage"
             @goto-segment="gotoSegments"
           />
           <EntityMergePanel

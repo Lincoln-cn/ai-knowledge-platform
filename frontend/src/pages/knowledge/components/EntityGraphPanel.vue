@@ -16,6 +16,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
+import EntityQualityPanel from './EntityQualityPanel.vue'
 import {
   getEntities,
   getEntityGraph,
@@ -26,10 +27,10 @@ import {
   type RelationRow
 } from '@/api/knowledge'
 
-const props = defineProps<{ kbId: string }>()
+const props = defineProps<{ kbId: string; canManage?: boolean }>()
 const emit = defineEmits<{ (e: 'goto-segment', documentId: string): void }>()
 
-const view = ref<'entities' | 'relations' | 'graph'>('entities')
+const view = ref<'entities' | 'relations' | 'graph' | 'quality'>('entities')
 const loading = ref(false)
 const graph = ref<EntityGraph | null>(null)
 
@@ -191,6 +192,19 @@ const loadRelations = async () => {
 /** 换筛选条件要回到第 1 页 —— 否则会停在"第 7 页，共 2 页"这种空页上。 */
 const onEntityFilterChanged = () => {
   entityPage.value = 1
+  loadEntities()
+}
+
+/**
+ * 从质量页点一条违规跳过来看它。
+ *
+ * 走"把名字填进搜索框"这条最省事的路：实体列表本来就按名字过滤，而"按 id 定位单条"
+ * 要再加一个查询参数与它的分页语义 —— 那会让分页器多一种"按 id 时不分页"的状态。
+ */
+const onGotoEntity = (name: string) => {
+  entityKeyword.value = name
+  entityPage.value = 1
+  view.value = 'entities'
   loadEntities()
 }
 
@@ -492,6 +506,9 @@ watch([() => view.value, () => graph.value], async () => {
         <button type="button" class="view-btn" :class="{ on: view === 'graph' }" @click="view = 'graph'">
           图谱
         </button>
+        <button type="button" class="view-btn" :class="{ on: view === 'quality' }" @click="view = 'quality'">
+          质量
+        </button>
         <el-button size="small" :loading="loading" data-test="eg-refresh" @click="load">刷新</el-button>
       </div>
     </header>
@@ -672,6 +689,13 @@ watch([() => view.value, () => graph.value], async () => {
         :total="Number(relationTotal)"
         @current-change="loadRelations"
         @size-change="loadRelations"
+      />
+
+      <EntityQualityPanel
+        v-if="view === 'quality'"
+        :kb-id="kbId"
+        :can-manage="props.canManage === true"
+        @goto-entity="onGotoEntity"
       />
 
       <div v-if="view === 'graph'" class="graph-wrap">

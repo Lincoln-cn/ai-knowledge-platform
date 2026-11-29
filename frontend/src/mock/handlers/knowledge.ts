@@ -153,6 +153,8 @@ const relationRowsOf = (kbId: string) => {
   })
 }
 
+let rebuildStartedAt = Date.now()
+
 export const knowledgeRoutes: MockRoute[] = [
   [
     'GET',
@@ -403,6 +405,123 @@ export const knowledgeRoutes: MockRoute[] = [
         total: withSource.length,
         page,
         size
+      }
+    }
+  ],
+  [
+    'GET',
+    '/knowledge-bases/:kbId/entity-graph/issues',
+    ({ path, token }) => {
+      findKb(path.kbId, token)
+      const issues = [
+        {
+          code: 'E4',
+          reason: '短名是长名的一部分，且多出来的那截以动词开头',
+          entityId: 'mock-issue-1',
+          type: 'ORG',
+          name: '地卫生行政部'
+        },
+        {
+          code: 'E4',
+          reason: '短名是长名的一部分，且多出来的那截以动词开头',
+          entityId: 'mock-issue-2',
+          type: 'ORG',
+          name: '者合计持有公司'
+        },
+        {
+          code: 'E1',
+          reason: '名字里含动词或功能词，几乎一定是被正则整段圈进来的',
+          entityId: 'mock-issue-3',
+          type: 'ORG',
+          name: '履行完企业内部'
+        },
+        {
+          code: 'E3',
+          reason: '剥掉机构后缀后剩下的是一个动词',
+          entityId: 'mock-issue-4',
+          type: 'ORG',
+          name: '明确公司'
+        },
+        {
+          code: 'E4',
+          reason: '短名是长名的一部分，且多出来的那截以动词开头',
+          entityId: 'mock-issue-5',
+          type: 'ORG',
+          name: '时修改国有全资公司'
+        }
+      ]
+      return { entityCount: 913, relationCount: 24, issues }
+    }
+  ],
+  [
+    'GET',
+    '/knowledge-bases/:kbId/entity-graph/runs',
+    ({ path, token }) => {
+      findKb(path.kbId, token)
+      return [
+        {
+          id: 'mock-run-1',
+          kbId: path.kbId,
+          status: 'ACTIVE',
+          trigger: 'REBUILD',
+          extractorVersion: '0.9.9',
+          documentCount: 21,
+          segmentCount: 457,
+          entityCount: 913,
+          relationCount: 24,
+          issueCount: 13,
+          startedAt: '2026-11-29T05:10:00Z',
+          finishedAt: '2026-11-29T05:16:00Z',
+          error: null
+        },
+        {
+          id: 'mock-run-0',
+          kbId: path.kbId,
+          status: 'RETIRED',
+          trigger: 'LEGACY',
+          extractorVersion: null,
+          documentCount: 21,
+          segmentCount: 457,
+          entityCount: 765,
+          relationCount: 18,
+          issueCount: 0,
+          startedAt: '2026-11-28T20:00:00Z',
+          finishedAt: null,
+          error: null
+        }
+      ]
+    }
+  ],
+  [
+    'POST',
+    '/knowledge-bases/:kbId/entity-graph/rebuild',
+    ({ path, token }) => {
+      findKb(path.kbId, token, PERM.knowledgeManage)
+      rebuildStartedAt = Date.now()
+      return { runId: 'mock-rebuild-1' }
+    }
+  ],
+  [
+    'GET',
+    '/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
+    ({ path, token }) => {
+      findKb(path.kbId, token)
+      // 3 秒跑完：够页面走一轮轮询，又不至于让人干等
+      const done = Date.now() - rebuildStartedAt > 3000
+      return {
+        id: path.runId,
+        kbId: path.kbId,
+        status: done ? 'ACTIVE' : 'RUNNING',
+        trigger: 'REBUILD',
+        extractorVersion: '0.9.9',
+        documentCount: done ? 21 : 12,
+        segmentCount: done ? 457 : 260,
+        entityCount: done ? 913 : 520,
+        relationCount: done ? 24 : 11,
+        issueCount: done ? 13 : 0,
+        startedAt: new Date(rebuildStartedAt).toISOString(),
+        finishedAt: done ? new Date().toISOString() : null,
+        error: null
       }
     }
   ],

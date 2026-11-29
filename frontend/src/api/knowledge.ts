@@ -280,3 +280,68 @@ export const saveEntityDictionary = (kbId: string, body: Partial<EntityDictionar
     path: { kbId },
     body
   })
+
+/** 一条实体质量问题（E1 长短语 / E2 跨句 / E3 后缀误伤 / E4 长短并存 / E5 类型 / E6 关系语义）。 */
+export interface EntityIssue {
+  code: string
+  reason: string
+  entityId: string
+  type: string
+  name: string
+}
+
+/** 违规清单：库里实体总数 + 关系总数 + 逐条问题。 */
+export interface EntityIssueScan {
+  entityCount: number
+  relationCount: number
+  issues: EntityIssue[]
+}
+
+/** 一次抽取运行。ACTIVE = 当前版本，RUNNING = 正在跑，RETIRED = 被新版替代，FAILED = 失败。 */
+export interface ExtractionRun {
+  id: string
+  kbId: string
+  status: 'RUNNING' | 'ACTIVE' | 'RETIRED' | 'FAILED'
+  trigger: string
+  extractorVersion: string | null
+  documentCount: number
+  segmentCount: number
+  entityCount: number
+  relationCount: number
+  issueCount: number
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+}
+
+/** 扫一遍实体与关系，把「抽错了」变成能数的东西。只读，不改库。 */
+export const getEntityIssues = (kbId: string) =>
+  request<EntityIssueScan>({
+    method: 'GET',
+    url: '/knowledge-bases/:kbId/entity-graph/issues',
+    path: { kbId }
+  })
+
+/** 最近的几次抽取运行（新的在前）。 */
+export const getExtractionRuns = (kbId: string) =>
+  request<ExtractionRun[]>({
+    method: 'GET',
+    url: '/knowledge-bases/:kbId/entity-graph/runs',
+    path: { kbId }
+  })
+
+/** 触发一次重建。同一库同时只能有一个在跑，撞上会返回 409 并带出正在跑的那个 id。 */
+export const startEntityGraphRebuild = (kbId: string) =>
+  request<{ runId: string }>({
+    method: 'POST',
+    url: '/knowledge-bases/:kbId/entity-graph/rebuild',
+    path: { kbId }
+  })
+
+/** 查一次重建的进度。 */
+export const getEntityGraphRebuild = (kbId: string, runId: string) =>
+  request<ExtractionRun>({
+    method: 'GET',
+    url: '/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
+    path: { kbId, runId }
+  })
