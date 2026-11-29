@@ -22,6 +22,7 @@
  *   契约层不掺和，否则"某些地方按秒、某些地方按毫秒"必然出现差 1000 倍的静默错误。
  */
 import { request } from '@/lib/http'
+import type { RetrievalMode } from './retrieval'
 
 /** 通用会话设置（与 `cv_chat_settings` 一一对应）。 */
 export interface ChatSettings {
@@ -58,6 +59,15 @@ export interface ChatSettings {
    * 于是「问 java hello world、答 Vue 单文件组件」——那 5 条引用全是 0.25 分。
    */
   retrievalEnabled: boolean
+  /**
+   * 召回用哪种模式（`VECTOR` / `FULLTEXT` / `HYBRID`）。
+   *
+   * ★ 只对**没绑应用的通用问答**生效；绑了应用就用应用自己的策略。
+   *   这一格以前不存在 —— 后端把 `FULLTEXT` 写死，于是"从知识库发起的对话
+   *   只走全文检索"成为一个界面上看不见的事实（向量那一路压根没跑）。
+   *   默认 `FULLTEXT` 是**迁移前的实际行为**，不是推荐值；通用场景建议 `HYBRID`。
+   */
+  retrievalMode: RetrievalMode
   /** 召回范围（知识库 id）；`null`/空 = 该用户可见的全部库（仅启用召回时生效） */
   retrievalKbIds: string[] | null
   /** 相似度下限（0~1），低于它的命中丢弃 */

@@ -748,8 +748,12 @@ public class ChatService {
     } else {
       base =
           new RetrievalParams(
-              // ★ 平台设置没有"检索模式"这一格（它只属于应用 / 知识库）⇒ 通用问答固定全文。
-              RetrievalMode.FULLTEXT,
+              // ★ 通用问答的检索模式取自 cv_chat_settings（V128）—— 此前这里写死 FULLTEXT，
+              //   于是"从知识库发起的对话只走全文"成了一个看不见的事实。
+              //   null 兜底成 FULLTEXT（迁移前的行为）：设置没读到 ≠ 该换一种检索方式。
+              policyResolver.retrievalMode() == null
+                  ? RetrievalMode.FULLTEXT
+                  : policyResolver.retrievalMode(),
               policyResolver.retrievalThreshold(),
               policyResolver.retrievalTopN(),
               // ★ 通用问答没有"无引用策略"这一格 ⇒ 保持既有行为（自由回答）。

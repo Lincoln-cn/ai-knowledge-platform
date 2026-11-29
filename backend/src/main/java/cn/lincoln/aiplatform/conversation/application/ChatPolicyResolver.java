@@ -160,6 +160,18 @@ public class ChatPolicyResolver {
   }
 
   /**
+   * 通用问答用哪种检索模式。
+   *
+   * <p>★ 这一格以前不存在，{@code ChatService.effectiveRetrieval} 直接把 {@code FULLTEXT} 写死， 注释理由是"模式只属于应用 /
+   * 知识库"。结果是<b>从知识库发起的对话永远只走全文</b>， 而界面上既没有这一项、也没有"向量那一路没跑"的提示 —— 用户看到的召回比设计的窄，却无从发现。
+   *
+   * @return 检索模式（VECTOR / FULLTEXT / HYBRID）；库里的列 not null，正常不会为 {@code null}
+   */
+  public cn.lincoln.aiplatform.platform.retrieval.RetrievalMode retrievalMode() {
+    return settings.get().retrievalMode();
+  }
+
+  /**
    * @return 相似度下限（0~1），低于它的命中丢弃
    */
   public double retrievalThreshold() {

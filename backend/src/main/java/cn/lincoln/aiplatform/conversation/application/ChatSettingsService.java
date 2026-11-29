@@ -71,6 +71,12 @@ public class ChatSettingsService {
             command.systemPrompt(),
             command.prologue(),
             Boolean.TRUE.equals(command.retrievalEnabled()),
+            // ★ 没传 = 保持 FULLTEXT（迁移前的实际行为），不是 parse 的 HYBRID 默认 ——
+            //   老调用方只改别的字段时，不该顺带把检索模式换掉。
+            command.retrievalMode() == null || command.retrievalMode().isBlank()
+                ? cn.lincoln.aiplatform.platform.retrieval.RetrievalMode.FULLTEXT
+                : cn.lincoln.aiplatform.platform.retrieval.RetrievalMode.parse(
+                    command.retrievalMode()),
             command.retrievalKbIds(),
             command.retrievalThreshold() == null ? 0.3 : command.retrievalThreshold(),
             command.retrievalTopN() == null ? 5 : command.retrievalTopN(),
@@ -122,6 +128,7 @@ public class ChatSettingsService {
       String systemPrompt,
       String prologue,
       Boolean retrievalEnabled,
+      String retrievalMode,
       java.util.List<UUID> retrievalKbIds,
       Double retrievalThreshold,
       Integer retrievalTopN,

@@ -126,6 +126,16 @@
           </div>
 
           <div class="form-grid" :class="{ inert: !form.retrievalEnabled }">
+            <div class="field field-wide">
+              <label class="field-label">检索模式</label>
+              <el-segmented
+                v-model="form.retrievalMode"
+                :options="modeOptions"
+                :disabled="!canEdit || !form.retrievalEnabled"
+              />
+              <div class="field-note micro muted">{{ modeNote }}</div>
+            </div>
+
             <div class="field">
               <label class="field-label">相似度下限</label>
               <div class="range-row">
@@ -365,6 +375,7 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import { getChatSettings, saveChatSettings, type ChatSettings } from '@/api/chatSettings'
 import { listKnowledgeBases } from '@/api/knowledge'
+import type { RetrievalMode } from '@/api/retrieval'
 import { listModels } from '@/api/models'
 import { ApiError } from '@/api/types'
 import { PERM } from '@/constants/permissions'
@@ -393,9 +404,12 @@ const form = reactive<ChatSettings>({
   idleTimeoutMs: 60000,
   heartbeatIntervalMs: 20000,
   firstTokenBudgetMs: 10000,
-  systemPrompt: null,
+  systemPrompt: null,
+
   prologue: null as string | null,
   retrievalEnabled: false,
+  // ★ 默认 FULLTEXT = 迁移前的实际行为（后端那一列就是按这个默认值加的），不是推荐值
+  retrievalMode: 'FULLTEXT' as RetrievalMode,
   retrievalKbIds: null,
   retrievalThreshold: 0.3,
   retrievalTopN: 5,
@@ -425,6 +439,35 @@ const firstTokenSec = computed({
 const heartbeatViolation = computed(() => heartbeatSec.value * 3 > idleSec.value)
 
 /** 提交体（与 form 同形，去掉 updatedAt；空白提示词归一成 null） */
+/**
+ * 检索模式选项。
+ *
+ * ★ 三档的排序按"从窄到宽"：单路在前，融合在后 —— 用户读到的是"先试精确的，不行再融合"。
+ *   `FULLTEXT` 放第一不等于推荐它，它只是迁移前的实际值。
+ */
+const modeOptions: { label: string; value: RetrievalMode }[] = [
+  { label: '全文', value: 'FULLTEXT' },
+  { label: '向量', value: 'VECTOR' },
+  { label: '混合', value: 'HYBRID' }
+]
+
+/**
+ * 当前模式的解释。
+ *
+ * ★ 写"它会怎样"而不是"它是什么"：三种模式的名字对多数人没有信息量，
+ *   而"专有名词与编号靠精确匹配"这类后果能直接对上他们刚才踩的坑。
+ */
+const modeNote = computed(() => {
+  switch (form.retrievalMode) {
+    case 'VECTOR':
+      return '按语义相近召回 —— 换个说法也能命中，但编号、专有名词容易漏。'
+    case 'HYBRID':
+      return '两路都跑再融合 —— 通常最稳，代价是每轮多一次向量检索。'
+    default:
+      return '按关键词精确匹配 —— 专有名词、编号准，换个说法就命不中。这是此前的固定行为。'
+  }
+})
+
 function payload(): Omit<ChatSettings, 'updatedAt'> {
   return {
     defaultModelId: form.defaultModelId,
@@ -432,9 +475,11 @@ function payload(): Omit<ChatSettings, 'updatedAt'> {
     idleTimeoutMs: form.idleTimeoutMs,
     heartbeatIntervalMs: form.heartbeatIntervalMs,
     firstTokenBudgetMs: form.firstTokenBudgetMs,
-    systemPrompt: form.systemPrompt?.trim() ? form.systemPrompt.trim() : null,
+    systemPrompt: form.systemPrompt?.trim() ? form.systemPrompt.trim() : null,
+
     prologue: form.prologue?.trim() ? form.prologue.trim() : null,
     retrievalEnabled: form.retrievalEnabled,
+    retrievalMode: form.retrievalMode,
     retrievalKbIds: form.retrievalKbIds?.length ? form.retrievalKbIds : null,
     retrievalThreshold: form.retrievalThreshold,
     retrievalTopN: form.retrievalTopN,

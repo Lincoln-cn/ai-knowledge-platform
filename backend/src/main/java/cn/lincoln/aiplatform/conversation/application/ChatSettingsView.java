@@ -1,5 +1,6 @@
 package cn.lincoln.aiplatform.conversation.application;
 
+import cn.lincoln.aiplatform.platform.retrieval.RetrievalMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import java.util.UUID;
  * @param systemPrompt 通用问答的初始提示词（★ 空 = 不加前缀；应用会话不读它）
  * @param prologue 通用问答空态显示的**开场白**（★ 给用户看，不进 prompt；空 = 用平台默认文案）
  * @param retrievalEnabled 通用问答是否走召回（★ false = 一条引用都不检索）
+ * @param retrievalMode 召回用哪种模式（VECTOR / FULLTEXT / HYBRID）；★ 只对没绑应用的通用问答生效
  * @param retrievalKbIds 召回范围（知识库 id）；★ 空 = 该用户可见的全部库
  * @param retrievalThreshold 相似度下限，低于它的命中丢弃
  * @param retrievalTopN 召回条数上限
@@ -35,6 +37,7 @@ public record ChatSettingsView(
     String systemPrompt,
     String prologue,
     boolean retrievalEnabled,
+    RetrievalMode retrievalMode,
     List<UUID> retrievalKbIds,
     double retrievalThreshold,
     int retrievalTopN,

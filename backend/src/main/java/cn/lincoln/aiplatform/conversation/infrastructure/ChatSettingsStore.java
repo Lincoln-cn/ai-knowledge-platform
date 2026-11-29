@@ -1,6 +1,7 @@
 package cn.lincoln.aiplatform.conversation.infrastructure;
 
 import cn.lincoln.aiplatform.conversation.application.ChatSettingsView;
+import cn.lincoln.aiplatform.platform.retrieval.RetrievalMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -43,7 +44,8 @@ public class ChatSettingsStore {
         jdbc.query(
             "select default_model_id, stream_enabled, idle_timeout_ms, heartbeat_interval_ms,"
                 + " first_token_budget_ms, system_prompt, prologue, retrieval_enabled,"
-                + " retrieval_kb_ids, retrieval_threshold, retrieval_top_n, history_max_messages,"
+                + " retrieval_mode, retrieval_kb_ids, retrieval_threshold, retrieval_top_n,"
+                + " history_max_messages,"
                 + " suggestion_enabled, suggestion_count, max_output_tokens, updated_at from"
                 + " cv_chat_settings where id = ?",
             (rs, rowNum) -> {
@@ -58,6 +60,7 @@ public class ChatSettingsStore {
                   rs.getString("system_prompt"),
                   rs.getString("prologue"),
                   rs.getBoolean("retrieval_enabled"),
+                  RetrievalMode.parse(rs.getString("retrieval_mode")),
                   toUuidList(rs.getArray("retrieval_kb_ids")),
                   rs.getDouble("retrieval_threshold"),
                   rs.getInt("retrieval_top_n"),
@@ -91,7 +94,8 @@ public class ChatSettingsStore {
         jdbc.update(
             "update cv_chat_settings set default_model_id = ?, stream_enabled = ?,"
                 + " idle_timeout_ms = ?, heartbeat_interval_ms = ?, first_token_budget_ms = ?,"
-                + " system_prompt = ?, prologue = ?, retrieval_enabled = ?, retrieval_kb_ids = ?,"
+                + " system_prompt = ?, prologue = ?, retrieval_enabled = ?,"
+                + " retrieval_mode = ?, retrieval_kb_ids = ?,"
                 + " retrieval_threshold = ?, retrieval_top_n = ?, history_max_messages = ?,"
                 + " suggestion_enabled = ?, suggestion_count = ?,"
                 + " max_output_tokens = ?, updated_at = now(), updated_by = ?"
@@ -104,6 +108,9 @@ public class ChatSettingsStore {
             settings.systemPrompt(),
             settings.prologue(),
             settings.retrievalEnabled(),
+            settings.retrievalMode() == null
+                ? RetrievalMode.FULLTEXT.name()
+                : settings.retrievalMode().name(),
             settings.retrievalKbIds() == null
                 ? null
                 : settings.retrievalKbIds().toArray(new UUID[0]),
