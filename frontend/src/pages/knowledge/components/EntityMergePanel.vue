@@ -12,6 +12,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   confirmEntityMerge,
+  dismissEntityMergePair,
   listEntityMergeCandidates,
   type EntityMergeCandidate
 } from '@/api/knowledge'
@@ -87,6 +88,26 @@ const swapOne = async (row: EntityMergeCandidate) => {
   }
 }
 
+/**
+ * 判这一对「完全无关」：以后不再出现在候选里。
+ *
+ * ★ 不弹确认框：这是清理噪声的高频动作，每条都弹一次会让「逐条看完」变得比忽略更累。
+ * 代价是误点没有撤销入口（留缝：清 `kb_entity_merge_dismiss` 里那一行即可，见提交说明）。
+ * 所以提示语要把后果说清，而不是只说「成功」。
+ */
+const dismissOne = async (row: EntityMergeCandidate) => {
+  busy.value = row.mergeId
+  try {
+    await dismissEntityMergePair(props.kbId, row.keepId, row.mergeId)
+    ElMessage.success(`已判为无关：「${row.keepName}」与「${row.mergeName}」不会再出现在这里`)
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || '标记失败')
+  } finally {
+    busy.value = ''
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -99,6 +120,7 @@ onMounted(load)
           候选来自两种依据：<strong>描述属性一致</strong>，或<strong>一个名字包含另一个</strong>
           （简称与全称、带限定词的写法）。两者都只说明<strong>可能</strong>是同一个实体。
           确认后只写一条别名，<strong>不删除任何实体行</strong> —— 合错了把别名去掉就行。
+          看着不相干的点<strong>无关</strong>，这一对以后不再出现。
         </p>
       </div>
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
@@ -137,7 +159,7 @@ onMounted(load)
           <span class="reason">{{ row.reason }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="200" align="right">
+      <el-table-column label="操作" width="268" align="right">
         <template #default="{ row }">
           <el-button
             size="small"
@@ -149,6 +171,14 @@ onMounted(load)
           </el-button>
           <el-button size="small" :loading="busy === row.mergeId" @click="swapOne(row)">
             反过来
+          </el-button>
+          <el-button
+            size="small"
+            text
+            :loading="busy === row.mergeId"
+            @click="dismissOne(row)"
+          >
+            无关
           </el-button>
         </template>
       </el-table-column>

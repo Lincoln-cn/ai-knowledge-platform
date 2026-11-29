@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.knowledge.infrastructure;
 import cn.lincoln.aiplatform.knowledge.application.EntityMergeService;
 import cn.lincoln.aiplatform.knowledge.domain.EntityAliasRepository;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,7 +125,8 @@ public class JdbcEntityMergeService implements EntityMergeService {
       }
     }
     out.addAll(candidatesByName(kbId));
-    return out;
+    // ★ 人判过「完全无关」的对不再出现：一张要逐条看的清单，最怕的是每次刷新都从同一批噪声里重找。
+    return dropDismissed(kbId, out);
   }
 
   /**
@@ -211,6 +213,74 @@ public class JdbcEntityMergeService implements EntityMergeService {
   }
 
   private record Attr(UUID id, String name, String attributes) {}
+
+  private List<Candidate> dropDismissed(UUID kbId, List<Candidate> all) {
+    if (all.isEmpty()) {
+      return all;
+    }
+    Map<String, Boolean> seen = new HashMap<>();
+    List<Candidate> kept = new ArrayList<>(all.size());
+    for (Candidate c : all) {
+      String key = pairKey(c.keepId(), c.mergeId());
+      boolean gone =
+          seen.computeIfAbsent(
+              key,
+              k ->
+                  jdbc.queryForObject(
+                          "select count(*) from kb_entity_merge_dismiss"
+                              + " where kb_id = ? and left_id = ? and right_id = ?",
+                          Integer.class,
+                          kbId,
+                          minId(c.keepId(), c.mergeId()),
+                          maxId(c.keepId(), c.mergeId()))
+                      > 0);
+      if (!gone) {
+        kept.add(c);
+      }
+    }
+    return kept;
+  }
+
+  private static String pairKey(UUID a, UUID b) {
+    return minId(a, b) + "|" + maxId(a, b);
+  }
+
+  /**
+   * 有序对的左边（较小的那个）。
+   *
+   * <p>★ 必须按<b>字符串</b>比，不能用 {@link UUID#compareTo}：后者比的是有符号的 {@code mostSigBits}， 而 Postgres 的 uuid
+   * 比较是<b>按字节无符号</b>。两者不一致时，Java 认为 {@code a < b}、库里却认为相反， {@code
+   * chk_kb_entity_merge_dismiss_order} 会直接拒绝（实测踩过一次）。 UUID 的 canonical 字符串是定长十六进制，字典序与无符号字节序一致。
+   */
+  private static UUID minId(UUID a, UUID b) {
+    return a.toString().compareTo(b.toString()) <= 0 ? a : b;
+  }
+
+  private static UUID maxId(UUID a, UUID b) {
+    return a.toString().compareTo(b.toString()) <= 0 ? b : a;
+  }
+
+  @Override
+  public int dismiss(UUID kbId, UUID a, UUID b) {
+    if (kbId == null || a == null || b == null || a.equals(b)) {
+      return 0;
+    }
+    // ★ 有序对：一次记录同时覆盖 (a,b) 与 (b,a)。
+    UUID left = minId(a, b);
+    UUID right = maxId(a, b);
+    int inserted =
+        jdbc.update(
+            "insert into kb_entity_merge_dismiss (id, kb_id, left_id, right_id)"
+                + " values (?, ?, ?, ?) on conflict (kb_id, left_id, right_id) do nothing",
+            UUID.randomUUID(),
+            kbId,
+            left,
+            right);
+    if (inserted > 0) {
+      log.info("#实体归并 判为完全无关 left={} right={}（kb={}）", left, right, kbId);
+    }
+    return inserted;
+  }
 
   /** 名字包含的候选用的行：多一个 type，用来挡住跨类型配对。 */
   private record Named(UUID id, String name, String type) {}

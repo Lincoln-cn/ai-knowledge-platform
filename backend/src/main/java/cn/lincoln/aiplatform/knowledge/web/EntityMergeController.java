@@ -24,9 +24,15 @@ import org.springframework.web.bind.annotation.RestController;
  * kb_entity_alias}，原实体行<b>保留</b>。合并必须可拆 —— 一旦删了原行，「这个别名是不是当初合并错了」 就无从回答。这条与 {@code
  * ConversationShareService} 的「撤销不删行」同一口径。
  *
- * <p>★ 权限点：{@code GET} ⇒ {@code knowledge:view}（看候选不会改数据）；{@code POST} ⇒ {@code knowledge:edit}
+ * <p>★ 权限点：{@code GET} ⇒ {@code knowledge:view}（看候选不会改数据）；{@code POST} ⇒ {@code knowledge:manage}
  * （写别名是改数据）。写端点<strong>必须</strong>带 {@code @PreAuthorize} —— {@code AuthorizationDeclarationTest}
  * 构建期检查，漏一个就红。
+ *
+ * <p>★ 为什么是 {@code knowledge:manage} 而不是 {@code knowledge:edit}：库里根本<b>没有</b>{@code knowledge:edit}
+ * 这个权限点（实测 {@code iam_permission} 只有 {@code
+ * knowledge:view/create/manage/document:upload/segment:edit/hittest/qa:edit}）， 于是 {@code
+ * hasAuthority('knowledge:edit')} 恒假、两个写端点对所有人 403 —— 实测 admin 点「确认合并」返回 {@code 403
+ * 无权限}。这类<b>权限点拼错</b>是静默失败：注解写了、测试也绿（没测到真权限），只有真点一次才看得出来。
  */
 @RestController
 @RequestMapping("/api/v1/knowledge-bases/{kbId}/entity-merge")
@@ -57,11 +63,32 @@ public class EntityMergeController {
    * @return 实际新增的别名行数（0 表示这条别名已经记过，不是失败）
    */
   @PostMapping
-  @PreAuthorize("hasAuthority('knowledge:edit')")
+  @PreAuthorize("hasAuthority('knowledge:manage')")
   public ApiResponse<MergeResult> merge(@PathVariable UUID kbId, @RequestBody MergeBody body) {
     int added = mergeService.recordManualAliases(kbId, body.keepId(), List.of(body.mergeName()));
     return ApiResponse.ok(new MergeResult(added));
   }
+
+  /**
+   * 判一对实体「完全无关」：以后不再出现在候选里。
+   *
+   * <p>★ 这是<b>判断</b>不是删除 —— 两个实体都还在，检索、图谱、关系都不受影响，只影响这张候选清单。 没有这个动作，人只能一略而过，每次刷新都从同一批噪声里重新找回上次看到哪儿。
+   *
+   * @return 真正新增的条数（0 = 这一对之前已经判过，不是失败）
+   */
+  @PostMapping("/dismiss")
+  @PreAuthorize("hasAuthority('knowledge:manage')")
+  public ApiResponse<DismissResult> dismiss(
+      @PathVariable UUID kbId, @RequestBody DismissBody body) {
+    int added = mergeService.dismiss(kbId, body.a(), body.b());
+    return ApiResponse.ok(new DismissResult(added));
+  }
+
+  /** 判「完全无关」的请求体：两个 id 不分主次。 */
+  public record DismissBody(UUID a, UUID b) {}
+
+  /** 判「完全无关」的结果。 */
+  public record DismissResult(int added) {}
 
   /** 确认合并的请求体。 */
   public record MergeBody(UUID keepId, String mergeName) {}

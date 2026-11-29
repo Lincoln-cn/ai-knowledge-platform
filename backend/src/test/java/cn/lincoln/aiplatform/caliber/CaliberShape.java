@@ -189,7 +189,8 @@ final class CaliberShape {
           "knowledge/V122__kb_extraction_run.sql",
           "knowledge/V123__kb_entity_anchor_allowed.sql",
           "knowledge/V124__kb_entity_dict_person_kinds.sql",
-          "knowledge/V125__kb_entity_review_state.sql");
+          "knowledge/V125__kb_entity_review_state.sql",
+          "knowledge/V126__kb_entity_merge_dismiss.sql");
 
   private CaliberShape() {}
 

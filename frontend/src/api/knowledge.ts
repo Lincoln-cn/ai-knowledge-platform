@@ -152,6 +152,21 @@ export const confirmEntityMerge = (kbId: string, keepId: string, mergeName: stri
     path: { kbId },
     body: { keepId, mergeName }
   })
+/**
+ * 判一对实体「完全无关」：以后不再出现在候选里。
+ *
+ * ★ 这是**判断**不是删除 —— 两个实体都还在，检索、图谱、关系都不受影响，只影响这一张候选清单。
+ * ★ 一对实体没有主次，`a` 与 `b` 的顺序不影响结果（后端按 UUID 排成有序对存）。
+ * ★ 暂不提供撤销入口：判错了要清 `kb_entity_merge_dismiss` 里那一行（留缝，见提交说明）。
+ */
+export const dismissEntityMergePair = (kbId: string, a: string, b: string) =>
+  request<{ added: number }>({
+    method: 'POST',
+    url: '/knowledge-bases/:kbId/entity-merge/dismiss',
+    path: { kbId },
+    body: { a, b }
+  })
+
 /* ──────────────────── 实体与关系（0.9.8 ④⑤⑥，`#370`） ──────────────────── */
 
 /**

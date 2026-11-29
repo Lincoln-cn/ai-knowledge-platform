@@ -151,6 +151,33 @@ class EntityMergeStrategyTest {
             });
   }
 
+  /**
+   * 判「完全无关」之后，这一对不再出现在候选里。
+   *
+   * <p>★ 两条判据一起钉：① 它真的消失 ② 方向无关 —— 反过来再判一次不该多记一行。 只钉①会把「按 (a,b) 存」 这种半对的实现放过，而那种实现下次换个顺序又冒出来。
+   */
+  @Test
+  void dismissingAPairRemovesItFromCandidates() {
+    UUID kbId = insertKb();
+    UUID full = insertOrgWithoutCode(kbId, "中华人民共和国财政部");
+    UUID shortName = insertOrgWithoutCode(kbId, "财政部");
+    mentionTwice(kbId, full);
+    mentionTwice(kbId, shortName);
+
+    assertThat(mergeService.candidates(kbId))
+        .as("前置：这一对本来就在候选里（前置不成立时下面那条红了也没意义）")
+        .anyMatch(c -> (c.keepName() + "|" + c.mergeName()).contains("财政部"));
+
+    assertThat(mergeService.dismiss(kbId, full, shortName)).as("第一次判：新增一行").isEqualTo(1);
+    assertThat(mergeService.dismiss(kbId, shortName, full))
+        .as("★ 反过来再判一次不该多记一行 —— 一对实体没有主次，方向无关")
+        .isEqualTo(0);
+
+    assertThat(mergeService.candidates(kbId))
+        .as("★★ 判过「完全无关」之后这一对不许再出现 —— 否则人每次刷新都要重看同一批噪声")
+        .noneMatch(c -> (c.keepName() + "|" + c.mergeName()).contains("财政部"));
+  }
+
   /** 同 {@code code} 已存在时不插新行，返回已有那一行的 id。 */
   @Test
   void strongKeyHitReusesExistingRow() {

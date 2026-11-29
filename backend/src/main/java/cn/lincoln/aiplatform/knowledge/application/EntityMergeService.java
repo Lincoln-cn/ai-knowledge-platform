@@ -72,6 +72,26 @@ public interface EntityMergeService {
    */
   List<Candidate> candidates(UUID kbId);
 
+  /**
+   * 把一对实体标成<b>完全无关</b>：以后不再出现在候选里。
+   *
+   * <p>★ 为什么需要这一档：候选清单要人逐条看，而"这两条明显不是一回事"是最常见的判断。 没有这个动作，人只能一略而过 —— 每次刷新都从同一批噪声里重新找回上次看到哪儿。
+   *
+   * <p>★ 为什么按「一对」记而不是给实体打标记：候选是成对判断的 —— {@code 财政部} 与 {@code 上级财政部} 无关，不代表 {@code 财政部}
+   * 跟别的谁无关。给实体打标记会把它从所有配对里摘掉，否定得太多。
+   *
+   * <p>★ 方向无关：内部按 UUID 自然序把两个 id 排成 {@code left < right} 再入库，一次记录同时覆盖 {@code (a,b)} 与 {@code (b,a)}
+   * —— 否则会出现"判了这次、下次换个顺序又冒出来"。
+   *
+   * <p>★ 这是<b>配置/判断</b>，不是删除：两个实体都还在，检索、图谱、关系都不受影响。 它只影响这一张候选清单。
+   *
+   * @param kbId 库标识
+   * @param a 一对中的任意一边
+   * @param b 另一侧
+   * @return 真正新增的条数（0 = 这一对之前已经判过，不是失败）
+   */
+  int dismiss(UUID kbId, UUID a, UUID b);
+
   /** 一次 {@link #resolve} 的决定。 */
   record Decision(boolean insertNew, UUID mergeInto, String matchedCode) {
 
