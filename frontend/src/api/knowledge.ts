@@ -273,6 +273,20 @@ export const getEntityDictionary = (kbId: string) =>
  * 保存抽取字典。**某一组给 undefined 表示这次不动这一组**（页面有五个 tab，用户可能只改一组）；
  * 给空数组才是清空那一组。
  */
+export interface ExtractionPreview {
+  entities: { type: string; name: string; confidence: number }[]
+  relations: { type: string; from: string; to: string }[]
+}
+
+/** 试抽：按当前字典跑一遍，**不写库**。 */
+export const previewExtraction = (kbId: string, body: { documentId?: string; text?: string }) =>
+  request<ExtractionPreview>({
+    method: 'POST',
+    url: '/knowledge-bases/:kbId/entity-graph/preview',
+    path: { kbId },
+    body
+  })
+
 export const saveEntityDictionary = (kbId: string, body: Partial<EntityDictionary>) =>
   request<EntityDictionary>({
     method: 'PUT',

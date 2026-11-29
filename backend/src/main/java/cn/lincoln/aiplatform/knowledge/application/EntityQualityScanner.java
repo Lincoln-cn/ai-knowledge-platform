@@ -62,8 +62,14 @@ public class EntityQualityScanner {
       first.putIfAbsent(entity.name(), entity);
     }
 
+    // 已裁决的不再列。★ 少了这一句，「通过」在页面上看不出任何变化（它本来就允许当锚点），
+    //   人会以为没生效而反复点 —— 2026-11-29 用户报的"点了没反应"就是这个。
+    Set<UUID> reviewed = entities.reviewedIds(kbId);
     List<Issue> issues = new ArrayList<>();
     for (Entity entity : all) {
+      if (reviewed.contains(entity.id())) {
+        continue;
+      }
       String why = whySuspicious(entity, suffixes, names);
       if (why != null) {
         issues.add(new Issue(codeOf(why), why, entity.id(), entity.type(), entity.name()));

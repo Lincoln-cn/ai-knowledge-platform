@@ -209,6 +209,24 @@ public class JdbcEntityRepository implements EntityRepository {
   }
 
   @Override
+  public void setReviewState(UUID kbId, UUID entityId, String state) {
+    jdbc.update(
+        "update kb_entity set review_state = ?, updated_at = now() where kb_id = ? and id = ?",
+        state,
+        kbId,
+        entityId);
+  }
+
+  @Override
+  public java.util.Set<UUID> reviewedIds(UUID kbId) {
+    return new java.util.LinkedHashSet<>(
+        jdbc.queryForList(
+            "select id from kb_entity where kb_id = ? and review_state is not null",
+            UUID.class,
+            kbId));
+  }
+
+  @Override
   public boolean rename(UUID kbId, UUID entityId, String name) {
     return jdbc.update(
             "update kb_entity set name = ?, updated_at = now() where kb_id = ? and id = ?",

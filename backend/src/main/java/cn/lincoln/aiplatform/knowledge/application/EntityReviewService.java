@@ -47,8 +47,14 @@ public class EntityReviewService {
   @Transactional
   public void review(UUID kbId, UUID entityId, Verdict verdict, String name) {
     switch (verdict) {
-      case APPROVED -> entities.setAnchorAllowed(kbId, entityId, true);
-      case REJECTED -> entities.setAnchorAllowed(kbId, entityId, false);
+      case APPROVED -> {
+        entities.setAnchorAllowed(kbId, entityId, true);
+        entities.setReviewState(kbId, entityId, "APPROVED");
+      }
+      case REJECTED -> {
+        entities.setAnchorAllowed(kbId, entityId, false);
+        entities.setReviewState(kbId, entityId, "REJECTED");
+      }
       case RENAMED -> {
         String next = name == null ? "" : name.strip();
         if (next.isEmpty()) {
@@ -67,6 +73,7 @@ public class EntityReviewService {
           throw new IllegalArgumentException("这条实体已经不在了（可能被合并或删除）");
         }
         entities.setAnchorAllowed(kbId, entityId, true);
+        entities.setReviewState(kbId, entityId, "RENAMED");
       }
     }
   }

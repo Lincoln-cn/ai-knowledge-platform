@@ -93,5 +93,16 @@ public interface EntityRepository {
   /** 人工改名。返回是否改到了（库里没有这一条时 false）。 */
   boolean rename(UUID kbId, UUID entityId, String name);
 
+  /**
+   * 记下人工对这条实体的裁决。
+   *
+   * <p>它与 {@link #setAnchorAllowed} 是两件事：那个决定"能不能当锚点"，这个决定
+   * "还要不要出现在待处理清单里"。只改前者会让「通过」看起来没生效（它本来就允许）， 于是人反复点 —— 2026-11-29 实测就这么被用户报上来。
+   */
+  void setReviewState(UUID kbId, UUID entityId, String state);
+
+  /** 已经人工裁决过的实体 id —— 它们不再进「疑似抽错」清单。 */
+  java.util.Set<UUID> reviewedIds(UUID kbId);
+
   int deleteAll(UUID kbId);
 }

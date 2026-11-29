@@ -45,22 +45,11 @@ const runs = ref<ExtractionRun[]>([])
 const loading = ref(false)
 const rebuilding = ref(false)
 const activeRunId = ref<string | null>(null)
+/** 运行历史默认收起 —— 天天看的只有「错了几条、改没改完」。 */
+const showRuns = ref(false)
 
 const activeRun = computed(() => runs.value.find((r) => r.status === 'ACTIVE') ?? null)
 const runningRun = computed(() => runs.value.find((r) => r.status === 'RUNNING') ?? null)
-
-/** 按错误码分组：同一类问题一列看完，而不是一长串混着。 */
-const grouped = computed(() => {
-  const map = new Map<string, EntityIssue[]>()
-  for (const issue of scan.value?.issues ?? []) {
-    const list = map.get(issue.code) ?? []
-    list.push(issue)
-    map.set(issue.code, list)
-  }
-  return [...map.entries()]
-    .sort((a, b) => b[1].length - a[1].length)
-    .map(([code, items]) => ({ code, label: ISSUE_LABELS[code] ?? code, items }))
-})
 
 function timeText(value: string | null): string {
   if (!value) return '—'
@@ -193,88 +182,83 @@ onBeforeUnmount(stopPoll)
 
 <template>
   <div v-loading="loading" class="quality">
-    <div class="kpi-row">
-      <div class="kpi">
-        <div class="kpi-label">实体</div>
-        <div class="kpi-value">{{ scan?.entityCount ?? '—' }}</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">关系</div>
-        <div class="kpi-value">{{ scan?.relationCount ?? '—' }}</div>
-      </div>
-      <div class="kpi" :class="{ warn: (scan?.issues.length ?? 0) > 0 }">
-        <div class="kpi-label">疑似抽错</div>
-        <div class="kpi-value">{{ scan?.issues.length ?? '—' }}</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">当前版本</div>
-        <div class="kpi-value small">{{ activeRun ? timeText(activeRun.finishedAt) : '—' }}</div>
-      </div>
-    </div>
-
-    <div class="run-line">
-      <template v-if="activeRun">
-        当前这份图谱：{{ activeRun.documentCount }} 篇 / {{ activeRun.segmentCount }} 段 ·
-        {{ activeRun.entityCount }} 实体 · {{ activeRun.relationCount }} 关系 ·
-        {{ activeRun.trigger === 'LEGACY' ? '历史遗留（未登记来源）' : activeRun.trigger === 'REBUILD' ? '手工重建' : '上传时自动抽取' }}
-      </template>
-      <template v-else>这个库还没有抽取记录。</template>
+    <div class="status-bar">
+      <span class="stat"><b>{{ scan?.entityCount ?? '—' }}</b> 实体</span>
+      <span class="sep">·</span>
+      <span class="stat"><b>{{ scan?.relationCount ?? '—' }}</b> 关系</span>
+      <span class="sep">·</span>
+      <span class="stat" :class="{ warn: (scan?.issues.length ?? 0) > 0 }">
+        <b>{{ scan?.issues.length ?? '—' }}</b> 待处理
+      </span>
+      <span class="run-line">
+        <template v-if="activeRun">
+          · 当前版本 {{ timeText(activeRun.finishedAt) }}（{{ activeRun.documentCount }} 篇 /
+          {{ activeRun.trigger === 'LEGACY' ? '历史遗留' : activeRun.trigger === 'REBUILD' ? '手工重建' : '上传时抽取' }}）
+        </template>
+      </span>
+      <span class="grow" />
+      <el-button
+        type="primary"
+        :disabled="!canManage || rebuilding"
+        :loading="rebuilding"
+        @click="rebuild"
+      >
+        {{ rebuilding ? '正在重建…' : '重建图谱' }}
+      </el-button>
     </div>
 
     <div v-if="runningRun" class="running">
       <span class="dot" />
       正在重建：{{ runningRun.documentCount }} 篇已处理 · {{ runningRun.entityCount }} 实体 ·
-      {{ runningRun.relationCount }} 关系（完成后自动刷新）
+      {{ runningRun.relationCount }} 关系（完成后自动刷新，检索期间用旧版）
     </div>
 
-    <div class="actions">
-      <el-button type="primary" :disabled="!canManage || rebuilding" :loading="rebuilding" @click="rebuild">
-        {{ rebuilding ? '正在重建…' : '用当前配置重建' }}
-      </el-button>
-      <span class="hint">
-        ★ 改完字典不重建，页面上看到的还是旧结果 —— 抽取是"入库那一刻"发生的，不会自己重算。
-      </span>
-    </div>
+    <p class="lede">
+      这里只列<strong>过不了抽取判据</strong>的名字。看一眼：对就通过，错就拒绝（它不再参与检索），
+      写得不对就改名 —— 处理过的会从这张表里消失。
+    </p>
 
-    <div class="block-head">
-      <span class="block-title">疑似抽错</span>
-      <span class="block-note">
-        只列"这条名字过不了抽取自己的判据"的，共 {{ scan?.issues.length ?? 0 }} 条；
-        点一条可以跳到实体列表里看它在哪一篇出现过。
-      </span>
-    </div>
-
-    <div v-if="!grouped.length" class="empty">没有发现违规 —— 按当前判据，抽出来的名字都站得住。</div>
-
-    <div v-for="group in grouped" :key="group.code" class="group">
-      <div class="group-head">
-        <span class="tag">{{ group.code }}</span>
-        <span v-if="group.label !== group.code" class="group-label">{{ group.label }}</span>
-        <span class="group-count">{{ group.items.length }} 条</span>
-      </div>
-      <div class="group-reason">{{ group.items[0].reason }}</div>
-      <div class="rows">
-        <div v-for="item in group.items" :key="item.entityId" class="row">
-          <button type="button" class="chip" :title="`点一下跳到实体列表里看它`" @click="emit('goto-entity', item.name)">
-            {{ item.name }}
+    <el-table
+      v-if="(scan?.issues.length ?? 0) > 0"
+      :data="scan?.issues ?? []"
+      max-height="380"
+      class="table"
+    >
+      <el-table-column label="名字" min-width="260">
+        <template #default="{ row }">
+          <button type="button" class="chip" @click="emit('goto-entity', row.name)">
+            {{ row.name }}
           </button>
-          <span class="row-actions">
-            <el-button size="small" link type="primary" :disabled="!canManage" @click="decide(item, 'APPROVED')">
-              通过
-            </el-button>
-            <el-button size="small" link type="danger" :disabled="!canManage" @click="decide(item, 'REJECTED')">
-              拒绝
-            </el-button>
-            <el-button size="small" link :disabled="!canManage" @click="rename(item)">改名</el-button>
-          </span>
-        </div>
-      </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="问题" min-width="220">
+        <template #default="{ row }">
+          <span class="why-tag">{{ ISSUE_LABELS[row.code] ?? row.code }}</span>
+          <span class="why">{{ row.reason }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="180" align="right">
+        <template #default="{ row }">
+          <el-button size="small" link type="primary" :disabled="!canManage" @click="decide(row, 'APPROVED')">
+            通过
+          </el-button>
+          <el-button size="small" link type="danger" :disabled="!canManage" @click="decide(row, 'REJECTED')">
+            拒绝
+          </el-button>
+          <el-button size="small" link :disabled="!canManage" @click="rename(row)">改名</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div v-else class="empty">没有待处理的名字 —— 按当前判据，抽出来的都站得住。</div>
+
+    <div class="runs-toggle">
+      <button type="button" class="link-btn" @click="showRuns = !showRuns">
+        {{ showRuns ? '收起' : '查看' }}最近几次运行（{{ runs.length }}）
+      </button>
     </div>
 
-    <div class="block-head">
-      <span class="block-title">最近几次运行</span>
-    </div>
-    <table class="runs">
+    <table v-if="showRuns" class="runs">
       <thead>
         <tr>
           <th>开始</th>
@@ -286,7 +270,7 @@ onBeforeUnmount(stopPoll)
         </tr>
       </thead>
       <tbody>
-        <tr v-for="run in runs.slice(0, 6)" :key="run.id">
+        <tr v-for="run in runs.slice(0, 8)" :key="run.id">
           <td>{{ timeText(run.startedAt) }}</td>
           <td>{{ run.trigger }}</td>
           <td>
@@ -490,5 +474,84 @@ onBeforeUnmount(stopPoll)
 .status.failed {
   background: var(--color-warn-soft);
   color: var(--color-warn);
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.status-bar .stat {
+  color: var(--color-muted);
+}
+
+.status-bar .stat b {
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-bar .stat.warn b {
+  color: var(--color-warn);
+}
+
+.status-bar .sep,
+.status-bar .run-line {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+
+.status-bar .grow {
+  flex: 1 1 auto;
+}
+
+.lede {
+  margin: 0;
+  color: var(--color-muted);
+  line-height: 1.7;
+}
+
+.table .chip {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.table .chip:hover {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+}
+
+.why-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  font-size: var(--text-2xs);
+}
+
+.why {
+  margin-left: var(--space-xs);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.runs-toggle {
+  margin-top: var(--space-xs);
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-hover);
+  cursor: pointer;
+  font-size: var(--text-xs);
 }
 </style>

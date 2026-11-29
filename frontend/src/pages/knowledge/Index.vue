@@ -273,6 +273,11 @@
             v-else-if="activeTab === 'merge'"
             :kb-id="openedKb.id"
           />
+          <EntityDictionaryPage
+            v-else-if="activeTab === 'dictionary'"
+            :kb-id="openedKb.id"
+            :can-manage="canManage"
+          />
           <SettingsPanel
             v-else-if="activeTab === 'settings'"
             :kb="openedKb"
@@ -313,6 +318,7 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import HitTestPanel from './components/HitTestPanel.vue'
 import EntityGraphPanel from './components/EntityGraphPanel.vue'
 import EntityMergePanel from './components/EntityMergePanel.vue'
+import EntityDictionaryPage from './components/EntityDictionaryPage.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -339,6 +345,7 @@ const TABS = [
   { key: 'hittest', label: '命中测试' },
   { key: 'entities', label: '实体与关系' },
   { key: 'merge', label: '实体归并' },
+  { key: 'dictionary', label: '抽取字典' },
   { key: 'settings', label: '设置' }
 ] as const
 

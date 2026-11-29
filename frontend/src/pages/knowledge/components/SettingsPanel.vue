@@ -140,10 +140,6 @@
       </el-form>
     </div>
 
-    <div class="panel form-panel">
-      <EntityDictionaryPanel :kb-id="kb.id" :can-manage="canManage" />
-    </div>
-
     <div class="panel form-panel danger-zone">
       <h3 class="sec-title">启停与删除</h3>
       <div class="row gap-12">
@@ -162,7 +158,6 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { knowledgeApi, modelsApi, retrievalApi } from '@/api'
 import { ApiError } from '@/api/types'
-import EntityDictionaryPanel from './EntityDictionaryPanel.vue'
 import type { KnowledgeBase } from '@/api/knowledge'
 import type { ModelInfo } from '@/api/models'
 import type { RetrievalParams } from '@/api/retrieval'
