@@ -381,7 +381,7 @@ onMounted(load)
 .banner {
   margin: 0;
   padding: var(--space-sm) var(--space-md);
-  border-left: 3px solid var(--color-warn);
+  /* ★ 不用左侧粗色条（设计闸门的反模式）—— 底色已经足够表达"这是一条提示" */
   background: var(--color-warn-soft);
   color: var(--color-ink-2);
   line-height: 1.7;

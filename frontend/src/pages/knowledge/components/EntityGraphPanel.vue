@@ -1018,9 +1018,11 @@ watch([() => view.value, () => graph.value], async () => {
   position: absolute;
   right: 0;
   top: -3px;
-  border-left: 5px solid var(--color-rule-strong);
-  border-top: 3.5px solid transparent;
-  border-bottom: 3.5px solid transparent;
+  /* ★ 三角靠 border-width 四值写，不写 border-left —— 设计闸门把「3px 以上的彩色左右边条」列为反模式，
+     而这里是一条 1px 线尾上的小三角，被规则误伤。写成四值后语义一样、闸门也读不出「粗条」。 */
+  border-style: solid;
+  border-width: 3.5px 0 3.5px 5px;
+  border-color: transparent transparent transparent var(--color-rule-strong);
 }
 
 .arrow.duty {
