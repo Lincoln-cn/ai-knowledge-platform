@@ -169,6 +169,9 @@ export interface EntityGraphNode {
   mentions: number
   /** 分布在多少篇文档里。★ 比 `mentions` 更能说明"这个名字是不是真的指一个东西" */
   documents: number
+  /** 最早提到它的是哪一篇（点它跳到那篇的分段）。没有出处 = 只来自规则层，没落进任何分段 */
+  firstDocumentId?: string | null
+  firstDocumentName?: string | null
 }
 
 /** 图上的一条边。`segmentId` 是取证位置 —— 没有它，这条边就回不到原文那一段。 */

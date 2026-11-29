@@ -81,7 +81,12 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
    * <p>不是"推荐配置"，是"能跑起来的下限"—— 关系标记词只取最常见、歧义最小的几组， 后缀只取"几乎一定是机构"的那些。宁可少抽，不可把普通名词当机构。
    */
   static EntityExtractor.Dictionary builtin() {
-    List<String> orgSuffixes = List.of("部", "处", "科", "室", "中心", "公司", "集团", "局", "委员会", "领导小组");
+    // ★ 2026-11-29 把「处」从默认表拿掉：它在中文里确实能当机构后缀（财务处、人事处），
+    //   但「处理 / 处置 / 处罚 / 处分 / 并处 / 无权处 / 作出处」全部命中，
+    //   实测 21 篇法规里靠「处」抽出来的机构**一条真的都没有**，反而制造了
+    //   `单位可以并处 --负责--> 人员可以处` 这类假知识。要「财务处」的库在
+    //   `kb_entity_dict` 里把「处」加回源后缀即可 —— 内置表给的是"能跑起来的**下限**"。
+    List<String> orgSuffixes = List.of("部", "科", "室", "中心", "公司", "集团", "局", "委员会", "领导小组");
     List<String> personTitles = List.of();
     Map<String, String> relationMarks = new LinkedHashMap<>();
     relationMarks.put("隶属", "BELONGS_TO");

@@ -24,6 +24,23 @@ public interface EntityRepository {
   /** 按名字找实体 id（同库同名同类型）。找不到返回 {@code Optional.empty()}。 */
   java.util.Optional<UUID> findIdByName(UUID kbId, String type, String name);
 
+  /**
+   * 按名字找实体 id，**不限类型**。
+   *
+   * <p>关系的两端类型已经由 {@code EntityExtractor.SHAPES} 在抽取时校验过（哪一类能连哪一类）， 这里再猜一次类型只会猜错：{@code
+   * RESPONSIBLE_FOR} 的右端是 {@code MISSION}， 按 {@code ORG} 去查必然查不到，边就会被静默跳过（2026-11-29 的实测事故：
+   * 机构→职责的边一条都没落库）。
+   */
+  default java.util.Optional<UUID> findIdByName(UUID kbId, String name) {
+    for (String type : java.util.List.of("ORG", "PERSON", "MISSION", "DOC", "TERM", "OTHER")) {
+      java.util.Optional<UUID> found = findIdByName(kbId, type, name);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return java.util.Optional.empty();
+  }
+
   /** 一个库里的实体数（给探针与测试用）。 */
   long countOf(UUID kbId);
 

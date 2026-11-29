@@ -47,6 +47,17 @@ public interface EntityMentionRepository {
    */
   java.util.Map<UUID, Integer> documentsOf(UUID kbId);
 
+  /**
+   * 每个实体**最早被提到**的那一段（实体 id → 段 id + 文档名）。
+   *
+   * <p>★ 为什么按 `created_at` 取第一条而不是"随机挑一条"：界面上这一列叫「出处」， 用户点它是想核对"这个名字是不是真的指一个东西"。取最早的那次出现，
+   * 就是抽取逻辑第一次见到它的地方 —— 换一次重抽、换一次分页，这一列都不会跳。
+   */
+  java.util.Map<UUID, MentionRef> firstDocumentsOf(UUID kbId);
+
+  /** 一次提及的落点：哪一篇（点它可以跳到那篇文档的分段）。 */
+  record MentionRef(UUID documentId, String documentName) {}
+
   /** 一条待写入的关联。 */
   record Mention(UUID entityId, UUID kbId, UUID documentId, UUID segmentId) {}
 }

@@ -204,6 +204,11 @@ class EntityRelationSelfHealTest {
     private final Map<UUID, List<UUID>> byEntity = new LinkedHashMap<>();
 
     @Override
+    public java.util.Map<UUID, Integer> documentsOf(UUID kbId) {
+      return java.util.Map.of();
+    }
+
+    @Override
     public int insertAll(List<Mention> mentions) {
       if (mentions == null) {
         return 0;

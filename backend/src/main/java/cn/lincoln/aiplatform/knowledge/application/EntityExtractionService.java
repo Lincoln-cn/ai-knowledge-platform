@@ -250,8 +250,11 @@ public class EntityExtractionService {
               }
               // 两端都要能解析成 id。抽到名字但库里没有这个实体 ⇒ 这条关系只记日志不落库：
               // 落一条缺端点的边比不落更糟，下游任何按实体的查询都会撞空。
-              Optional<UUID> from = repository.findIdByName(kbId, "ORG", rel.from());
-              Optional<UUID> to = repository.findIdByName(kbId, "ORG", rel.to());
+              // ★ 不写死类型：`RESPONSIBLE_FOR` 的右端是 MISSION，按 ORG 查一定落空 ⇒
+              //   机构→职责的边会被这条"端点不在库里"静默吃掉（2026-11-29 实测：
+              //   MISSION 308 个、ORG→MISSION 的边 0 条）。
+              Optional<UUID> from = repository.findIdByName(kbId, rel.from());
+              Optional<UUID> to = repository.findIdByName(kbId, rel.to());
               if (from.isEmpty() || to.isEmpty()) {
                 log.debug("#实体关系 端点不在库里，跳过（{} -> {}）", rel.from(), rel.to());
                 continue;

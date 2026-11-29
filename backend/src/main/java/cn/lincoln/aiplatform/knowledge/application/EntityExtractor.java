@@ -65,6 +65,15 @@ public final class EntityExtractor {
   private static final int RELATION_WINDOW = 20;
 
   /**
+   * 窗口的**句读边界** —— 关系的两端必须在同一句里。
+   *
+   * <p>★ 为什么要有它（2026-11-29 第 2 步）：旧的 20 字窗口不看标点， 「财务资产部负责全面预算管理。预算科负责年度预算编制。」里 「财务资产部 负责」的右侧 20
+   * 字内含「预算科」⇒ 抽出一条 `财务资产部 --负责--> 预算科`，语义完全反了，而且它**看起来和正确边一模一样** （同样带原文出处、同样有置信度）。实测同一批 21
+   * 篇里这类错边占坏边的一半。
+   */
+  private static final String SENTENCE_STOPS = "。；！？\n";
+
+  /**
    * 受控关系的**两端类型约束**（2026-11-28 加）。
    *
    * <p>★ 加一类关系，必须同时说清"两端各是什么"。只有标记词、没有端类型，等于允许 「负责固定资产的购置」这种动宾短语当右端 —— 那是规则抽取最容易出错的地方。
@@ -128,7 +137,42 @@ public final class EntityExtractor {
 
   /** 这些泛词单独成词时不是职责（"承担责任" / "履行义务" / "负责工作"）。 */
   private static final Set<String> MISSION_VAGUE =
-      Set.of("责任", "机制", "行为", "作用", "职责", "义务", "权利", "规定", "办法", "制度", "标准", "工作");
+      Set.of(
+          "责任", "机制", "行为", "作用", "职责", "义务", "权利", "规定", "办法", "制度", "标准", "工作", "法定职责", "法定权限",
+          "有关工作", "相关工作");
+
+  /**
+   * 以这些词**收尾**的宾语是泛词，不是一条能执行的职责。
+   *
+   * <p>★ 为什么不并进 {@link #MISSION_VAGUE}（整词相等）：`检查结论`、`处理情况` 这类是 「修饰语 + 泛词」的组合，整词表永远列不完；而只判结尾又太狠 ——
+   * `全国企业会计信息化工作` 以「工作」结尾，可它是一条真职责。两件事分开做才都不误伤。
+   */
+  private static final Set<String> MISSION_VAGUE_TAIL =
+      Set.of("结论", "情况", "事项", "问题", "水平", "能力", "意见", "因素");
+
+  /**
+   * 宾语**不许以**这些动词开头。尾字黑名单管的是「抓住动词本身」， 这张表管的是「抓住动词 + 它的宾语」——`拟定董事`、`组织农村生活废弃物的处置工作`
+   * 都是把动词当成了职责名的一部分（2026-11-29 第 3 步）。
+   */
+  private static final Set<String> MISSION_HEAD_VERB =
+      Set.of(
+          "拟定", "组织", "实施", "开展", "推动", "加强", "建立", "完善", "保障", "促进", "推进", "落实", "承担", "履行", "执行",
+          "监督", "检查", "管理", "负责", "统筹", "协调", "指导", "处理", "审核", "审批", "认定", "考核", "主持", "参加", "报告",
+          "解释", "发布", "制定", "规范", "维护");
+
+  /**
+   * 宾语**不许以**这些字开头 —— 它们是功能词，跟在动词后面说明抓到的不是名词短语。
+   *
+   * <p>实测坏样本（2026-11-29，21 篇法规 17 条机构→职责边里有 12 条是这类）： 「财政部 负责 **人**报告」「考核委员会 负责 **人**员」「门内部 负责
+   * **人**负直接领导责任」 —— 规则把「对/由/将」后面的第一个字一起吃进来了。
+   */
+  private static final String MISSION_HEAD_STOP = "人的了在对由将被经按以于与和或等其该本各并就则不没有把将";
+
+  /** 宾语**不许以**这些动词收尾 —— 那样抓住的是动词本身，不是它支配的职责。 */
+  private static final Set<String> MISSION_TAIL_VERB =
+      Set.of(
+          "制定", "检查", "解释", "审批", "审核", "处理", "监督", "执行", "负责", "组织", "实施", "报告", "主持", "参加", "承担",
+          "履行", "指导", "协调", "考核", "认定");
 
   /** 术语：带引号的专有说法（"三重一大"）。 */
   private static final Pattern TERM = Pattern.compile("[\"\\u201c]([^\"\\u201d]{2,16})[\"\\u201d]");
@@ -223,6 +267,33 @@ public final class EntityExtractor {
     return List.copyOf(result);
   }
 
+  /**
+   * 机构名**不许以**这些字开头 —— 它们出现在机构名前面说明抓到的是句子的连接词。
+   *
+   * <p>实测坏样本（2026-11-29）：`不能处`（原文「不能处…」）、`可以并处`（「可以并处罚款」）、 `法给予处`（「依法给予处分」被截）。这三个词连「是机构吗」都算不上，却因为后缀
+   * 「处」被机构正则收下，进了库还会被当成关系的一端。
+   */
+  private static final String ORG_HEAD_STOP = "不没可应并且或及的了在对由将被经按以于与和等其该本各就则有把将";
+
+  /**
+   * 机构名清洗：全角空格之后的才是真名字，首尾标点去掉。
+   *
+   * <p>`二条**　国务院有关部`（原文「第二条 …　国务院有关部门」）就是这样：NER 把前一句的 「二条」连同两个星号与一个全角空格一起圈了进来。
+   */
+  private static String tidyOrg(String name) {
+    int gap = name.lastIndexOf('\u3000');
+    String trimmed = gap >= 0 ? name.substring(gap + 1) : name;
+    int from = 0;
+    int to = trimmed.length();
+    while (from < to && !Character.isLetter(trimmed.charAt(from))) {
+      from++;
+    }
+    while (to > from && !Character.isLetter(trimmed.charAt(to - 1))) {
+      to--;
+    }
+    return trimmed.substring(from, to).strip();
+  }
+
   private void collect(
       Pattern pattern, String type, String text, Set<String> seen, List<Candidate> out) {
     Matcher matcher = pattern.matcher(text);
@@ -230,6 +301,12 @@ public final class EntityExtractor {
       String name = matcher.group(1).strip();
       if (name.isEmpty()) {
         continue;
+      }
+      if ("ORG".equals(type)) {
+        name = tidyOrg(name);
+        if (name.isEmpty() || ORG_HEAD_STOP.indexOf(name.charAt(0)) >= 0) {
+          continue;
+        }
       }
       // 去重键带类型：同名既可能是机构也可能是术语，混在一起会把两类合成一条
       if (seen.add(type + ":" + name)) {
@@ -256,15 +333,38 @@ public final class EntityExtractor {
           break;
         }
         if (MISSION_SOFT_STOP.indexOf(c) >= 0) {
+          // ★ `cut = i` 这一行原来漏了：软停只设了 truncated、没设截断位置，
+          //   于是 `substring(0, cut)` 取到的仍是整段 —— 「截断」这件事从来没发生，
+          //   注释写着截断而代码在用整段（2026-11-29 修判据时才发现）。
           truncated = true;
+          cut = i;
           break;
         }
       }
-      if (truncated) {
+      // ★ 软停改成"在这里截断"而不是"整条丢掉"：`全面预算管理**与**资金调度` 的前半段
+      //   「全面预算管理」本来是一条完整职责，旧写法把整条扔了（2026-11-29 修的第二个观感问题）。
+      if (truncated && cut < tail.length() && tail.charAt(cut) == '的') {
+        // ★ 截在「的」上说明后面还有中心词：`固定资产的购置` 里「固定资产」是定语，
+        //   把它当职责写进库里就是一句假知识（2026-11-29 的回归判据抓到的）。
         continue;
       }
       String name = tail.substring(0, cut).strip();
-      if (name.length() < 2 || name.length() > 18) {
+      if (name.length() < 3 || name.length() > 18) {
+        continue;
+      }
+      if (MISSION_HEAD_STOP.indexOf(name.charAt(0)) >= 0) {
+        continue;
+      }
+      if (MISSION_TAIL_VERB.contains(name.substring(name.length() - 2))) {
+        continue;
+      }
+      if (MISSION_HEAD_VERB.contains(name.substring(0, 2))) {
+        continue;
+      }
+      if (MISSION_VAGUE.contains(name)) {
+        continue;
+      }
+      if (MISSION_VAGUE_TAIL.stream().anyMatch(name::endsWith)) {
         continue;
       }
       if (MISSION_VAGUE.contains(name)) {
@@ -348,6 +448,24 @@ public final class EntityExtractor {
     return List.copyOf(result);
   }
 
+  private static int lastSentenceStop(String window) {
+    for (int i = window.length() - 1; i >= 0; i--) {
+      if (SENTENCE_STOPS.indexOf(window.charAt(i)) >= 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private static int firstSentenceStop(String window) {
+    for (int i = 0; i < window.length(); i++) {
+      if (SENTENCE_STOPS.indexOf(window.charAt(i)) >= 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   /**
    * 标记词左侧窗口里**最靠右**的、类型在 {@code allowed} 里的实体名。
    *
@@ -357,6 +475,11 @@ public final class EntityExtractor {
       String text, int markStart, Map<String, Set<String>> typesByName, Set<String> allowed) {
     int from = Math.max(0, markStart - RELATION_WINDOW);
     String window = text.substring(from, markStart);
+    // 只看同一句里的字：窗口里若还有句读，从最后一个句读之后开始看
+    int lastStop = lastSentenceStop(window);
+    if (lastStop >= 0) {
+      window = window.substring(lastStop + 1);
+    }
     String best = null;
     int bestAt = -1;
     for (Map.Entry<String, Set<String>> entry : typesByName.entrySet()) {
@@ -382,6 +505,11 @@ public final class EntityExtractor {
       String text, int markEnd, Map<String, Set<String>> typesByName, Set<String> allowed) {
     int to = Math.min(text.length(), markEnd + RELATION_WINDOW);
     String window = text.substring(markEnd, to);
+    // 同上：右侧窗口在第一个句读处收住，别把下一句的主语抓成宾语
+    int firstStop = firstSentenceStop(window);
+    if (firstStop >= 0) {
+      window = window.substring(0, firstStop);
+    }
     String best = null;
     int bestAt = Integer.MAX_VALUE;
     for (Map.Entry<String, Set<String>> entry : typesByName.entrySet()) {

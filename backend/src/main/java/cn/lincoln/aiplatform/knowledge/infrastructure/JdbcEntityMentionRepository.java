@@ -78,6 +78,28 @@ public class JdbcEntityMentionRepository implements EntityMentionRepository {
   }
 
   @Override
+  public Map<UUID, MentionRef> firstDocumentsOf(UUID kbId) {
+    if (kbId == null) {
+      return Map.of();
+    }
+    Map<UUID, MentionRef> out = new LinkedHashMap<>();
+    jdbc.query(
+        "select distinct on (m.entity_id) m.entity_id, m.document_id, d.name"
+            + " from kb_entity_mention m join kb_document d on d.id = m.document_id"
+            + " where m.kb_id = ? order by m.entity_id, m.created_at, m.id",
+        (java.sql.ResultSet rs) -> {
+          while (rs.next()) {
+            out.put(
+                rs.getObject("entity_id", UUID.class),
+                new MentionRef(rs.getObject("document_id", UUID.class), rs.getString("name")));
+          }
+          return null;
+        },
+        kbId);
+    return out;
+  }
+
+  @Override
   public Map<UUID, Integer> documentsOf(UUID kbId) {
     if (kbId == null) {
       return Map.of();

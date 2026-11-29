@@ -61,19 +61,15 @@ const RELATION_LABEL: Record<string, string> = {
 const relationLabel = (t: string) => RELATION_LABEL[t] || t
 
 /**
- * 「置信度」这一列到底在说什么（2026-11-29 用户要求细化并加 tooltip）。
+ * 这条实体是模型认的、还是标记词规则猜的（2026-11-29 用户拍板：整列「来源」删掉，
+ * 只留名字后面一枚小徽标，腾出的列改成能跳原文的「出处」）。
  *
  * ★ 它是**来源档位**，不是模型概率：三档分别是 NER 模型认出机构（0.90）、
  *   NER 模型认出人名（0.65，人名没有后缀可核对，低一档）、标记词规则抽出（0.60）。
  *   模型 logits 只取了最大类、没有做 softmax，所以这些数不是"把握有多大"。
  *   真正可核对的是「被多少段提到」与「跨多少篇文档」两列。
  */
-const sourceLabel = (c: number) => {
-  if (c >= 0.9) return '模型 · 机构'
-  if (c >= 0.65) return '模型 · 人名'
-  if (c >= 0.6) return '规则'
-  return c.toFixed(2)
-}
+const isModelSource = (c: number) => c > 0.6
 
 /**
  * 图上不画常驻的边标签，改成「按语义分组着色 + 图例 + 悬停/点击看名字」。
@@ -544,6 +540,9 @@ watch([() => view.value, () => graph.value], async () => {
           <template #default="{ row }">
             <b>{{ row.name }}</b>
             <span class="kind">{{ typeLabel(row.type) }}</span>
+            <span class="src" :class="{ model: isModelSource(Number(row.confidence)) }">
+              {{ isModelSource(Number(row.confidence)) ? '模型' : '规则' }}
+            </span>
           </template>
         </el-table-column>
         <el-table-column width="170">
@@ -576,25 +575,30 @@ watch([() => view.value, () => graph.value], async () => {
             <span class="micro muted"> 条</span>
           </template>
         </el-table-column>
-        <el-table-column width="120">
+        <el-table-column min-width="180">
           <template #header>
             <span class="col-head">
-              来源
+              出处
               <el-tooltip placement="top" :show-after="120">
                 <template #content>
-                  这是<b>来源档位</b>，不是模型概率：<br />
-                  · 0.90 = NER 模型认出<b>机构</b><br />
-                  · 0.65 = NER 模型认出<b>人名</b>（人名没有后缀可核对，故意低一档）<br />
-                  · 0.60 = <b>标记词规则</b>抽出（"负责 / 隶属"两侧的名字）<br />
-                  模型的 logits 直接取了最大类、没算概率，<br />
-                  所以别把它当"把握有多大"读 —— 可核对的是左边两列。
+                  这条实体<b>最早被提到</b>的那一段出自哪一篇。<br />
+                  点它能跳到那篇文档的分段去核对原文。<br />
+                  显示「—」说明它只来自标记词规则，没落进任何分段。
                 </template>
                 <span class="q">?</span>
               </el-tooltip>
             </span>
           </template>
           <template #default="{ row }">
-            <span class="micro muted">{{ sourceLabel(Number(row.confidence)) }}</span>
+            <button
+              v-if="row.firstDocumentId"
+              class="link"
+              type="button"
+              @click="emit('goto-segment', row.firstDocumentId)"
+            >
+              {{ row.firstDocumentName }}
+            </button>
+            <span v-else class="micro muted">—</span>
           </template>
         </el-table-column>
       </el-table>
@@ -793,6 +797,36 @@ watch([() => view.value, () => graph.value], async () => {
 .tbl {
   width: 100%;
 }
+.src {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  line-height: 1.6;
+  white-space: nowrap;
+  color: var(--color-muted);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-rule);
+}
+
+.src.model {
+  color: var(--color-accent);
+  border-color: var(--color-accent-soft);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
 .kind {
   display: inline-block;
   margin-left: 6px;

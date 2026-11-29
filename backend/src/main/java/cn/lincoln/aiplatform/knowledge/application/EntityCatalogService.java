@@ -118,7 +118,9 @@ public class EntityCatalogService {
               e.source(),
               e.confidence(),
               counts.getOrDefault(e.id(), 0),
-              docs.getOrDefault(e.id(), 0)));
+              docs.getOrDefault(e.id(), 0),
+              null,
+              null));
     }
     nodes.sort(Comparator.<NodeView>comparingInt(n -> -n.mentions()).thenComparing(NodeView::name));
     return new GraphView(
@@ -146,6 +148,7 @@ public class EntityCatalogService {
     long total = entities.countMatching(kbId, type, keyword);
     Map<UUID, Integer> counts = mentions.countsOf(kbId);
     Map<UUID, Integer> docs = mentions.documentsOf(kbId);
+    Map<UUID, EntityMentionRepository.MentionRef> firsts = mentions.firstDocumentsOf(kbId);
     List<NodeView> items =
         entities.pageOf(kbId, type, keyword, (pageNo - 1) * pageSize, pageSize).stream()
             .map(
@@ -157,7 +160,9 @@ public class EntityCatalogService {
                         e.source(),
                         e.confidence(),
                         counts.getOrDefault(e.id(), 0),
-                        docs.getOrDefault(e.id(), 0)))
+                        docs.getOrDefault(e.id(), 0),
+                        firsts.containsKey(e.id()) ? firsts.get(e.id()).documentId() : null,
+                        firsts.containsKey(e.id()) ? firsts.get(e.id()).documentName() : null))
             .toList();
     return new PageView<>(items, total, pageNo, pageSize);
   }
@@ -206,7 +211,9 @@ public class EntityCatalogService {
       String source,
       double confidence,
       int mentions,
-      int documents) {}
+      int documents,
+      UUID firstDocumentId,
+      String firstDocumentName) {}
 
   /**
    * 图上的一条边。

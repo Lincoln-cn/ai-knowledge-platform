@@ -365,9 +365,16 @@ export const knowledgeRoutes: MockRoute[] = [
         (n) =>
           (!type || n.type === type) && (!keyword || n.name.includes(keyword))
       )
+      // 「出处」：真实后端给的是最早那次提及落在哪一篇。mock 里给一份固定的对照，
+      // 每 3 个留一个「—」（演示"只来自规则层、没落进任何分段"的那种）
+      const withSource = all.map((n, i) => ({
+        ...n,
+        firstDocumentId: i % 3 === 2 ? null : `mock-doc-${i}`,
+        firstDocumentName: i % 3 === 2 ? null : `法规材料-${i + 1}.md`
+      }))
       return {
-        list: all.slice((page - 1) * size, page * size),
-        total: all.length,
+        list: withSource.slice((page - 1) * size, page * size),
+        total: withSource.length,
         page,
         size
       }
