@@ -19,6 +19,13 @@ public class JdbcEntityRelationRepository implements EntityRelationRepository {
 
   /** 默认一次列多少条关系（图谱一次画几千条边已经读不动了）。 */
   /** 分页缺省与上限（与 {@code JdbcEntityRepository} 同值 —— 两个页签的翻页手感要一致）。 */
+  /**
+   * 第二跳最多扩这么多个邻居。
+   *
+   * <p>★ 不限个数时，一个被提到几十次的大机构（财政部、上市公司）会把它们的所有邻居都拉进来 —— 那些邻居的段落与问题基本无关，只会稀释 RRF 的名额。
+   */
+  private static final int NEIGHBOR_CAP = 24;
+
   private static final int DEFAULT_PAGE_SIZE = 50;
 
   private static final int MAX_PAGE_SIZE = 500;
@@ -98,6 +105,7 @@ public class JdbcEntityRelationRepository implements EntityRelationRepository {
     List<Object> args = new ArrayList<>();
     args.add(kbId);
     args.addAll(entityIds);
+    args.add(NEIGHBOR_CAP);
     List<UUID> rows =
         jdbc.query(
             """
@@ -233,6 +241,7 @@ public class JdbcEntityRelationRepository implements EntityRelationRepository {
     args.addAll(entityIds);
     args.add(kbId);
     args.addAll(entityIds);
+    args.add(NEIGHBOR_CAP);
     List<UUID> rows =
         jdbc.query(
             """
@@ -240,11 +249,14 @@ public class JdbcEntityRelationRepository implements EntityRelationRepository {
               from kb_relation
              where kb_id = ?
                and from_entity in (%s)
+               and type in ('CONTAINS', 'PART_OF', 'RESPONSIBLE_FOR')
             union
             select from_entity as neighbor
               from kb_relation
              where kb_id = ?
                and to_entity in (%s)
+               and type in ('CONTAINS', 'PART_OF', 'RESPONSIBLE_FOR')
+            limit ?
             """
                 .formatted(placeholders, placeholders),
             (rs, i) -> rs.getObject(1, UUID.class),
