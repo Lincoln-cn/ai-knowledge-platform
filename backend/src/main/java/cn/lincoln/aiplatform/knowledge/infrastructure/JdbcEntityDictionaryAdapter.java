@@ -44,6 +44,7 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
     EntityExtractor.Dictionary base = builtin();
     LinkedHashSet<String> orgSuffixes = new LinkedHashSet<>(base.orgSuffixes());
     List<String> personTitles = new ArrayList<>(base.personTitles());
+    List<String> personNames = new ArrayList<>(base.personNames());
     Map<String, String> relationMarks = new LinkedHashMap<>(base.relationMarks());
 
     for (Map<String, Object> row : rows) {
@@ -57,6 +58,8 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
         // 而具名机构（财务资产部）本身就是"以部结尾"的，能自然通过。把它们分开会让
         // 抽取器多一条判定路径，收益不抵复杂度。
         case "ORG_SUFFIX", "ORG_NAME" -> orgSuffixes.add(value);
+        // 人名强制词：光秃秃的「张三」「李四」在规则层没有任何依据，只能由人列出来。
+        case "PERSON_NAME" -> personNames.add(value);
         case "RELATION_MARK" -> {
           String relation = (String) row.get("relation");
           // 约束保证 RELATION_MARK 一定带 relation，这里再判一次是防御：
@@ -72,7 +75,8 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
         }
       }
     }
-    return new EntityExtractor.Dictionary(List.copyOf(orgSuffixes), personTitles, relationMarks);
+    return new EntityExtractor.Dictionary(
+        List.copyOf(orgSuffixes), personTitles, relationMarks, List.copyOf(personNames));
   }
 
   /**

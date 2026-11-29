@@ -7,8 +7,10 @@ import cn.lincoln.aiplatform.knowledge.domain.EntityRelationRepository;
 import cn.lincoln.aiplatform.knowledge.domain.EntityRepository;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -58,6 +60,14 @@ public class EntityExtractionService {
    * 这正是 {@code 文档入库} 不该付出的代价。
    */
   /** 规则层实体的置信度。比模型低：规则靠后缀与标记词，召回稳但精度不如 NER； 用同一个数值会让"这条是模型认的"与"这条是猜的"在界面上分不出来。 */
+  /**
+   * 模型与规则都认这条实体时的置信度。
+   *
+   * <p>三档的语义（界面上叫「来源」）：{@code 0.95 模型+规则} / {@code 0.9 仅模型} / {@code 0.6 仅规则}。 它**不是概率**：模型的 logits
+   * 直接取最大类、没算 softmax，规则那侧是定值 —— 三档表示的是 "这条名字有几份独立证据"，不是"它有多可能是机构"。
+   */
+  private static final double BOTH_CONFIDENCE = 0.95;
+
   private static final double RULE_CONFIDENCE = 0.6;
 
   private final ExecutorService extractionExecutor = Executors.newVirtualThreadPerTaskExecutor();
@@ -338,9 +348,38 @@ public class EntityExtractionService {
               ? r
               : new EntityRecognizer.Recognized(r.type(), tidied, r.confidence()));
     }
+    // ★ A（模型支持度）+ B（拿模型的边界收窄规则名字），2026-11-29 用户拍板先做这两件。
+    //   依据是实测：模型单独只认出 32 个机构，而规则抽出 415 个（召回约 7%），所以
+    //   「模型不认识就丢」会杀掉九成真机构；但它认出的那 32 个边界很准 —— 于是只把它
+    //   当"加分"（A）与"裁刀"（B），不当"判刀"。
+    Map<String, Integer> modelOrgs = new LinkedHashMap<>();
+    for (int i = 0; i < out.size(); i++) {
+      if ("ORG".equals(out.get(i).type())) {
+        modelOrgs.putIfAbsent(out.get(i).name(), i);
+      }
+    }
     for (EntityExtractor.Candidate c : new EntityExtractor(dict).extract(text)) {
-      if (have.add(c.type() + "\u0000" + c.name())) {
-        out.add(new EntityRecognizer.Recognized(c.type(), c.name(), RULE_CONFIDENCE));
+      String name = c.name();
+      // B：规则把整句圈成机构名时，若模型认出的某个机构名是它的**后缀** ⇒ 以那个为准裁短。
+      //   只在"是后缀"时裁，不做"不在模型的 span 里就丢"——那是过滤，会误杀。
+      for (String known : modelOrgs.keySet()) {
+        if (name.length() > known.length() && name.endsWith(known)) {
+          name = known;
+          break;
+        }
+      }
+      String key = c.type() + "\u0000" + name;
+      // A：模型也认这一条 ⇒ 把模型那条升成"双重确认"，不另加一条（否则图谱上同一个机构两个点）。
+      Integer at = "ORG".equals(c.type()) ? modelOrgs.get(name) : null;
+      if (at != null) {
+        EntityRecognizer.Recognized modelOne = out.get(at);
+        out.set(
+            at, new EntityRecognizer.Recognized(modelOne.type(), modelOne.name(), BOTH_CONFIDENCE));
+        have.add(key);
+        continue;
+      }
+      if (have.add(key)) {
+        out.add(new EntityRecognizer.Recognized(c.type(), name, RULE_CONFIDENCE));
       }
     }
     return out;

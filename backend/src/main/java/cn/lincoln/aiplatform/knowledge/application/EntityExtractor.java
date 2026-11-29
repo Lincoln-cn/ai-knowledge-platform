@@ -189,10 +189,19 @@ public final class EntityExtractor {
   /** 要去掉的机构后缀（别名归一用）。默认取 {@link Dictionary#orgSuffixes()}。 */
   private final List<String> strippableSuffixes;
 
+  /**
+   * 人名强制词表（{@code kb_entity_dict.kind = 'PERSON_NAME'}）。
+   *
+   * <p>★ 它和 {@code personTitles}（头衔）是两件事：头衔靠「张伟经理」这种结构认出名字， 而「张三」「李四」光秃秃地出现在正文里时，规则层没有任何依据 ——
+   * 只能由人明确列出来。 用户 2026-11-29 的原话：「人名增加 张三 李四这样的，完整词表」。
+   */
+  private final List<String> forcedPersons;
+
   public EntityExtractor(Dictionary dictionary) {
     if (dictionary.orgSuffixes().isEmpty()) {
       throw new IllegalArgumentException("字典里机构后缀为空：抽取器会一个实体都抽不出来");
     }
+    this.forcedPersons = List.copyOf(dictionary.personNames());
     String suffixAlt =
         dictionary.orgSuffixes().stream()
             // 长的排前面：`办公室` 必须先于 `室` 匹配，否则会先吃掉 `室`
@@ -262,6 +271,7 @@ public final class EntityExtractor {
     if (person != null) {
       collect(person, "PERSON", text, seen, result);
     }
+    collectNamed(text, "PERSON", forcedPersons, seen, result);
     collect(TERM, "TERM", text, seen, result);
     collectMission(text, seen, result);
     return List.copyOf(result);
@@ -340,6 +350,24 @@ public final class EntityExtractor {
       to--;
     }
     return trimmed.substring(from, to).strip();
+  }
+
+  /**
+   * 强制词表：文本里出现就算，不看后缀、不看头衔、不看上下文。
+   *
+   * <p>这是"人说了算"的那一层 —— 前面所有判据（后缀 / 词干 / 长度 / 头衔）都是**猜**， 而这一层是**告知**。它排在最前，于是同一个名字既被猜中又被列出时，`seen`
+   * 只留一条。
+   */
+  private void collectNamed(
+      String text, String type, List<String> names, Set<String> seen, List<Candidate> out) {
+    for (String name : names) {
+      if (name == null || name.isEmpty() || !text.contains(name)) {
+        continue;
+      }
+      if (seen.add(type + ":" + name)) {
+        out.add(new Candidate(type, name));
+      }
+    }
   }
 
   private void collect(
@@ -635,12 +663,22 @@ public final class EntityExtractor {
    *     `RESPONSIBLE_FOR` / `DEFINES` / `WORKS_AT` / `REFERENCES`）
    */
   public record Dictionary(
-      List<String> orgSuffixes, List<String> personTitles, Map<String, String> relationMarks) {
+      List<String> orgSuffixes,
+      List<String> personTitles,
+      Map<String, String> relationMarks,
+      List<String> personNames) {
+
+    /** 兼容构造器：不配人名清单时一切照旧（含所有既有测试与内置字典）。 */
+    public Dictionary(
+        List<String> orgSuffixes, List<String> personTitles, Map<String, String> relationMarks) {
+      this(orgSuffixes, personTitles, relationMarks, List.of());
+    }
 
     public Dictionary {
       orgSuffixes = List.copyOf(orgSuffixes);
       personTitles = List.copyOf(personTitles);
       relationMarks = Map.copyOf(relationMarks);
+      personNames = List.copyOf(personNames);
     }
   }
 
