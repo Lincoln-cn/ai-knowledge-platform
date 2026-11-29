@@ -43,6 +43,7 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
 
     EntityExtractor.Dictionary base = builtin();
     LinkedHashSet<String> orgSuffixes = new LinkedHashSet<>(base.orgSuffixes());
+    LinkedHashSet<String> orgNames = new LinkedHashSet<>(base.orgNames());
     List<String> personTitles = new ArrayList<>(base.personTitles());
     List<String> personNames = new ArrayList<>(base.personNames());
     Map<String, String> relationMarks = new LinkedHashMap<>(base.relationMarks());
@@ -57,7 +58,10 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
         // 机构后缀与具名机构都喂给抽取器的 orgSuffixes：抽取器的正则只认"以某后缀结尾"，
         // 而具名机构（财务资产部）本身就是"以部结尾"的，能自然通过。把它们分开会让
         // 抽取器多一条判定路径，收益不抵复杂度。
-        case "ORG_SUFFIX", "ORG_NAME" -> orgSuffixes.add(value);
+        case "ORG_SUFFIX" -> orgSuffixes.add(value);
+        // ★ 强制词不走后缀推断（2026-11-29）：抽取器的机构正则要求"至少一个字的前缀"，
+        //   「人事处负责……」这种句首写法匹配不到；它要的是精确匹配，和人名清单同一套。
+        case "ORG_NAME" -> orgNames.add(value);
         // 人名强制词：光秃秃的「张三」「李四」在规则层没有任何依据，只能由人列出来。
         case "PERSON_NAME" -> personNames.add(value);
         case "PERSON_TITLE" -> personTitles.add(value);
@@ -77,7 +81,11 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
       }
     }
     return new EntityExtractor.Dictionary(
-        List.copyOf(orgSuffixes), personTitles, relationMarks, List.copyOf(personNames));
+        List.copyOf(orgSuffixes),
+        personTitles,
+        relationMarks,
+        List.copyOf(personNames),
+        List.copyOf(orgNames));
   }
 
   /**
@@ -124,6 +132,7 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
     relationMarks.put("根据", "REFERENCES");
     relationMarks.put("按照", "REFERENCES");
     relationMarks.put("参照", "REFERENCES");
-    return new EntityExtractor.Dictionary(orgSuffixes, personTitles, relationMarks);
+    return new EntityExtractor.Dictionary(
+        orgSuffixes, personTitles, relationMarks, List.of(), List.of());
   }
 }

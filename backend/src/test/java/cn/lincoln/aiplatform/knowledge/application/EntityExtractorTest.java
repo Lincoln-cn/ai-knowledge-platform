@@ -259,4 +259,23 @@ class EntityExtractorTest {
         .as("「国财政」不是任何机构 —— 它是长名字被切掉前半的残片")
         .isNull();
   }
+
+  @org.junit.jupiter.api.Test
+  void forcedOrganisationNamesAreExtracted() {
+    // 用户要的「固定词表」：人事处、法务处这种不带默认后缀的机构。
+    // 它们的实现方式是把这个词也喂进 orgSuffixes（抽取器的正则只认"以某后缀结尾"）。
+    var dict =
+        new EntityExtractor.Dictionary(
+            java.util.List.of("部", "科", "室", "中心", "公司"),
+            java.util.List.of(),
+            java.util.Map.of(),
+            java.util.List.of("张三"),
+            java.util.List.of("人事处", "法务处"));
+    var result = new EntityExtractor(dict).extract("人事处负责员工档案管理。法务处负责合同审核。张三任人事处主任。");
+
+    org.assertj.core.api.Assertions.assertThat(result)
+        .extracting(c -> c.type() + ":" + c.name())
+        .as("★★ 这条红了就是「界面上配了强制词、抽取根本不认」—— 用户要的第一件事就是这个")
+        .contains("ORG:人事处", "ORG:法务处", "PERSON:张三");
+  }
 }

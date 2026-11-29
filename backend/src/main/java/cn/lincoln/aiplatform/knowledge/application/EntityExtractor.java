@@ -189,6 +189,9 @@ public final class EntityExtractor {
   /** 要去掉的机构后缀（别名归一用）。默认取 {@link Dictionary#orgSuffixes()}。 */
   private final List<String> strippableSuffixes;
 
+  /** 机构强制词：精确匹配，不经后缀推断。 */
+  private final List<String> forcedOrgs;
+
   /**
    * 人名强制词表（{@code kb_entity_dict.kind = 'PERSON_NAME'}）。
    *
@@ -250,6 +253,8 @@ public final class EntityExtractor {
 
     this.relationMarks = Map.copyOf(dictionary.relationMarks());
     this.strippableSuffixes = List.copyOf(dictionary.orgSuffixes());
+    this.forcedOrgs =
+        dictionary.orgNames() == null ? List.of() : List.copyOf(dictionary.orgNames());
   }
 
   /**
@@ -271,6 +276,9 @@ public final class EntityExtractor {
     if (person != null) {
       collect(person, "PERSON", text, seen, result);
     }
+    // ★ 机构强制词也走精确匹配（2026-11-29）：正则要求至少一个字前缀，
+    //   "人事处负责…" 这种句首写法匹配不到，塞进 orgSuffixes 是不行的。
+    collectNamed(text, "ORG", forcedOrgs, seen, result);
     collectNamed(text, "PERSON", forcedPersons, seen, result);
     collect(TERM, "TERM", text, seen, result);
     collectMission(text, seen, result);
@@ -702,12 +710,22 @@ public final class EntityExtractor {
       List<String> orgSuffixes,
       List<String> personTitles,
       Map<String, String> relationMarks,
-      List<String> personNames) {
+      List<String> personNames,
+      List<String> orgNames) {
 
     /** 兼容构造器：不配人名清单时一切照旧（含所有既有测试与内置字典）。 */
     public Dictionary(
         List<String> orgSuffixes, List<String> personTitles, Map<String, String> relationMarks) {
-      this(orgSuffixes, personTitles, relationMarks, List.of());
+      this(orgSuffixes, personTitles, relationMarks, List.of(), List.of());
+    }
+
+    /** 兼容构造器：不配机构强制词时交给后缀推断。 */
+    public Dictionary(
+        List<String> orgSuffixes,
+        List<String> personTitles,
+        Map<String, String> relationMarks,
+        List<String> personNames) {
+      this(orgSuffixes, personTitles, relationMarks, personNames, List.of());
     }
 
     public Dictionary {
