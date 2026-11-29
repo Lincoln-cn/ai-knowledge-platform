@@ -21,6 +21,10 @@ innerdoc/
 corpus/*
 !corpus/README.md
 !corpus/qa.sample.jsonl
+# ★ 实体抽取的黄金集必须进仓库：`tools/kg_quality_check.py` 是拿它当刻度的，
+#   这份清单不在，那个脚本在别人的机器上就直接跑不起来（判据等于没提交）。
+!corpus/kg/
+!corpus/kg/golden-entities.jsonl
 
 # 本地 ONNX 向量模型 —— **模型文件不进仓库**。
 #
