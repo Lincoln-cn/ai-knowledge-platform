@@ -219,11 +219,13 @@ onBeforeUnmount(stopPoll)
     </p>
 
     <el-table
-      v-if="(scan?.issues.length ?? 0) > 0"
       :data="scan?.issues ?? []"
       max-height="380"
       class="table"
     >
+      <template #empty>
+        <span class="empty">没有待处理的名字 —— 按当前判据，抽出来的都站得住。</span>
+      </template>
       <el-table-column label="名字" min-width="260">
         <template #default="{ row }">
           <button type="button" class="chip" @click="emit('goto-entity', row.name)">
@@ -249,8 +251,6 @@ onBeforeUnmount(stopPoll)
         </template>
       </el-table-column>
     </el-table>
-
-    <div v-else class="empty">没有待处理的名字 —— 按当前判据，抽出来的都站得住。</div>
 
     <div class="runs-toggle">
       <button type="button" class="link-btn" @click="showRuns = !showRuns">

@@ -4,21 +4,8 @@
       <div>
         <h2 class="page-title">抽取字典</h2>
         <p class="page-lead">
-          抽取靠两套判据：<strong>标记词规则</strong>（「下属」「属于」「负责」这类）与<strong>模型</strong>。
-          下面这些是这个库给规则那一套的依据 —— 不配就用出厂默认。
+          哪些词算机构、哪些算人名、哪些词能连出关系。不配就用出厂默认。
         </p>
-      </div>
-      <div class="page-actions">
-        <el-button
-          :disabled="!canManage || !dirty"
-          @click="discard"
-        >放弃改动</el-button>
-        <el-button
-          type="primary"
-          :loading="saving"
-          :disabled="!canManage || !dirty"
-          @click="save"
-        >保存</el-button>
       </div>
     </div>
 
@@ -26,57 +13,98 @@
       保存只改配置 —— 已经抽好的实体不会自己变。<strong>要让新词生效，保存后去「质量」页点一次重建。</strong>
     </p>
 
-    <div class="grid">
-      <section
-        v-for="group in groups"
-        :key="group.key"
-        class="card"
-      >
-        <header class="card-head">
-          <span class="card-name">{{ group.label }}</span>
-          <span class="card-count">{{ countOf(group.key) }}</span>
-        </header>
-        <p class="card-note">{{ group.note }}</p>
-        <el-input
-          v-model="texts[group.key]"
-          type="textarea"
-          :rows="5"
-          :placeholder="group.placeholder"
-          :disabled="!canManage"
-          resize="vertical"
-          @input="markDirty"
-        />
-        <p class="card-example">{{ group.example }}</p>
-      </section>
+    <section class="intent">
+      <header class="intent-head">
+        <span class="intent-name">机构怎么认</span>
+        <span class="intent-note">后缀管一大片，强制词兜住句首与特例</span>
+      </header>
+      <div class="pair">
+        <div class="field">
+          <span class="field-name">机构后缀 <em>{{ countOf('orgSuffixes') }}</em></span>
+          <el-input
+            v-model="texts.orgSuffixes"
+            type="textarea"
+            :rows="4"
+            placeholder="部&#10;科&#10;室"
+            :disabled="!canManage"
+            @input="markDirty"
+          />
+          <span class="field-hint">以这些字结尾的算机构。出厂默认<strong>不含「处」</strong> —— 「处理」「处罚」全会被它带进来。</span>
+        </div>
+        <div class="field">
+          <span class="field-name">机构强制词 <em>{{ countOf('orgNames') }}</em></span>
+          <el-input
+            v-model="texts.orgNames"
+            type="textarea"
+            :rows="4"
+            placeholder="人事处&#10;法务处"
+            :disabled="!canManage"
+            @input="markDirty"
+          />
+          <span class="field-hint">完整机构名，不管有没有后缀、在句首还是在句中，出现就认。</span>
+        </div>
+      </div>
+    </section>
 
-      <section class="card marks">
-        <header class="card-head">
-          <span class="card-name">关系标记词 → 关系类型</span>
-          <span class="card-count">{{ markCount }}</span>
-        </header>
-        <p class="card-note">
-          一行一个，写「标记词 关系类型」。一句话里出现这个标记词、且两端都认得出实体，就连一条边。
-        </p>
+    <section class="intent">
+      <header class="intent-head">
+        <span class="intent-name">人名怎么认</span>
+        <span class="intent-note">头衔用来切出名字，清单用来兜住模型漏掉的写法</span>
+      </header>
+      <div class="pair">
+        <div class="field">
+          <span class="field-name">人名头衔 <em>{{ countOf('personTitles') }}</em></span>
+          <el-input
+            v-model="texts.personTitles"
+            type="textarea"
+            :rows="4"
+            placeholder="主任&#10;经理"
+            :disabled="!canManage"
+            @input="markDirty"
+          />
+          <span class="field-hint">「张伟经理」这种写法，靠这里把名字切出来。</span>
+        </div>
+        <div class="field">
+          <span class="field-name">人名清单 <em>{{ countOf('personNames') }}</em></span>
+          <el-input
+            v-model="texts.personNames"
+            type="textarea"
+            :rows="4"
+            placeholder="张三&#10;李四"
+            :disabled="!canManage"
+            @input="markDirty"
+          />
+          <span class="field-hint">模型本来就认得出常见人名 —— 这一组是给它兜底。</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="intent">
+      <header class="intent-head">
+        <span class="intent-name">关系怎么连</span>
+        <span class="intent-note">一行一个「标记词 关系类型」</span>
+      </header>
+      <div class="field">
+        <span class="field-name">关系标记词 <em>{{ markCount }}</em></span>
         <el-input
           v-model="marksText"
           type="textarea"
-          :rows="5"
+          :rows="4"
           placeholder="归口 RESPONSIBLE_FOR&#10;下属 CONTAINS"
           :disabled="!canManage"
-          resize="vertical"
           @input="markDirty"
         />
-        <p class="card-example">
-          可用类型：
+        <span class="field-hint">
+          一句话里出现这个标记词、且两端都认得出实体，就连一条边。可用类型（点一下追加）：
           <code
             v-for="t in relationTypes"
             :key="t"
             class="type"
             @click="appendRelationType(t)"
           >{{ t }}</code>
-        </p>
-      </section>
-    </div>
+        </span>
+      </div>
+    </section>
 
     <section class="try">
       <header class="try-head">
@@ -128,6 +156,29 @@
         </div>
       </div>
     </section>
+
+    <div class="page-foot">
+      <span
+        v-if="dirty"
+        class="micro"
+      >有未保存的改动</span>
+      <span
+        v-else
+        class="micro muted"
+      >已保存</span>
+      <div class="foot-actions">
+        <el-button
+          :disabled="!canManage || !dirty"
+          @click="discard"
+        >放弃改动</el-button>
+        <el-button
+          type="primary"
+          :loading="saving"
+          :disabled="!canManage || !dirty"
+          @click="save"
+        >保存</el-button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -144,47 +195,6 @@ import {
 const props = defineProps<{ kbId: string; canManage?: boolean }>()
 
 type GroupKey = 'orgSuffixes' | 'orgNames' | 'personTitles' | 'personNames'
-
-/**
- * 五组词的说明写在这里而不是模板里：改措辞时不想动结构，
- * 而且「为什么要有这一组」比「这一组叫什么」更值得占版面。
- */
-const GROUPS: {
-  key: GroupKey
-  label: string
-  note: string
-  placeholder: string
-  example: string
-}[] = [
-  {
-    key: 'orgSuffixes',
-    label: '机构后缀',
-    note: '以这些字结尾的算机构。内置默认不含「处」—— 「处理」「处罚」全会被它带进来。',
-    placeholder: '部\n科\n室',
-    example: '例：配上「处」以后，「故障处理」里的「故障处」也会被当成机构。'
-  },
-  {
-    key: 'orgNames',
-    label: '机构强制词',
-    note: '完整机构名，不管有没有后缀、在句首还是在句中，出现就认。',
-    placeholder: '人事处\n法务处',
-    example: '例：「人事处负责…」在句首没有前缀，只有这一组能认出来。'
-  },
-  {
-    key: 'personTitles',
-    label: '人名头衔',
-    note: '「张伟经理」这种「名字 + 头衔」的写法，靠这里把名字切出来。',
-    placeholder: '主任\n经理',
-    example: '例：配「主任」后，「张三主任」能抽成「张三」。'
-  },
-  {
-    key: 'personNames',
-    label: '人名清单',
-    note: '完整人名。模型漏掉的写法（生僻字、句中切碎）靠这一组兜住。',
-    placeholder: '张三\n李四',
-    example: '模型本来就认得出常见人名 —— 这一组是给它兜底的。'
-  }
-]
 
 const RELATION_LABELS: Record<string, string> = {
   BELONGS_TO: '隶属',
@@ -227,8 +237,6 @@ function splitLines(text: string): string[] {
     .map((x) => x.trim())
     .filter(Boolean)
 }
-
-const groups = GROUPS
 
 function countOf(key: GroupKey): string {
   const n = splitLines(texts[key]).length
@@ -379,52 +387,61 @@ onMounted(load)
   line-height: 1.7;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-  gap: var(--space-md);
-}
-
-.card {
+.intent {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2xs);
+  gap: var(--space-sm);
   padding: var(--space-md);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
 
-.card-head {
+.intent-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
 }
 
-.card-name {
+.intent-name {
   font-weight: 600;
 }
 
-.card-count {
+.intent-note {
   color: var(--color-muted);
   font-size: var(--text-xs);
 }
 
-.card-note {
-  margin: 0;
-  color: var(--color-muted);
-  line-height: 1.7;
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-md);
 }
 
-.card-example {
-  margin: 0;
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.field-name {
+  font-size: var(--text-sm);
+}
+
+.field-name em {
+  margin-left: 6px;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-style: normal;
+}
+
+.field-hint {
   color: var(--color-faint);
   font-size: var(--text-xs);
   line-height: 1.6;
 }
 
-.card-example .type {
+.field-hint .type {
   display: inline-block;
   margin: 2px 4px 0 0;
   padding: 0 6px;
@@ -433,7 +450,7 @@ onMounted(load)
   cursor: pointer;
 }
 
-.card-example .type:hover {
+.field-hint .type:hover {
   border-color: var(--color-accent);
   color: var(--color-accent-hover);
 }
