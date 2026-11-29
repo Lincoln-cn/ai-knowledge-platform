@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.conversation.application;
 import cn.lincoln.aiplatform.conversation.domain.SourceRef;
 import cn.lincoln.aiplatform.conversation.domain.stream.EventKind;
 import cn.lincoln.aiplatform.conversation.domain.stream.StreamEvent;
+import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
@@ -116,6 +117,10 @@ public final class ChatStreamWriter {
         if (references.notice() != null && !references.notice().isBlank()) {
           payload.put("notice", references.notice());
         }
+        // ★ 同一个口径：没测过分段就不发这个字段 —— 既有帧的字节形状一个字都没变。
+        if (!references.stages().isEmpty()) {
+          payload.put("stages", stagesOf(references.stages()));
+        }
       }
       case StreamEvent.Delta delta -> payload.put("text", delta.text());
       case StreamEvent.StreamDoneEvent done -> {
@@ -170,6 +175,28 @@ public final class ChatStreamWriter {
               item.put("kbId", ref.kbId());
               // ★ 枚举 ⇒ 枚举名（Jackson 的默认口径，与库里 varchar(16) 的机器码逐字同值）
               item.put("classification", ref.classification());
+              return item;
+            })
+        .toList();
+  }
+
+  /**
+   * 检索分段耗时 ⇒ 线上一段 JSON。
+   *
+   * <p>★ 字段名与命中测试页的 {@code HitTestView.Stage} 同名同形（{@code name}/{@code ms}/{@code count}），
+   * 于是前端可以用同一个组件画两处 —— 但它们在 Java 侧是两个类型：那份是展示形状，这份是跨模块契约。
+   *
+   * @param stages 分段耗时
+   * @return 有序的字段映射
+   */
+  static List<Map<String, Object>> stagesOf(List<SegmentRetrievalPort.Stage> stages) {
+    return stages.stream()
+        .map(
+            stage -> {
+              Map<String, Object> item = new LinkedHashMap<>();
+              item.put("name", stage.name());
+              item.put("ms", stage.ms());
+              item.put("count", stage.count());
               return item;
             })
         .toList();

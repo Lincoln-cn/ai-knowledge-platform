@@ -5,6 +5,27 @@
       <button v-if="closable" type="button" class="x" title="关闭 (Esc)" @click="emit('close')">×</button>
     </div>
 
+    <!-- ★ 分段耗时放在引用之前：零命中时它同样有意义（"检索跑了 11 秒还是没检到"
+         与"根本没检索"是两件事）。没有读数时整块不出现。 -->
+    <details v-if="stageList.length" class="stages">
+      <summary>
+        <span class="micro muted">检索耗时</span>
+        <span class="num">{{ totalMsText }}</span>
+      </summary>
+      <ul class="stage-list">
+        <li v-for="stage in stageList" :key="stage.name">
+          <span class="stage-name">{{ stage.name }}</span>
+          <span class="stage-bar">
+            <span class="fill" :style="{ width: stageWidth(stage) }" />
+          </span>
+          <span class="stage-ms num">{{ stage.ms }} ms</span>
+        </li>
+      </ul>
+      <p class="micro muted stage-hint">
+        合计 {{ totalMsText }}；各阶段是并列的，不是串行相加 —— 全文与向量两路并行，取较长的一路。
+      </p>
+    </details>
+
     <div v-if="!refs.length" class="empty">
       <p class="micro muted">本条回答没有可回溯的分段。未挂知识库的应用属正常现象，不是故障。</p>
     </div>
@@ -52,14 +73,44 @@
 </template>
 
 <script setup lang="ts">
-import type { SourceRef } from '@/api/stream-types'
+import { computed } from 'vue'
+import type { RetrievalStage, SourceRef } from '@/api/stream-types'
 import type { SourceRefEx } from '../composables/useChatSession'
 
-defineProps<{
+const props = defineProps<{
   refs: SourceRef[]
+  /**
+   * 这一轮检索的分段耗时。
+   *
+   * ★ `null` / 空数组都表示"没有读数"——前者是没测，后者是测了没阶段
+   *   （例如通用问答没开召回）。两种都在界面上不出现「检索耗时」，因为
+   *   "0 毫秒"与"没测"对使用者是同一件事：他看不到任何时间。
+   */
+  stages?: RetrievalStage[] | null
   activeIndex?: number | null
   closable?: boolean
 }>()
+
+/** 有读数的阶段（`ms` 为 0 的也留着：它说明这一段真的跑过、只是很快）。 */
+const stageList = computed<RetrievalStage[]>(() => props.stages ?? [])
+
+/**
+ * 各阶段里最慢的那个 —— 条形图的基准。
+ *
+ * ★ 不按总和算：总耗时会被"并列的几路"重复计入，用它当基准会让每一条都显得很短。
+ */
+const slowestMs = computed(() => Math.max(1, ...stageList.value.map((stage) => stage.ms)))
+
+const totalMsText = computed(() => {
+  const ms = stageList.value.reduce((sum, stage) => sum + stage.ms, 0)
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${ms} 毫秒`
+})
+
+/** 条形宽度：相对最慢的一段，最短留 2% 让"很快但也有"能看出来。 */
+const stageWidth = (stage: RetrievalStage): string => {
+  const ratio = stage.ms / slowestMs.value
+  return `${Math.max(2, Math.round(ratio * 100))}%`
+}
 
 const emit = defineEmits<{
   close: []
@@ -120,6 +171,88 @@ const isConversationDomain = (ref: SourceRef): boolean => !ref.kbId
 
 .empty {
   padding: var(--space-lg) var(--space-md);
+}
+
+/* ── 检索耗时（折叠） ──
+   ★ 默认收起：绝大多数人只关心"引用对不对"，不关心每一段花了多久；
+     但一旦回答慢得可疑，它必须是**点一下就能看到**的那一层，而不是要开日志。 */
+.stages {
+  margin: 0 var(--space-sm) var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+
+.stages > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+.stages > summary::-webkit-details-marker {
+  display: none;
+}
+
+.stages > summary::before {
+  content: '▸';
+  color: var(--color-muted);
+  font-size: var(--font-sm);
+}
+
+.stages[open] > summary::before {
+  content: '▾';
+}
+
+.stage-list {
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.stage-list li {
+  display: grid;
+  grid-template-columns: 5.5em 1fr auto;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--font-sm);
+}
+
+.stage-name {
+  color: var(--color-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-rule);
+  overflow: hidden;
+}
+
+.stage-bar .fill {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: inherit;
+}
+
+.stage-ms {
+  color: var(--color-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-hint {
+  margin: var(--space-sm) 0 0;
 }
 
 .list {

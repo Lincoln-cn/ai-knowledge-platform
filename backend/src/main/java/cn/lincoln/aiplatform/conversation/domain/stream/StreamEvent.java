@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.conversation.domain.stream;
 
 import cn.lincoln.aiplatform.conversation.domain.SourceRef;
 import cn.lincoln.aiplatform.conversation.domain.TokenUsage;
+import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort;
 import java.util.List;
 
 /**
@@ -109,15 +110,22 @@ public sealed interface StreamEvent {
    * @param refs 引用列表（可以为空）
    * @param notice 零命中时给用户看的一句话原因；有引用或没有可说的时为 {@code null}
    */
-  record References(List<SourceRef> refs, String notice) implements StreamEvent {
+  record References(List<SourceRef> refs, String notice, List<SegmentRetrievalPort.Stage> stages)
+      implements StreamEvent {
 
-    /** 没有可说的原因时的简写（绝大多数帧走这条：有引用，或原因不在检索侧）。 */
+    /** 没有可说的原因、也没有分段读数时的简写（绝大多数帧走这条：有引用，或原因不在检索侧）。 */
     public References(List<SourceRef> refs) {
-      this(refs, null);
+      this(refs, null, List.of());
+    }
+
+    /** 有原因、但没有分段读数时的简写（续写继承上一个答案的引用就是这条）。 */
+    public References(List<SourceRef> refs, String notice) {
+      this(refs, notice, List.of());
     }
 
     public References {
       refs = List.copyOf(refs);
+      stages = stages == null ? List.of() : List.copyOf(stages);
       // ★ 契约口径：notice 是「关于这批引用的说明」，不是「为什么没有引用」——
       //   零命中时说成因，有引用时也可以说"因为长度省略了几条"。
       //   ★ 改动来历：这条原先写成 `refs.isEmpty() ? notice : null`（有引用一律丢弃），

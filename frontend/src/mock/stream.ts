@@ -1,4 +1,5 @@
 import type {
+  RetrievalStage,
   ChatStreamOptions,
   SourceRef,
   StreamHandle
@@ -8,6 +9,21 @@ import { userFromToken } from './fixtures/identity'
 import { getToken } from '@/lib/token'
 import { appendTurn, findMessage } from './chat-store'
 import { enrichRef } from './fixtures/conversations'
+
+/**
+ * 检索分段耗时的**样例读数**（mock 专用）。
+ *
+ * ★ 数值照着真栈实测的形状取：重排最慢、实体扩召回次之，全文与向量两路都在百毫秒级。
+ *   让 mock 与真栈在同一屏上"看起来是同一件事"，否则前端易在 mock 上把布局调歪。
+ */
+const MOCK_STAGES: RetrievalStage[] = [
+  { name: '查询理解', ms: 0, count: 1 },
+  { name: '向量检索', ms: 132, count: 5 },
+  { name: '全文检索', ms: 86, count: 5 },
+  { name: '实体扩召回', ms: 570, count: 3 },
+  { name: '关系扩召回', ms: 190, count: 2 },
+  { name: '重排', ms: 1180, count: 5 }
+]
 
 /**
  * 流式契约的 mock 实现。
@@ -209,7 +225,8 @@ export function chatStreamMock(options: ChatStreamOptions): StreamHandle {
     if (shouldFail || shouldEmpty) return
     if (payload.refs.length) {
       emittedRefs = payload.refs.map((r) => enrichRef(r as SourceRef))
-      options.onRefs?.(emittedRefs)
+      // 第三参是分段耗时：mock 里给一组样例，让「引用来源」面板的折叠块在 mock 模式下也能看到
+      options.onRefs?.(emittedRefs, null, MOCK_STAGES)
     }
   }, 260 + thinkingMs)
 

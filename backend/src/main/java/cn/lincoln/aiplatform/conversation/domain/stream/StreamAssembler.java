@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.conversation.domain.stream;
 
 import cn.lincoln.aiplatform.conversation.domain.SourceRef;
 import cn.lincoln.aiplatform.conversation.domain.TokenUsage;
+import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -99,6 +100,13 @@ public final class StreamAssembler {
   /** 关于这批引用的说明（与 {@link #pendingRefs} 同生命周期）；没有话要说时为 null。 */
   private String pendingNotice;
 
+  /**
+   * 检索分段耗时（与 {@link #pendingRefs} 同生命周期）；没测过时为 {@link List#of()}。
+   *
+   * <p>★ 与 refs 同一帧发出去，不另开一个事件：它描述的正是"这批引用是怎么来的"。拆成两个事件会让人以为它们可能对不上。
+   */
+  private List<SegmentRetrievalPort.Stage> pendingStages = List.of();
+
   /** {@code references} 是否已经被调用过（用于区分"没检索完"与"检索完了是空的"）。 */
   private boolean refsKnown;
 
@@ -176,6 +184,18 @@ public final class StreamAssembler {
    * @param notice 给终端用户看的一句话原因；{@code null} = 没有可说的
    */
   public synchronized void references(List<SourceRef> refs, String notice) {
+    references(refs, notice, List.of());
+  }
+
+  /**
+   * 带上检索分段耗时的版本。
+   *
+   * <p>★ 为什么分段读数与引用同一帧：它回答的是"这批引用花了多久才来"，与 refs 是同一件事的两面；分成两个事件就允许了"refs 到了、读数没跟上"。
+   *
+   * @param stages 分段耗时；{@code null} 或空表示没测过
+   */
+  public synchronized void references(
+      List<SourceRef> refs, String notice, List<SegmentRetrievalPort.Stage> stages) {
     requireNotSettled("references");
     if (refsEmitted) {
       return;
@@ -187,6 +207,7 @@ public final class StreamAssembler {
     // ★ notice 是「关于这批引用的说明」：零命中时是成因，有引用时也可能是"因长度省略了 N 条"。
     //   两者都要能到前端 —— 静默丢一条引用正文，用户只会以为"没检到"。
     this.pendingNotice = notice;
+    this.pendingStages = stages == null ? List.of() : List.copyOf(stages);
     this.refsKnown = true;
   }
 
@@ -457,9 +478,10 @@ public final class StreamAssembler {
       return;
     }
     refsEmitted = true;
-    emit(new StreamEvent.References(pendingRefs, pendingNotice));
+    emit(new StreamEvent.References(pendingRefs, pendingNotice, pendingStages));
     pendingRefs = null;
     pendingNotice = null;
+    pendingStages = List.of();
   }
 
   /**

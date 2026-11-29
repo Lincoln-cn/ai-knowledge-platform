@@ -6,7 +6,7 @@ import type {
   Conversation,
   MessageStatus
 } from '@/api/conversations'
-import type { ChatMode, SourceRef, StreamHandle } from '@/api/stream-types'
+import type { ChatMode, RetrievalStage, SourceRef, StreamHandle } from '@/api/stream-types'
 import { ApiError } from '@/api/types'
 
 /* ── 本模块展示用扩展类型（契约字段之外的可选补充） ── */
@@ -41,6 +41,15 @@ export type ChatMessageEx = ChatMessage & {
    * ★ 两种形态都要显示：零命中时是"为什么没有引用"，有引用时是"因为太长省略了几条"。
    */
   refsNotice?: string | null
+
+  /**
+   * 检索分段耗时（`null` = 这一轮没测）。
+   *
+   * ★ 与 `refsNotice` 同生命周期：只活在流式过程里，刷新后不回来。引用区读的是
+   *   `reference_snapshot`，它不含分段读数（那是另一列 `retrieval_stages`，
+   *   历史接口暂时不回传）——这条"没做"写在这里，而不是留给读者从缺口里猜。
+   */
+  refsStages?: RetrievalStage[] | null
 }
 
 /** 契约 SourceRef 已带 segmentId/documentId/kbId —— 这里保留别名，兼容既有引用 */
@@ -551,7 +560,7 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       onMeta: (meta) => {
         assistant.id = meta.messageId || assistant.id
       },
-      onRefs: (refs, notice) => {
+      onRefs: (refs, notice, stages) => {
         // ★★ `#164`：服务端在失败/异常路径上可能发 `refs: null` 或干脆不带这个字段
         //   ⇒ 裸调 `refs.map(...)` 会抛 `refs.map is not a function`，而那个异常随后被当成
         //   **"失败原因"** 显示给用户（实测界面逐字：`生成失败：refs.map is not a function`）。
@@ -562,6 +571,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
         //   "因为太长省略了几条"（上下文预算闸门）。两种都必须显示 —— 静默少给几条引用，
         //   用户只会以为"没检到"，而这两种情况的处置完全不同。
         assistant.refsNotice = notice ?? null
+        // ★ 分段耗时与引用同一帧；`null` 与 `[]` 是两件事（没测 vs 测了没阶段）。
+        assistant.refsStages = Array.isArray(stages) ? stages : null
       },
       onDelta: (chunk) => {
         assistant.content += chunk

@@ -200,6 +200,21 @@ export interface StreamDone {
  */
 export type ChatMode = 'NEW' | 'REGENERATE' | 'CONTINUE'
 
+/** 检索分段耗时（与后端 `SegmentRetrievalPort.Stage` 同名同形）。
+ *
+ * ★ 与引用同一帧到达（后端 `StreamEvent.References` 的第三个分量）：
+ *   它回答的是"这批引用花了多久才来"，与 refs 是同一件事的两面。
+ *   分成两个事件就允许了"refs 到了、读数没跟上"。
+ */
+export interface RetrievalStage {
+  /** 阶段名，例如「查询理解」「全文检索」「重排」。 */
+  name: string
+  /** 该阶段耗时（毫秒）。 */
+  ms: number
+  /** 该阶段产出的条数（没有条数概念时后端不填）。 */
+  count?: number
+}
+
 export interface ChatStreamOptions {
   /** 应用 id；不传为通用问答 */
   appId?: string
@@ -229,7 +244,11 @@ export interface ChatStreamOptions {
    *   ★ 有引用时后端一律不发它；没有它，界面分不出"没开召回 / 取不到身份 / 阈值滤光 /
    *     密级拦下 / 库里确实没有"—— 五件完全不同的事，界面长得一模一样。
    */
-  onRefs?: (refs: SourceRef[], notice?: string | null) => void
+  onRefs?: (
+    refs: SourceRef[],
+    notice?: string | null,
+    stages?: RetrievalStage[] | null
+  ) => void
   onDelta?: (chunk: string) => void
   onArtifact?: (artifact: Artifact) => void
   onDone?: (result: StreamDone) => void

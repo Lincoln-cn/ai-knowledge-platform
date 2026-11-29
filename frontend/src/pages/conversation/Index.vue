@@ -89,6 +89,7 @@
       <aside v-if="wide && activeRefs.length" class="ref-side panel">
         <RefPanel
           :refs="activeRefs"
+          :stages="activeRefStages"
           :active-index="activeRefIndex"
           @select="selectRef"
           @back="backToCite"
@@ -106,6 +107,7 @@
     >
       <RefPanel
         :refs="activeRefs"
+        :stages="activeRefStages"
         :active-index="activeRefIndex"
         closable
         @close="drawerVisible = false"
@@ -181,6 +183,7 @@ import {
   useChatSession,
   type AppBrief,
   type AttachmentDraft,
+  type ChatMessageEx,
   type ConversationEx,
   type SourceRefEx
 } from './composables/useChatSession'
@@ -296,6 +299,18 @@ const showThinkingToggle = computed(() => false)
 const activeRefs = computed(() => {
   const msg = activeMessage.value ?? chat.lastAssistant.value
   return (msg?.refs ?? []).map(toRefEx)
+})
+
+/**
+ * 这一轮检索的分段耗时。
+ *
+ * ★ 只在**本轮流式过程**里存在（`ChatMessageEx.refsStages`），刷新后从库里读回来的是
+ *   `reference_snapshot`，它不含分段读数 —— 那时这里是 `null`，面板上就不出现「检索耗时」。
+ *   这条"刷新后看不到"是已知的，写在这里而不是留给读者猜。
+ */
+const activeRefStages = computed(() => {
+  const msg = (activeMessage.value ?? chat.lastAssistant.value) as ChatMessageEx | null
+  return msg?.refsStages ?? null
 })
 
 const onCite = (msg: ChatMessage, index: number) => {

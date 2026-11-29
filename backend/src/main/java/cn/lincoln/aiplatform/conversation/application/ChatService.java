@@ -922,7 +922,7 @@ public class ChatService {
       //   这是本项目的头号病（silent-failure）在检索链路上的收口点：没有它，用户与管理员
       //   面对的都是同一句"没有引用"，而这句后面有六种完全不同的成因。
       if (!continuing) {
-        run.assembler.references(refs, outcome.notice());
+        run.assembler.references(refs, outcome.notice(), outcome.stages());
         run.bindRefs(refs);
         run.pump();
         // ★ 阶段耗时要赶在模型吐字之前落库（V127）：那时消息已经存在，而用户还没看到任何字 ——

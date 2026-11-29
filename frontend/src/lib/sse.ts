@@ -4,6 +4,7 @@ import { clearTokens, getToken } from '@/lib/token'
 import type {
   Artifact,
   ChatStreamOptions,
+  RetrievalStage,
   SourceRef,
   StreamDone,
   StreamHandle,
@@ -87,7 +88,7 @@ function emit(
       //
       //   ★ 两种形状都接受：裸数组（mock / 早期实现）与包络（当前后端）。
       const raw = payload as unknown as
-        | { refs?: SourceRef[]; notice?: string | null }
+        | { refs?: SourceRef[]; notice?: string | null; stages?: RetrievalStage[] | null }
         | SourceRef[]
       // ★★ `notice` 是可选字段，只在后端零命中且有话可说时出现（"为什么一条引用都没有"）。
       //   没有它，界面上"没开召回"与"知识库里确实没有"是完全一样的 —— 这正是本项目头号病
@@ -95,6 +96,8 @@ function emit(
       options.onRefs?.(
         Array.isArray(raw) ? raw : (raw?.refs ?? []),
         Array.isArray(raw) ? null : (raw?.notice ?? null),
+        // ★ 分段耗时与引用同一帧：没有它就分不清"检索没花时间"与"没测"。
+        Array.isArray(raw) ? null : (raw?.stages ?? null)
       )
       break
     }
