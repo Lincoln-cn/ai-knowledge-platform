@@ -77,6 +77,23 @@ public class JdbcEntityRepository implements EntityRepository {
   }
 
   @Override
+  public Optional<UUID> findAnchorByName(UUID kbId, String type, String name) {
+    if (kbId == null || type == null || name == null) {
+      return Optional.empty();
+    }
+    List<UUID> ids =
+        jdbc.queryForList(
+            "select id from kb_entity "
+                + "where kb_id = ? and type = ? and name = ? and deleted_at is null "
+                + "and anchor_allowed",
+            UUID.class,
+            kbId,
+            type,
+            name);
+    return ids.isEmpty() ? Optional.empty() : Optional.of(ids.get(0));
+  }
+
+  @Override
   public List<Entity> listOf(UUID kbId) {
     if (kbId == null) {
       return List.of();

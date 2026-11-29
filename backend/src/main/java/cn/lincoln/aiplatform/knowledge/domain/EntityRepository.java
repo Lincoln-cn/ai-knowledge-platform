@@ -24,6 +24,16 @@ public interface EntityRepository {
   /** 按名字找实体 id（同库同名同类型）。找不到返回 {@code Optional.empty()}。 */
   java.util.Optional<UUID> findIdByName(UUID kbId, String type, String name);
 
+  /**
+   * 只找「能当检索锚点」的实体 —— 与 {@link #findIdByName} 的 SQL 相同，多一个 {@code anchor_allowed} 条件。
+   *
+   * <p>★ 为什么检索侧单开一个方法而不是在调用处判一下：调用处拿到的只有 id，判不出来。 而「这个名字抽错了」与「这个名字对」在库里只差这一列，检索不该自己再算一遍。
+   *
+   * <p>★ 为什么闸门不按 confidence 卡：实测库里 95% 的实体是规则抽出（0.6），其中大量 是真机构（财政部 / 劳动行政部 / 国务院财政部），而模型只认出三十几个。按
+   * 0.9 卡会让 实体扩召回几乎全废。所以要挡的不是「分数低的」，是「被判坏的」。
+   */
+  java.util.Optional<UUID> findAnchorByName(UUID kbId, String type, String name);
+
   /** 一个库里的实体数（给探针与测试用）。 */
   long countOf(UUID kbId);
 

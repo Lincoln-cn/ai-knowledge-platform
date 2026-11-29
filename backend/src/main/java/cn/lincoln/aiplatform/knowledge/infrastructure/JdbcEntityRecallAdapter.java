@@ -71,7 +71,9 @@ public class JdbcEntityRecallAdapter implements EntityRecallPort {
       }
       // ★ 先按名字精确找；找不到再问一次别名表（§11.36.1 的 A 项）。
       //   顺序不能反：别名是"同一个实体的另一个叫法"，精确名命中时不该再走一次查询。
-      Optional<UUID> entityId = entityRepository.findIdByName(kbId, r.type(), r.name());
+      // ★ 走 findAnchorByName 而不是 findIdByName：被判定为坏的实体不当锚点 ——
+      //   一个名字抽错的实体捞回来的是「提到这串错字」的分段，看起来有引用、其实答非所问。
+      Optional<UUID> entityId = entityRepository.findAnchorByName(kbId, r.type(), r.name());
       if (entityId.isEmpty()) {
         // ★ 别名表按名字（不分类型）索引 —— 别名天然不带类型信息，
         //   “财务部”既是 ORG 的别名，也不该因为识别器把它标成别的类型就丢掉。

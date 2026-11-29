@@ -186,7 +186,8 @@ final class CaliberShape {
           // 0.9.9 重排截断长度进配置页（可运行时改）
           "platform/V120__platform_retrieval_max_length.sql",
           "knowledge/V121__kb_entity_mission_type.sql",
-          "knowledge/V122__kb_extraction_run.sql");
+          "knowledge/V122__kb_extraction_run.sql",
+          "knowledge/V123__kb_entity_anchor_allowed.sql");
 
   private CaliberShape() {}
 
