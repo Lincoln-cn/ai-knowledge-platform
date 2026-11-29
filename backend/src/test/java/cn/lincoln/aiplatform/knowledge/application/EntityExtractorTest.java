@@ -231,4 +231,17 @@ class EntityExtractorTest {
     assertThat(got).contains(new Relation("CONTAINS", "信息技术中心", "运维科"));
     assertThat(got).extracting(Relation::type).doesNotContain("BELONGS_TO");
   }
+
+  @Test
+  void ruleOutputAlsoGoesThroughTheStemCheck() {
+    EntityExtractor.Dictionary dict =
+        new EntityExtractor.Dictionary(List.of("部", "公司", "中心"), List.of(), Map.of());
+    List<EntityExtractor.Candidate> out = new EntityExtractor(dict).extract("规范公司负责内部审计。");
+
+    assertThat(out)
+        .as(
+            "★★ 剥掉后缀只剩一个动词的不是机构名 —— 这条红了就是规则那条路径又漏了词干检查"
+                + "（2026-11-29 实测：库里还剩「规范公司」「评估内部」两条，而模型的同名写法已被挡住）")
+        .noneMatch(c -> "ORG".equals(c.type()) && "规范公司".equals(c.name()));
+  }
 }

@@ -36,6 +36,10 @@ public class EntityExtractionService {
   private static final Logger log = LoggerFactory.getLogger(EntityExtractionService.class);
 
   /** 单段最多抽这么多（防止一段异常文本撑出上千个实体）。 */
+  /** 找关系端点时按这个顺序试类型。类型本身已由 {@code EntityExtractor.SHAPES} 校验过。 */
+  private static final java.util.List<String> END_TYPE_ORDER =
+      java.util.List.of("ORG", "PERSON", "MISSION", "DOC", "TERM", "OTHER");
+
   private static final int MAX_PER_SEGMENT = 20;
 
   private final EntityRecognizer recognizer;
@@ -253,8 +257,8 @@ public class EntityExtractionService {
               // ★ 不写死类型：`RESPONSIBLE_FOR` 的右端是 MISSION，按 ORG 查一定落空 ⇒
               //   机构→职责的边会被这条"端点不在库里"静默吃掉（2026-11-29 实测：
               //   MISSION 308 个、ORG→MISSION 的边 0 条）。
-              Optional<UUID> from = repository.findIdByName(kbId, rel.from());
-              Optional<UUID> to = repository.findIdByName(kbId, rel.to());
+              Optional<UUID> from = findEnd(kbId, rel.from());
+              Optional<UUID> to = findEnd(kbId, rel.to());
               if (from.isEmpty() || to.isEmpty()) {
                 log.debug("#实体关系 端点不在库里，跳过（{} -> {}）", rel.from(), rel.to());
                 continue;
@@ -313,13 +317,49 @@ public class EntityExtractionService {
         have.add(r.type() + "\u0000" + r.name());
       }
     }
-    List<EntityRecognizer.Recognized> out = new ArrayList<>(base);
+    // ★ 先修剪模型给出的机构名边界（2026-11-29）：NER 会把左边的动词圈进来，
+    //   「明确公司」「规范公司」「评估内部」「门内部」都带着正确后缀与出处进了库，
+    //   在图上和真机构分不出来。判据只有一条 —— 剥掉后缀之后剩下的不能是动词。
+    List<EntityRecognizer.Recognized> out = new ArrayList<>(base.size());
+    for (EntityRecognizer.Recognized r : base) {
+      if (r == null) {
+        continue;
+      }
+      if (!"ORG".equals(r.type())) {
+        out.add(r);
+        continue;
+      }
+      String tidied = EntityExtractor.tidyOrgName(r.name(), dict.orgSuffixes());
+      if (tidied == null) {
+        continue;
+      }
+      out.add(
+          tidied.equals(r.name())
+              ? r
+              : new EntityRecognizer.Recognized(r.type(), tidied, r.confidence()));
+    }
     for (EntityExtractor.Candidate c : new EntityExtractor(dict).extract(text)) {
       if (have.add(c.type() + "\u0000" + c.name())) {
         out.add(new EntityRecognizer.Recognized(c.type(), c.name(), RULE_CONFIDENCE));
       }
     }
     return out;
+  }
+
+  /**
+   * 按名字找实体 id，逐个类型试。
+   *
+   * <p>★ 显式循环调三参版本，而不是让仓储提供一个"自动猜类型"的 default 方法：那个 default 在 Mockito 的 mock 上不会跑真实实现、一律返回 {@code
+   * null}，于是关系两端全部"端点不在库里"、 边被静默丢光 —— 而测试里 stub 的恰好是三参版本。一个只在测试替身上为空的实现，比没有它更危险。
+   */
+  private Optional<UUID> findEnd(UUID kbId, String name) {
+    for (String type : END_TYPE_ORDER) {
+      Optional<UUID> id = repository.findIdByName(kbId, type, name);
+      if (id.isPresent()) {
+        return id;
+      }
+    }
+    return Optional.empty();
   }
 
   /** 某个库的字典（透出去给探针/测试查"这个库配了什么"）。 */

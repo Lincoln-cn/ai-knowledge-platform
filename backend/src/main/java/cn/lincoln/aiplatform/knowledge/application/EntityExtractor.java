@@ -273,13 +273,61 @@ public final class EntityExtractor {
    * <p>实测坏样本（2026-11-29）：`不能处`（原文「不能处…」）、`可以并处`（「可以并处罚款」）、 `法给予处`（「依法给予处分」被截）。这三个词连「是机构吗」都算不上，却因为后缀
    * 「处」被机构正则收下，进了库还会被当成关系的一端。
    */
-  private static final String ORG_HEAD_STOP = "不没可应并且或及的了在对由将被经按以于与和等其该本各就则有把将";
+  private static final String ORG_HEAD_STOP = "不没可应并且或及的了在对由将被经按以于与和等其该本各就则有把将门确范估明";
 
   /**
    * 机构名清洗：全角空格之后的才是真名字，首尾标点去掉。
    *
    * <p>`二条**　国务院有关部`（原文「第二条 …　国务院有关部门」）就是这样：NER 把前一句的 「二条」连同两个星号与一个全角空格一起圈了进来。
    */
+  /**
+   * 词干（去掉机构后缀后的部分）以这些二元组开头的，不是机构名。
+   *
+   * <p>2026-11-29 用 21 篇真实法规回测出来的：NER 的机构名边界会把左边的动词圈进来 ——
+   * 「明确了公司……」切出「明确公司」、「规范公司治理」切出「规范公司」、「评估内部控制」切出 「评估内部」。这三条都以正确的机构后缀收尾、长度也够，只看后缀或只看长度都放它们过；
+   * 唯一共同的破口是**剥掉后缀之后剩下的是一个动词**。
+   */
+  private static final java.util.Set<String> ORG_STEM_STOPS =
+      java.util.Set.of(
+          "明确", "规范", "评估", "拟定", "组织", "管理", "实施", "建立", "完善", "加强", "保障", "促进", "推进", "落实", "监督",
+          "检查", "审批", "审核", "认定", "处理", "执行", "制定", "解释", "维护", "开展", "推动", "指导", "协调", "考核", "主持",
+          "参加", "报告", "负责", "有关", "相关", "上述");
+
+  /** 机构名的最大长度。超过这个长度几乎一定是两三个名字被 NER 拼在了一起。 */
+  private static final int ORG_MAX_LENGTH = 12;
+
+  /**
+   * 修剪并校验一个机构名：返回 {@code null} 表示这个名字不该当机构名用。
+   *
+   * <p>★ 它同时作用于**模型产出**与**规则产出**。此前只有规则那一侧做过边界清理（{@link #tidyOrg}），模型给出的名字原样入库 ——
+   * 于是「门内部」「明确公司」「评估内部」这些 半截词成了图里的点，还带着正确的后缀与出处，看起来和真的机构一模一样。
+   *
+   * @param suffixes 该库配置的机构后缀（{@code kb_entity_dict}），用来剥出词干
+   */
+  public static String tidyOrgName(String name, java.util.List<String> suffixes) {
+    if (name == null) {
+      return null;
+    }
+    String tidied = tidyOrg(name);
+    if (tidied.length() < 3 || tidied.length() > ORG_MAX_LENGTH) {
+      return null;
+    }
+    if (ORG_HEAD_STOP.indexOf(tidied.charAt(0)) >= 0) {
+      return null;
+    }
+    String stem = tidied;
+    for (String suffix : suffixes) {
+      if (!suffix.isEmpty() && tidied.endsWith(suffix) && tidied.length() > suffix.length()) {
+        stem = tidied.substring(0, tidied.length() - suffix.length());
+        break;
+      }
+    }
+    if (stem.length() >= 2 && ORG_STEM_STOPS.contains(stem.substring(0, 2))) {
+      return null;
+    }
+    return tidied;
+  }
+
   private static String tidyOrg(String name) {
     int gap = name.lastIndexOf('\u3000');
     String trimmed = gap >= 0 ? name.substring(gap + 1) : name;
@@ -303,10 +351,14 @@ public final class EntityExtractor {
         continue;
       }
       if ("ORG".equals(type)) {
-        name = tidyOrg(name);
-        if (name.isEmpty() || ORG_HEAD_STOP.indexOf(name.charAt(0)) >= 0) {
+        // ★ 规则产出与模型产出走同一条边界判据。此前这里只有 tidyOrg + 首字黑名单，
+        //   于是「规范公司」「评估内部」这类"剥掉后缀剩一个动词"的名字照样入库
+        //   （2026-11-29 实测：还剩这两个，而模型的同名写法已被 tidyOrgName 挡住）。
+        String tidy = tidyOrgName(name, strippableSuffixes);
+        if (tidy == null) {
           continue;
         }
+        name = tidy;
       }
       // 去重键带类型：同名既可能是机构也可能是术语，混在一起会把两类合成一条
       if (seen.add(type + ":" + name)) {

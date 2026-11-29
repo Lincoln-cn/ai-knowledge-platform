@@ -209,6 +209,11 @@ class EntityRelationSelfHealTest {
     }
 
     @Override
+    public java.util.Map<UUID, MentionRef> firstDocumentsOf(UUID kbId) {
+      return java.util.Map.of();
+    }
+
+    @Override
     public int insertAll(List<Mention> mentions) {
       if (mentions == null) {
         return 0;
