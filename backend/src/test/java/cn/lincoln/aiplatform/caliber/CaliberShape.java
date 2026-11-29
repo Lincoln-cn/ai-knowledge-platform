@@ -187,7 +187,8 @@ final class CaliberShape {
           "platform/V120__platform_retrieval_max_length.sql",
           "knowledge/V121__kb_entity_mission_type.sql",
           "knowledge/V122__kb_extraction_run.sql",
-          "knowledge/V123__kb_entity_anchor_allowed.sql");
+          "knowledge/V123__kb_entity_anchor_allowed.sql",
+          "knowledge/V124__kb_entity_dict_person_kinds.sql");
 
   private CaliberShape() {}
 

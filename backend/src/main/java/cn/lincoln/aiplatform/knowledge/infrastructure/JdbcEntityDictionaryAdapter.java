@@ -60,6 +60,7 @@ public class JdbcEntityDictionaryAdapter implements EntityDictionaryPort {
         case "ORG_SUFFIX", "ORG_NAME" -> orgSuffixes.add(value);
         // 人名强制词：光秃秃的「张三」「李四」在规则层没有任何依据，只能由人列出来。
         case "PERSON_NAME" -> personNames.add(value);
+        case "PERSON_TITLE" -> personTitles.add(value);
         case "RELATION_MARK" -> {
           String relation = (String) row.get("relation");
           // 约束保证 RELATION_MARK 一定带 relation，这里再判一次是防御：

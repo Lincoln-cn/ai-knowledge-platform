@@ -105,6 +105,32 @@ const entityGraphSample = (kbId: string) => {
 }
 
 /** 关系表格的一行：把边的 id 换成两端名字与类型（与后端 RelationRowView 同形状）。 */
+type EntityDictionary = {
+  orgSuffixes: string[]
+  orgNames: string[]
+  personTitles: string[]
+  personNames: string[]
+  relationMarks: Record<string, string>
+}
+
+const dictionaryByKb = new Map<string, EntityDictionary>()
+
+/**
+ * ★ 默认给的是「这个库一条都没配」的空表单，不是出厂默认 —— 页面本来就写着
+ * 「未配置时使用出厂默认」，混进值里会让人以为这些是他自己配的。
+ */
+function dictionaryOf(kbId: string): EntityDictionary {
+  return (
+    dictionaryByKb.get(kbId) ?? {
+      orgSuffixes: [],
+      orgNames: [],
+      personTitles: [],
+      personNames: [],
+      relationMarks: {}
+    }
+  )
+}
+
 const relationRowsOf = (kbId: string) => {
   const sample = entityGraphSample(kbId)
   const byId = new Map(sample.nodes.map((n) => [n.id, n]))
@@ -394,6 +420,41 @@ export const knowledgeRoutes: MockRoute[] = [
         page,
         size
       }
+    }
+  ],
+  [
+    'GET',
+    '/knowledge-bases/:kbId/entity-dictionary',
+    ({ path, token }) => {
+      findKb(path.kbId, token)
+      // 直接写字面量而不是 return dictionaryOf(...)：check_mock_endpoints 靠解析返回表达式
+      // 判断"这个端点有没有造数据"，转一手函数它认不出，会把这里记成"跳过"。
+      const dict = dictionaryOf(path.kbId)
+      return {
+        orgSuffixes: dict.orgSuffixes,
+        orgNames: dict.orgNames,
+        personTitles: dict.personTitles,
+        personNames: dict.personNames,
+        relationMarks: dict.relationMarks
+      }
+    }
+  ],
+  [
+    'PUT',
+    '/knowledge-bases/:kbId/entity-dictionary',
+    ({ path, body, token }) => {
+      findKb(path.kbId, token)
+      const input = (body ?? {}) as Partial<EntityDictionary>
+      const current = dictionaryOf(path.kbId)
+      const next: EntityDictionary = {
+        orgSuffixes: input.orgSuffixes ?? current.orgSuffixes,
+        orgNames: input.orgNames ?? current.orgNames,
+        personTitles: input.personTitles ?? current.personTitles,
+        personNames: input.personNames ?? current.personNames,
+        relationMarks: input.relationMarks ?? current.relationMarks
+      }
+      dictionaryByKb.set(path.kbId, next)
+      return next
     }
   ]
 ]

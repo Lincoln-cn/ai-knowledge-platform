@@ -246,3 +246,37 @@ export const getRelations = (kbId: string, query: { page?: number; size?: number
     path: { kbId },
     query
   })
+
+/** 抽取字典的编辑形状。五组各自一组；关系标记词是「标记词 → 关系类型」。 */
+export interface EntityDictionary {
+  orgSuffixes: string[]
+  orgNames: string[]
+  personTitles: string[]
+  personNames: string[]
+  relationMarks: Record<string, string>
+}
+
+/**
+ * 取某个知识库的抽取字典。
+ *
+ * ★ 出厂默认（部/科/室/中心/公司/集团/局/委员会/领导小组）**不在这里回传**：它只影响
+ * 「这个库一条都没配」的情形，混进表单值里会让用户以为这些是他自己配的。
+ */
+export const getEntityDictionary = (kbId: string) =>
+  request<EntityDictionary>({
+    method: 'GET',
+    url: '/knowledge-bases/:kbId/entity-dictionary',
+    path: { kbId }
+  })
+
+/**
+ * 保存抽取字典。**某一组给 undefined 表示这次不动这一组**（页面有五个 tab，用户可能只改一组）；
+ * 给空数组才是清空那一组。
+ */
+export const saveEntityDictionary = (kbId: string, body: Partial<EntityDictionary>) =>
+  request<EntityDictionary>({
+    method: 'PUT',
+    url: '/knowledge-bases/:kbId/entity-dictionary',
+    path: { kbId },
+    body
+  })
