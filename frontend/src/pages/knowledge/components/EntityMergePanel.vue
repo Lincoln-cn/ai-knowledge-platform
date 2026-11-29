@@ -58,6 +58,35 @@ const confirmOne = async (row: EntityMergeCandidate) => {
   }
 }
 
+/**
+ * 反过来合并：把 keepName 记成 mergeName 的别名。
+ *
+ * ★ 为什么要有这个按钮：名字包含这类候选里，长名未必是「该保留」的那一边 ——
+ * 「中华人民共和国公司法」与「公司法」谁留是人的判断，后端只给出一组默认配对。
+ */
+const swapOne = async (row: EntityMergeCandidate) => {
+  try {
+    await ElMessageBox.confirm(
+      `反过来：把「${row.keepName}」记成「${row.mergeName}」的别名。\n\n` +
+        '同样只写一条别名，不删除任何实体行。',
+      '反过来合并',
+      { type: 'warning', confirmButtonText: '确认', cancelButtonText: '再想想' }
+    )
+  } catch {
+    return
+  }
+  busy.value = row.mergeId
+  try {
+    const res = await confirmEntityMerge(props.kbId, row.mergeId, row.keepName)
+    ElMessage.success(res.added > 0 ? '已记入别名表' : '这条别名之前已经记过，没有新增')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || '确认失败')
+  } finally {
+    busy.value = ''
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -67,8 +96,9 @@ onMounted(load)
       <div>
         <h3>实体归并候选</h3>
         <p class="hint">
-          属性重叠只说明<strong>可能</strong>是同一个实体。确认后只写一条别名，
-          <strong>不删除任何实体行</strong> —— 合错了把别名去掉就行。
+          候选来自两种依据：<strong>描述属性一致</strong>，或<strong>一个名字包含另一个</strong>
+          （简称与全称、带限定词的写法）。两者都只说明<strong>可能</strong>是同一个实体。
+          确认后只写一条别名，<strong>不删除任何实体行</strong> —— 合错了把别名去掉就行。
         </p>
       </div>
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
@@ -82,8 +112,9 @@ onMounted(load)
     >
       <template #description>
         <p class="empty-hint">
-          没有需要归并的候选。这一档只挑出<strong>属性完全一致</strong>的实体对；
-          库里实体少、或者都没填属性时，这里会是空的。
+          没有需要归并的候选。这一档挑两种对：<strong>描述属性完全一致</strong>的，
+          以及<strong>名字互为包含</strong>的（短名还要自己在库里被提到过两段以上，否则
+          「行政部」这种切碎的残片会把清单灌满）。
         </p>
         <p class="empty-hint">
           下一步：先上传文档让实体被抽出来，或在文档里写清归属（「财务资产部是……的归口管理部门」）。
@@ -106,7 +137,7 @@ onMounted(load)
           <span class="reason">{{ row.reason }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="120" align="right">
+      <el-table-column label="操作" width="200" align="right">
         <template #default="{ row }">
           <el-button
             size="small"
@@ -115,6 +146,9 @@ onMounted(load)
             @click="confirmOne(row)"
           >
             确认合并
+          </el-button>
+          <el-button size="small" :loading="busy === row.mergeId" @click="swapOne(row)">
+            反过来
           </el-button>
         </template>
       </el-table-column>

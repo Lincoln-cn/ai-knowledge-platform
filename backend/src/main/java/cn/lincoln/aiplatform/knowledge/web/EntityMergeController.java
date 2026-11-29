@@ -46,7 +46,7 @@ public class EntityMergeController {
   @GetMapping("/candidates")
   @PreAuthorize("hasAuthority('knowledge:view')")
   public ApiResponse<List<EntityMergeService.Candidate>> candidates(@PathVariable UUID kbId) {
-    return ApiResponse.ok(mergeService.candidatesByAttributes(kbId));
+    return ApiResponse.ok(mergeService.candidates(kbId));
   }
 
   /**

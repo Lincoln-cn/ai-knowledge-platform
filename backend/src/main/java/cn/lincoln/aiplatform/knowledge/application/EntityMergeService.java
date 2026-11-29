@@ -70,7 +70,7 @@ public interface EntityMergeService {
    *
    * <p>{@code reason} 写清为什么认为它们可能相同（共有的属性名与值）—— 确认的人需要依据， 只给一个分数等于让他盲选。
    */
-  List<Candidate> candidatesByAttributes(UUID kbId);
+  List<Candidate> candidates(UUID kbId);
 
   /** 一次 {@link #resolve} 的决定。 */
   record Decision(boolean insertNew, UUID mergeInto, String matchedCode) {

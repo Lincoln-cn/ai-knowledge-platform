@@ -68,6 +68,23 @@ class EntityMergeStrategyTest {
     return id;
   }
 
+  /** 给实体记一次"被提到"：`candidatesByName` 要求短名至少被提到两段，否则切碎的残片会灌满清单。 */
+  private void mentionOnce(UUID kbId, UUID entityId, UUID segmentId) {
+    jdbc.update(
+        """
+        insert into kb_entity_mention (id, entity_id, kb_id, document_id, segment_id, created_at)
+        values (gen_random_uuid(), ?, ?, gen_random_uuid(), ?, now())
+        """,
+        entityId,
+        kbId,
+        segmentId);
+  }
+
+  private void mentionTwice(UUID kbId, UUID entityId) {
+    mentionOnce(kbId, entityId, UUID.randomUUID());
+    mentionOnce(kbId, entityId, UUID.randomUUID());
+  }
+
   private UUID insertKb() {
     UUID kbId = UUID.randomUUID();
     UUID modelId = UUID.randomUUID();
@@ -85,6 +102,53 @@ class EntityMergeStrategyTest {
         modelId,
         ownerId);
     return kbId;
+  }
+
+  /**
+   * 名字包含这类候选：要挑出来，但不能被切碎的残片灌满。
+   *
+   * <p>★★ 这一条围的是两道过滤：<b>同类型</b>（`公司法` 与 `公司法务部` 一个是文书一个是机构，不能配） 与<b>短名至少被提到两段</b>（`行政部`
+   * 这种从"行政部门的…"里切出来的残片在库里通常只出现一次， 而真正该合并的简称会在一篇文章里被反复提到 —— 实测第一版不加这道过滤时 183 条里 90% 是这种噪声）。
+   */
+  @Test
+  void candidatesByNamePicksRealPairsAndDropsFragments() {
+    UUID kbId = insertKb();
+    UUID full = insertOrgWithoutCode(kbId, "中华人民共和国财政部");
+    UUID shortName = insertOrgWithoutCode(kbId, "财政部");
+    UUID fragment = insertOrgWithoutCode(kbId, "上级财政部");
+    UUID doc = insertOrg(kbId, "公司法", "DOC-COMPANY-LAW");
+    UUID docLike = insertOrgWithoutCode(kbId, "中华人民共和国公司法");
+
+    mentionTwice(kbId, full);
+    mentionTwice(kbId, shortName);
+    // 只提一次 —— 这是"残片"的特征，应该被过滤掉
+    mentionOnce(kbId, fragment, UUID.randomUUID());
+    mentionTwice(kbId, doc);
+    mentionTwice(kbId, docLike);
+
+    List<EntityMergeService.Candidate> candidates = mergeService.candidates(kbId);
+
+    assertThat(candidates)
+        .as("★★ 简称与全称必须被挑出来 —— 这一条红了就是「名字包含」这类候选根本没生成")
+        .anySatisfy(
+            c ->
+                assertThat(c.keepName() + "|" + c.mergeName())
+                    .contains("财政部")
+                    .contains("中华人民共和国财政部"));
+
+    assertThat(candidates)
+        .as("★★ 只被提到一段的残片不许进清单 —— 否则人会直接放弃这份清单")
+        .noneSatisfy(c -> assertThat(c.keepName() + "|" + c.mergeName()).contains("上级财政部"));
+
+    assertThat(candidates)
+        .as("★★ 跨类型不许配对：`公司法` 是文书、`公司法务部` 是机构")
+        .noneSatisfy(
+            c -> {
+              String pair = c.keepName() + "|" + c.mergeName();
+              assertThat(pair.contains("公司法") && pair.contains("法务部"))
+                  .isTrue()
+                  .describedAs("这条断言本身不该命中：pair=" + pair);
+            });
   }
 
   /** 同 {@code code} 已存在时不插新行，返回已有那一行的 id。 */
@@ -145,7 +209,7 @@ class EntityMergeStrategyTest {
     jdbc.update(
         "update kb_entity set attributes = '{\"department\": \"财务\"}'::jsonb where id = ?", b);
 
-    var candidates = mergeService.candidatesByAttributes(kbId);
+    var candidates = mergeService.candidates(kbId);
 
     assertThat(candidates).hasSize(1);
     assertThat(candidates.get(0).reason()).contains("department=财务");

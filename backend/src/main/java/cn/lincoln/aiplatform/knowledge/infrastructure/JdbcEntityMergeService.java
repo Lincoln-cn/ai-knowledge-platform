@@ -84,7 +84,7 @@ public class JdbcEntityMergeService implements EntityMergeService {
   }
 
   @Override
-  public List<Candidate> candidatesByAttributes(UUID kbId) {
+  public List<Candidate> candidates(UUID kbId) {
     if (kbId == null) {
       return List.of();
     }
@@ -123,6 +123,60 @@ public class JdbcEntityMergeService implements EntityMergeService {
         }
       }
     }
+    out.addAll(candidatesByName(kbId));
+    return out;
+  }
+
+  /**
+   * 名字互为包含的候选（长短并存）。
+   *
+   * <p>★ 为什么要这一类：{@code {@code candidatesByAttributes()} 要求两个实体都有 attributes 且有一对键值相同， 而真实抽取出来的 attributes
+   * 几乎都是空的 —— 实测 675 个实体 0 条候选，页面只能空着。 真正该合并的恰恰是名字层面：`财政部` 与 `中华人民共和国财政部`、`国务院财政部` 与 `财政部`。
+   *
+   * <p>★ 保留哪一边不由这里定：调用方拿到的是 (merge, keep) 一对，界面上让人点。 这里只挑「短名是长名一部分、同类型、长度差 ≥ 2」这种最保守的形状， 判不准的不报 ——
+   * 一份要人工逐条看的清单，误报的代价是整份被跳过。
+   */
+  private List<Candidate> candidatesByName(UUID kbId) {
+    List<Named> rows =
+        jdbc.query(
+            "select id, name, type from kb_entity"
+                + " where kb_id = ? and deleted_at is null and merged_into is null"
+                + " and type in ('ORG', 'PERSON', 'MISSION', 'DOC', 'TERM')"
+                // 短名必须自己站得住：被切碎的残片（行政部、门内部）通常只在一段里出现一次，
+                // 拿它当「保留哪一边」的候选，等于把 183 条噪声摆给人逐条否决。
+                + " and (select count(distinct m.segment_id) from kb_entity_mention m"
+                + " where m.entity_id = kb_entity.id) >= 2"
+                + " order by length(name), created_at, id",
+            (rs, i) ->
+                new Named(
+                    rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("type")),
+            kbId);
+    List<Candidate> out = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      for (int j = i + 1; j < rows.size(); j++) {
+        if (!rows.get(i).type().equals(rows.get(j).type())) {
+          continue;
+        }
+        String shortName = rows.get(i).name();
+        String longName = rows.get(j).name();
+        if (shortName == null || longName == null || shortName.equals(longName)) {
+          continue;
+        }
+        if (longName.length() - shortName.length() < 2) {
+          continue;
+        }
+        if (!longName.contains(shortName)) {
+          continue;
+        }
+        out.add(
+            new Candidate(
+                rows.get(i).id(),
+                shortName,
+                rows.get(j).id(),
+                longName,
+                "名字包含：" + shortName + " ⊂ " + longName));
+      }
+    }
     return out;
   }
 
@@ -157,4 +211,7 @@ public class JdbcEntityMergeService implements EntityMergeService {
   }
 
   private record Attr(UUID id, String name, String attributes) {}
+
+  /** 名字包含的候选用的行：多一个 type，用来挡住跨类型配对。 */
+  private record Named(UUID id, String name, String type) {}
 }
