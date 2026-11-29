@@ -156,6 +156,20 @@ public class Message {
   private Integer firstTokenMs;
 
   /** 实际使用的模型。★ 本批只落列：写入它需要"这一轮用的是哪个模型"这个上下文，属下一批。 */
+  /**
+   * 检索各阶段耗时快照（{@code jsonb} · 迁移 {@code V127}）。
+   *
+   * <p>★ 为什么它有自己一列，不塞进 {@code reference_snapshot}：那个快照会被 {@code ConversationWatermarkAdapter} 用
+   * {@code jsonb_array_elements} 逐元素取 {@code documentId} 反查"某文档被哪些会话引用过"，混进不带 {@code documentId}
+   * 的元素，那条反查就会多出 {@code null} 行。
+   *
+   * <p>★ {@code null} 与 {@code []} 语义不同：前者是"这一轮没记到"（旧数据、或走了不产生阶段的路径），
+   * 后者是"记到了，且一个阶段都没有"。糊成同一个值，读数就没法说清是"没测"还是"测得很快"。
+   */
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "retrieval_stages")
+  private List<cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort.Stage> retrievalStages;
+
   @Column(name = "model_id")
   private UUID modelId;
 
@@ -493,6 +507,29 @@ public class Message {
   /** 生成耗时（毫秒）。★ 可空 = 还没有终态。 */
   public Long durationMs() {
     return durationMs;
+  }
+
+  /**
+   * 检索各阶段耗时；{@code null} = 这一轮没记到。
+   *
+   * <p>★ 它是<strong>成本账</strong>，不是引用的一部分 —— 引用管"答案依据哪几段"，这个管"检索把时间花在哪"。 两者落不同列、走不同读路径，界面上也是两块。
+   */
+  public List<cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort.Stage>
+      retrievalStages() {
+    return retrievalStages;
+  }
+
+  /**
+   * 记下这一轮的检索阶段耗时。
+   *
+   * <p>★ 与 {@link #addUsage} 同一种写法（可多次调、后到的覆盖前到的），但语义不同： 用量是累加的，阶段耗时是<strong>快照</strong> ——
+   * 重生成会让检索再跑一次，那时该是新的那一轮，不是两轮相加。
+   *
+   * <p>★ {@code null} 与空列表都照存：{@code null} 表示"没测"，空列表表示"测了但没有阶段"。 把它们归一成空列表会让"没测"看起来像"测得很快"。
+   */
+  public void attachRetrievalStages(
+      List<cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort.Stage> stages) {
+    this.retrievalStages = stages;
   }
 
   /** 从提问到第一个字的毫秒数。★ 可空 = 这一轮没有可测的首字（不是 0）。 */

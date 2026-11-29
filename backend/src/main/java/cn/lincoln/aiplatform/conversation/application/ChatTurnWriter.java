@@ -14,6 +14,7 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
 import cn.lincoln.aiplatform.platform.retrieval.RetrievalParams;
+import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -404,6 +405,24 @@ public class ChatTurnWriter implements ChatTurnStore {
    * @param failReason 失败原因（{@link StreamTerminationPath#errorPrecedesDone()} 为真时必填）
    * @param failHint 失败后的下一步提示（可空）
    */
+  /**
+   * 记下这一轮的检索阶段耗时（{@code V127} · {@code ROADMAP §11.67} 第 ④ 条的"进回包"那半）。
+   *
+   * <p>★ 为什么单独一个入口，而不是塞进 {@link #finish} 的参数表：{@code finish} 是 {@code ChatStreamPort}
+   * 的接口方法，它的形状由装配器（{@code domain/stream}）决定；
+   * 阶段耗时是<strong>检索侧</strong>的成本账，与"流怎么终止"没有关系。为了递一个数去改流的契约， 等于让下游的形状跟着上游的数据走。
+   *
+   * <p>★ 它必须在检索返回之后、模型开始吐字之前调：那时消息已经新建并落库（{@code prepare} 之后）， 而用户还没看到任何字 —— 于是"这一轮慢在哪"从第一帧起就是可查的。
+   *
+   * <p>★ {@code null} 与空列表照存不归一：前者是"没测"、后者是"测了但没有阶段"，两种读数不同。
+   */
+  @Transactional
+  public void recordRetrievalStages(UUID messageId, List<SegmentRetrievalPort.Stage> stages) {
+    Message message = requireMessage(messageId);
+    message.attachRetrievalStages(stages);
+    messages.save(message);
+  }
+
   @Override
   @Transactional
   public void finish(

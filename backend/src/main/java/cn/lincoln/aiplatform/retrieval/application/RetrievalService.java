@@ -336,7 +336,23 @@ public class RetrievalService implements SegmentRetrievalPort {
   @Override
   public Outcome retrieve(Spec request) {
     Detailed detailed = detailed(request);
-    return new Outcome(detailed.hits(), detailed.directAnswer());
+    return Outcome.withStages(
+        detailed.hits(), detailed.directAnswer(), toPortStages(detailed.stages()));
+  }
+
+  /**
+   * 检索模块的展示级阶段 → 跨模块的成本账。
+   *
+   * <p>★ 为什么要转一次而不是让端口直接用 {@code HitTestView.Stage}：那份是命中测试的展示形状（它随界面改），
+   * 端口是契约（它随读数口径改）。今天两者字段一样，明天界面要加个"占比"就会不一样 —— 转一次就多一行，少转一次就把界面的形状钉进了依赖方向。
+   */
+  private static List<SegmentRetrievalPort.Stage> toPortStages(List<HitTestView.Stage> stages) {
+    if (stages == null || stages.isEmpty()) {
+      return List.of();
+    }
+    return stages.stream()
+        .map(s -> new SegmentRetrievalPort.Stage(s.name(), s.ms(), s.count()))
+        .toList();
   }
 
   /**

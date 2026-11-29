@@ -147,14 +147,52 @@ public interface SegmentRetrievalPort {
   record Ranked(UUID segmentId, SegmentSearchPort.Card card, double score, List<String> channels) {}
 
   /**
+   * 检索的一个阶段耗时。
+   *
+   * <p>★ 为什么它进了共享内核（2026-11-29，与 {@link Outcome#stages()} 同批）：此前分段耗时只出现在命中测试的回包里， 对话链路只有服务端日志 ——
+   * 于是"这条回答慢在哪"在生产上查不到，而 {@code ROADMAP §11.67} 第 ④ 条写的是
+   * <strong>「检索分段耗时进回包与日志」</strong>，回包那半只做了命中测试。
+   *
+   * <p>★ 与 {@code HitTestView.Stage} 同名同形，<strong>不是</strong>复制粘贴的懒：命中测试那份是展示形状（会随界面变），
+   * 这份是跨模块契约（只随读数口径变）。让对话侧 import 检索模块的展示类型，等于把界面的形状钉进依赖方向。
+   *
+   * @param name 阶段名（中文，与日志里那一行同词 —— 两边对不上就没法交叉核对）
+   * @param ms 该阶段累计毫秒（多路并行与多跳会重复进入同一段，所以是累加值）
+   * @param count 进入次数（{@code > 1} 说明这段被重复跑了，那本身就是读数）
+   */
+  record Stage(String name, long ms, int count) {}
+
+  /**
    * 检索的产出。
    *
-   * <p>★ 只有两个分量，是刻意的：对话要的只是"哪些分段、按什么顺序"与"这条问话是不是正好命中一条直答型问答对"。 命中测试要的 trace / detected /
-   * 耗时全部留在检索模块内部 —— 那是"检索为什么长这样"的解释，不是结果本身。
+   * <p>★ 两个分量变成三个（2026-11-29）：前两个是"检索拿到了什么"，第三个是"检索把时间花在哪了"。
+   *
+   * <p>★ <strong>为什么前两个仍然不带 trace / detected / degradeLevel</strong>：那些回答的是"检索为什么长这样"，
+   * 属于检索模块内部的解释；而<strong>阶段耗时不是解释，是成本账</strong> —— 它要落库、要按天聚合、要能回答 "重排是不是一直占
+   * 60%"。这两类东西该分开：一个留在模块内部，一个必须跨模块。
    *
    * @param hits 排好序的分段（已过阈值、已去重、已按配额合并）
    * @param directAnswer 命中即可原样回复的那条问答对；没有则为 {@code null}。★ 它是<strong>排在明细之外</strong>单独给的：
    *     明细有条数上限（{@code QA_DETAIL_LIMIT = 5}），一条最相关的直答完全可能排不进明细，让调用方从明细里挑 会让这个开关时而生效、时而不生效且看不出来
+   * @param stages 本轮的阶段耗时（按首次出现顺序）。★ 明细之和通常<strong>小于</strong>整轮耗时 —— 差额正是没被任何阶段
+   *     覆盖的那部分（生成、写库、网络），这个差额本身就是读数，不许把它摊进某个阶段
    */
-  record Outcome(List<Ranked> hits, QaRecallPort.Match directAnswer) {}
+  record Outcome(List<Ranked> hits, QaRecallPort.Match directAnswer, List<Stage> stages) {
+
+    /** 无命中也无阶段（装配缺失等早退路径）。 */
+    public static Outcome empty() {
+      return new Outcome(List.of(), null, List.of());
+    }
+
+    /** 有命中但没有直答。 */
+    public static Outcome of(List<Ranked> hits) {
+      return new Outcome(hits, null, List.of());
+    }
+
+    /** 带阶段耗时。 */
+    public static Outcome withStages(
+        List<Ranked> hits, QaRecallPort.Match directAnswer, List<Stage> stages) {
+      return new Outcome(hits, directAnswer, stages == null ? List.of() : stages);
+    }
+  }
 }

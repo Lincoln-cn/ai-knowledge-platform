@@ -925,6 +925,10 @@ public class ChatService {
         run.assembler.references(refs, outcome.notice());
         run.bindRefs(refs);
         run.pump();
+        // ★ 阶段耗时要赶在模型吐字之前落库（V127）：那时消息已经存在，而用户还没看到任何字 ——
+        //   于是"这一轮慢在哪"从第一帧起就是可查的，不必等收尾。
+        //   ★ 只在这一支写：续写不检索，写一个空列表会把"继承来的那一轮读数"抹成"没测"。
+        turns.recordRetrievalStages(turn.assistantMessageId(), outcome.stages());
         maybeGuessSuggestions(turn, question, refs);
       } else {
         // ★ 把**原来那批**引用再发一次（不是重新检索出来的，也不是空数组）：
@@ -1496,18 +1500,34 @@ public class ChatService {
    *
    * <p>★ 只在 {@code refs} 为空时非空：有引用时再说"为什么没有"是噪音。
    */
-  private record RetrievalOutcome(List<SourceRef> refs, String notice, DirectAnswer directAnswer) {
+  private record RetrievalOutcome(
+      List<SourceRef> refs,
+      String notice,
+      DirectAnswer directAnswer,
+      List<SegmentRetrievalPort.Stage> stages) {
 
+    /** 没检索、或检索在装配层就早退了 —— 那种情况下 stages 必然是空的。 */
     static RetrievalOutcome empty(String notice) {
-      return new RetrievalOutcome(List.of(), notice, null);
+      return new RetrievalOutcome(List.of(), notice, null, List.of());
     }
 
-    static RetrievalOutcome of(List<SourceRef> refs) {
-      return new RetrievalOutcome(refs, null, null);
+    /** 检索跑了但零命中：阶段耗时要留下来，否则"慢但没命中"查不出原因。 */
+    static RetrievalOutcome empty(String notice, List<SegmentRetrievalPort.Stage> stages) {
+      return new RetrievalOutcome(List.of(), notice, null, stagesOrEmpty(stages));
     }
 
-    static RetrievalOutcome direct(String notice, DirectAnswer directAnswer) {
-      return new RetrievalOutcome(List.of(), notice, directAnswer);
+    static RetrievalOutcome of(List<SourceRef> refs, List<SegmentRetrievalPort.Stage> stages) {
+      return new RetrievalOutcome(refs, null, null, stagesOrEmpty(stages));
+    }
+
+    static RetrievalOutcome direct(
+        String notice, DirectAnswer directAnswer, List<SegmentRetrievalPort.Stage> stages) {
+      return new RetrievalOutcome(List.of(), notice, directAnswer, stagesOrEmpty(stages));
+    }
+
+    private static List<SegmentRetrievalPort.Stage> stagesOrEmpty(
+        List<SegmentRetrievalPort.Stage> stages) {
+      return stages == null ? List.of() : stages;
     }
   }
 
@@ -1531,6 +1551,9 @@ public class ChatService {
       UUID modelId,
       RetrievalParams retrieval,
       String recentContext) {
+    // ★ 阶段耗时：从检索回来那一刻起跟着这一轮，所有"检索跑完了"的返回点都要带上。
+    //   不带的话对话链路只有 duration_ms 一个总数 —— ROADMAP §11.67 第 ④ 条「进回包」那半就还缺着。
+    List<SegmentRetrievalPort.Stage> stages = List.of();
     if (retrievalService == null) {
       // ★★ 装配缺失要**立刻可见**，而不是被下面那层 catch 变成"零引用 + 一条 warn"。
       //   “检索跑完了但没命中”与“根本没跑”长得一样，是项目头号病（silent-failure）的形状。
@@ -1675,6 +1698,9 @@ public class ChatService {
       //   引用为空是对的：答案本身就是问答对，没有"第几条分段"可指。
       //   ★ 它排在"零命中早退"之前：被标成直答的问答对常常没有出处分段（手工录入的本就没有），
       //     先走"没有相关内容"那条，这个开关就永远不会生效。
+      // ★ 阶段耗时从这一刻起跟着这一轮走：下面所有"检索跑完了"的返回点都要带上它。
+      //   不带的话，对话链路永远只有 duration_ms 一个总数 —— 那正是 ROADMAP §11.67 第 ④ 条没做到的那半。
+      stages = outcome.stages();
       if (outcome.directAnswer() != null) {
         QaRecallPort.Match direct = outcome.directAnswer();
         log.info(
@@ -1684,7 +1710,8 @@ public class ChatService {
             conversationId);
         return RetrievalOutcome.direct(
             "本次回答直接取自知识库问答对（标定问法：「" + direct.question() + "」），未调用模型。",
-            new DirectAnswer(direct.id(), direct.question(), direct.answer(), direct.score()));
+            new DirectAnswer(direct.id(), direct.question(), direct.answer(), direct.score()),
+            stages);
       }
       List<Ranked> ranked = outcome.hits();
       if (ranked.isEmpty()) {
@@ -1694,7 +1721,7 @@ public class ChatService {
         //   （解析/分段失败、或还在解析中）。那时说「知识库里没有相关内容」是假话 ——
         //   用户会去改问法、去翻知识库，谁也想不到要重传文件。
         return RetrievalOutcome.empty(
-            noHitNotice(conversationId, hasAttachments, "检索跑完了，但知识库里没有与这个问题相关的内容。"));
+            noHitNotice(conversationId, hasAttachments, "检索跑完了，但知识库里没有与这个问题相关的内容。"), stages);
       }
       // ★★ 阈值过滤的**顺序**（`#187` 的判据，搬到这里时逐条保留）：
       //   ① 候选已经是"排好序的排名"，这里只**按域**决定阈值要不要对它生效；
@@ -1858,7 +1885,7 @@ public class ChatService {
       }
       return RetrievalOutcome.empty("命中的分段都取不到可展示的信息（可能刚被删除或还在解析中），本轮没有可用引用；可以稍后重试。");
     }
-    return applyReferenceBudget(refs);
+    return applyReferenceBudget(refs, stages);
   }
 
   /**
@@ -1889,16 +1916,17 @@ public class ChatService {
    *   <li><b>被省略的条数必须进 notice</b>：用户看到界面只有 2 条引用、却不知道自己问的那份文档被省掉了， 会以为是"没检到" —— 这正是本项目最忌讳的静默劣化。
    * </ol>
    */
-  private RetrievalOutcome applyReferenceBudget(List<SourceRef> refs) {
+  private RetrievalOutcome applyReferenceBudget(
+      List<SourceRef> refs, List<SegmentRetrievalPort.Stage> stages) {
     if (referenceBudgetChars <= 0 || refs.isEmpty()) {
-      return RetrievalOutcome.of(refs);
+      return RetrievalOutcome.of(refs, stages);
     }
     int total = 0;
     for (SourceRef ref : refs) {
       total += ref.full() == null ? 0 : ref.full().length();
     }
     if (total <= referenceBudgetChars) {
-      return RetrievalOutcome.of(refs);
+      return RetrievalOutcome.of(refs, stages);
     }
 
     List<SourceRef> kept = new ArrayList<>();
@@ -1919,7 +1947,7 @@ public class ChatService {
     }
     if (kept.isEmpty()) {
       // 预算比第一条还小 ⇒ 不做裁剪，交回原样：这是配置错误，不是检索结果的问题
-      return RetrievalOutcome.of(refs);
+      return RetrievalOutcome.of(refs, stages);
     }
 
     int dropped = refs.size() - kept.size();
@@ -1938,7 +1966,8 @@ public class ChatService {
             + " 字），已省略 "
             + dropped
             + " 条。提问更具体一些，或调大「通用问答 → 引用正文预算」。",
-        null);
+        null,
+        stages);
   }
 
   /** 复制一条引用、只换正文（其余字段原样）—— 编号与相似度都还属于原来那一条。 */

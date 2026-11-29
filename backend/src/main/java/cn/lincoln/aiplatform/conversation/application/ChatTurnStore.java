@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.conversation.application;
 import cn.lincoln.aiplatform.conversation.domain.SourceRef;
 import cn.lincoln.aiplatform.conversation.domain.TokenUsage;
 import cn.lincoln.aiplatform.conversation.domain.stream.StreamTerminationPath;
+import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,6 +40,18 @@ public interface ChatTurnStore {
       UUID conversationId, UUID appId, String question, UUID userId, Boolean rerankListwise) {
     return prepare(conversationId, appId, question, userId);
   }
+
+  /**
+   * 记下这一轮的检索阶段耗时（{@code V127}）。
+   *
+   * <p>★ 默认实现是<strong>空</strong>，不是抛：它只写一个读数，不改变任何行为 ——
+   * 测试替身不实现它，最多是"这一轮的阶段耗时没记"，不会让某条判据变成假绿（判据读的是消息正文 / 引用 / 状态）。 反过来，若这里抛 {@code
+   * UnsupportedOperationException}，所有只关心编排的假实现都得跟着加一行空方法， 而那行空方法正是"为了通过编译而写"的样板。
+   *
+   * <p>★ 但真实现<strong>必须</strong>写（{@link ChatTurnWriter#recordRetrievalStages}）—— 否则对话链路又只剩 {@code
+   * duration_ms} 一个总数，那正是 {@code ROADMAP §11.67} 第 ④ 条缺的那半。
+   */
+  default void recordRetrievalStages(UUID messageId, List<SegmentRetrievalPort.Stage> stages) {}
 
   /**
    * 调试的一轮（{@code #184}）：<strong>只读应用绑定、不建会话、不建消息、不落库</strong>。
