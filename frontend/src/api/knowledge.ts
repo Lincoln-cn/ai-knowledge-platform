@@ -345,3 +345,17 @@ export const getEntityGraphRebuild = (kbId: string, runId: string) =>
     url: '/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
     path: { kbId, runId }
   })
+
+/** 人工裁决一条实体：APPROVED 放行、REJECTED 不许当锚点、RENAMED 改名并放行。 */
+export const reviewEntity = (
+  kbId: string,
+  entityId: string,
+  verdict: 'APPROVED' | 'REJECTED' | 'RENAMED',
+  name?: string
+) =>
+  request<void>({
+    method: 'POST',
+    url: '/knowledge-bases/:kbId/entities/:entityId/review',
+    path: { kbId, entityId },
+    body: { verdict, name }
+  })

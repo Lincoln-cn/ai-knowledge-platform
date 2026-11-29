@@ -4,6 +4,7 @@ import cn.lincoln.aiplatform.knowledge.application.EntityCatalogService;
 import cn.lincoln.aiplatform.knowledge.application.EntityExtractionService;
 import cn.lincoln.aiplatform.knowledge.application.EntityGraphRebuildService;
 import cn.lincoln.aiplatform.knowledge.application.EntityQualityScanner;
+import cn.lincoln.aiplatform.knowledge.application.EntityReviewService;
 import cn.lincoln.aiplatform.knowledge.domain.ExtractionRunRepository.ExtractionRun;
 import cn.lincoln.aiplatform.knowledge.domain.SegmentRepository;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
@@ -44,18 +45,21 @@ public class EntityCatalogController {
   private final EntityExtractionService extractions;
   private final SegmentRepository segments;
   private final EntityQualityScanner scanner;
+  private final EntityReviewService reviews;
 
   public EntityCatalogController(
       EntityCatalogService catalog,
       EntityGraphRebuildService rebuilds,
       EntityExtractionService extractions,
       SegmentRepository segments,
-      EntityQualityScanner scanner) {
+      EntityQualityScanner scanner,
+      EntityReviewService reviews) {
     this.catalog = catalog;
     this.rebuilds = rebuilds;
     this.extractions = extractions;
     this.segments = segments;
     this.scanner = scanner;
+    this.reviews = reviews;
   }
 
   /**
@@ -184,6 +188,36 @@ public class EntityCatalogController {
   public ApiResponse<List<ExtractionRun>> runs(@PathVariable UUID kbId) {
     return ApiResponse.ok(rebuilds.history(kbId));
   }
+
+  /**
+   * 人工裁决一条实体。
+   *
+   * <p>★ 这是 `anchor_allowed` 的唯一写入口 —— 没有它，S4 那道锚点闸门只是一列永远为 true 的字段。
+   *
+   * <p>三个动作：`APPROVED` 放行（人看过就够了，哪怕自动判据判它坏）、`REJECTED` 拦下 （检索按名字命中也跳过它）、`RENAMED` 改名并放行。
+   */
+  @PostMapping("/entities/{entityId}/review")
+  @PreAuthorize("hasAuthority('knowledge:manage')")
+  public ApiResponse<Void> review(
+      @PathVariable UUID kbId, @PathVariable UUID entityId, @RequestBody ReviewBody body) {
+    EntityReviewService.Verdict verdict;
+    try {
+      verdict = EntityReviewService.Verdict.valueOf(body.verdict() == null ? "" : body.verdict());
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST, "review 要给出 APPROVED / REJECTED / RENAMED", null);
+    }
+    try {
+      reviews.review(kbId, entityId, verdict, body.name());
+    } catch (IllegalArgumentException e) {
+      // 重名、名字为空、实体已不存在 —— 都是调用方能改的，用 400 带出去
+      throw new BusinessException(ErrorCode.BAD_REQUEST, e.getMessage(), null);
+    }
+    return ApiResponse.ok(null);
+  }
+
+  /** 一次裁决。`name` 仅 `RENAMED` 时需要。 */
+  public record ReviewBody(String verdict, String name) {}
 
   /** 刚起的那次重建。 */
   public record RebuildStarted(UUID runId) {}

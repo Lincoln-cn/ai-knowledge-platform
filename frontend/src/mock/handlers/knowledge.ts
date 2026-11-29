@@ -409,6 +409,19 @@ export const knowledgeRoutes: MockRoute[] = [
     }
   ],
   [
+    'POST',
+    '/knowledge-bases/:kbId/entities/:entityId/review',
+    ({ path, body, token }) => {
+      findKb(path.kbId, token, PERM.knowledgeManage)
+      const verdict = (body as { verdict?: string })?.verdict
+      if (!['APPROVED', 'REJECTED', 'RENAMED'].includes(verdict ?? '')) {
+        throw new ApiError(ErrorCode.BAD_REQUEST, 'review 要给出 APPROVED / REJECTED / RENAMED')
+      }
+      // mock 不做真事：裁决的结果不落库，刷新页面还是原来那几条
+      return null
+    }
+  ],
+  [
     'GET',
     '/knowledge-bases/:kbId/entity-graph/issues',
     ({ path, token }) => {

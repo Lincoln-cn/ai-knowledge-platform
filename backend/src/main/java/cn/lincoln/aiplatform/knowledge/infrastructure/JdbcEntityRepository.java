@@ -200,6 +200,25 @@ public class JdbcEntityRepository implements EntityRepository {
   }
 
   @Override
+  public void setAnchorAllowed(UUID kbId, UUID entityId, boolean allowed) {
+    jdbc.update(
+        "update kb_entity set anchor_allowed = ?, updated_at = now() where kb_id = ? and id = ?",
+        allowed,
+        kbId,
+        entityId);
+  }
+
+  @Override
+  public boolean rename(UUID kbId, UUID entityId, String name) {
+    return jdbc.update(
+            "update kb_entity set name = ?, updated_at = now() where kb_id = ? and id = ?",
+            name,
+            kbId,
+            entityId)
+        > 0;
+  }
+
+  @Override
   public int deleteAll(UUID kbId) {
     return jdbc.update("delete from kb_entity where kb_id = ?", kbId);
   }

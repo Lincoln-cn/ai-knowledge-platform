@@ -83,5 +83,15 @@ public interface EntityRepository {
    * <p>★ 只在"整库重算"时调 —— 平时的重抽是按文档 {@code deleteByDocument}，那一条会保住别的文档的成果。
    * 整库清空是重建语义：这次算出来的就是全部，不清就会与上一版混在一起。
    */
+  /**
+   * 人工裁决：这条实体能不能当检索锚点。
+   *
+   * <p>★ 它是 S4 那道闸门的**唯一写入口**。没有这一步，`anchor_allowed` 永远停在默认的 true， 那道闸门就只是一列没有来源的字段。
+   */
+  void setAnchorAllowed(UUID kbId, UUID entityId, boolean allowed);
+
+  /** 人工改名。返回是否改到了（库里没有这一条时 false）。 */
+  boolean rename(UUID kbId, UUID entityId, String name);
+
   int deleteAll(UUID kbId);
 }

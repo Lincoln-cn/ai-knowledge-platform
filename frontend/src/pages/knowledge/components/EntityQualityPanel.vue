@@ -14,6 +14,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  reviewEntity,
   getEntityIssues,
   getEntityGraphRebuild,
   getExtractionRuns,
@@ -142,6 +143,41 @@ async function rebuild() {
   }
 }
 
+/** 裁决一条。拒绝与改名都会把这条从"能当锚点"里摘掉，所以成功后重新扫一遍。 */
+async function decide(issue: EntityIssue, verdict: 'APPROVED' | 'REJECTED') {
+  try {
+    await reviewEntity(props.kbId, issue.entityId, verdict)
+    ElMessage.success(verdict === 'REJECTED' ? `已拒绝「${issue.name}」—— 它不再参与检索锚点` : `已通过「${issue.name}」`)
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || '裁决没成功')
+  }
+}
+
+async function rename(issue: EntityIssue) {
+  let next = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `把「${issue.name}」改成什么？（改完视为已通过）`,
+      '改正名字',
+      {
+        inputValue: issue.name,
+        inputValidator: (v: string) => (v && v.trim() ? true : '名字不能为空')
+      }
+    )
+    next = (result as { value: string }).value
+  } catch {
+    return
+  }
+  try {
+    await reviewEntity(props.kbId, issue.entityId, 'RENAMED', next.trim())
+    ElMessage.success(`已改名为「${next.trim()}」`)
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || '改名没成功')
+  }
+}
+
 onMounted(async () => {
   await load()
   // 进来时如果已经有在跑的（上一次没关页面），接着看它的进度
@@ -217,17 +253,21 @@ onBeforeUnmount(stopPoll)
         <span class="group-count">{{ group.items.length }} 条</span>
       </div>
       <div class="group-reason">{{ group.items[0].reason }}</div>
-      <div class="chips">
-        <button
-          v-for="item in group.items"
-          :key="item.entityId"
-          type="button"
-          class="chip"
-          :title="`${item.type} · ${item.name}`"
-          @click="emit('goto-entity', item.entityId)"
-        >
-          {{ item.name }}
-        </button>
+      <div class="rows">
+        <div v-for="item in group.items" :key="item.entityId" class="row">
+          <button type="button" class="chip" :title="`点一下跳到实体列表里看它`" @click="emit('goto-entity', item.name)">
+            {{ item.name }}
+          </button>
+          <span class="row-actions">
+            <el-button size="small" link type="primary" :disabled="!canManage" @click="decide(item, 'APPROVED')">
+              通过
+            </el-button>
+            <el-button size="small" link type="danger" :disabled="!canManage" @click="decide(item, 'REJECTED')">
+              拒绝
+            </el-button>
+            <el-button size="small" link :disabled="!canManage" @click="rename(item)">改名</el-button>
+          </span>
+        </div>
       </div>
     </div>
 
@@ -378,10 +418,27 @@ onBeforeUnmount(stopPoll)
   color: var(--color-muted);
   line-height: 1.6;
 }
-.chips {
+.rows {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 2px 0;
+}
+.row:hover {
+  background: var(--color-surface-2);
+}
+.row-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+.row:hover .row-actions {
+  opacity: 1;
 }
 .chip {
   padding: 2px 8px;
