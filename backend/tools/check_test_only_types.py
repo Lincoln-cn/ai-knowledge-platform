@@ -23,8 +23,13 @@
 
 ## 豁免（不算候选）
 
-- 类体里出现 `@Component` / `@Configuration` / `@Bean`：Spring 装配件，靠容器生效，
-  主代码本来就没人写它的名字。
+- 类体里出现 `@Component` / `@Configuration` / `@Bean` / `@Repository`：Spring 装配件，
+  靠容器生效，主代码本来就没人写它的名字。
+  ★ `@Repository` 必须在这一组里：它和 `@Component` 是同一族（都是 Spring 的组件注解，
+  只是语义上更具体）。2026-11-29 实测它被漏掉一次 —— `JdbcExtractionRunRepository`
+  带了 `@Repository`、生产代码经 `ExtractionRunRepository` 接口注入它，闸门却把它报成
+  「测试专用 / 死代码」。★ 处置是补这条豁免，**不是**把它写进基线：基线那句话的意思是
+  「这个类永远不会被生产代码用」，而它恰恰就是生产在用的那一份。
 - `implements XxxPort`：端口实现，靠注入生效（本项目「端口在 platform、实现放提供方」的铁律）。
 
 ★ 豁免只看**类文件自己的文本**，不做符号解析 —— 故意保守：宁可少抓，也不要一张动不动就红的网。
@@ -52,7 +57,7 @@ PACKAGE_PREFIX = "cn.lincoln.aiplatform."
 
 _IMPORT_RE = re.compile(r"^import\s+(" + re.escape(PACKAGE_PREFIX) + r"[\w.]+);", re.M)
 _IDENT_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\b")
-_WIRING_RE = re.compile(r"@(?:Component|Configuration|Bean)\b")
+_WIRING_RE = re.compile(r"@(?:Component|Configuration|Bean|Repository)\b")
 _PORT_RE = re.compile(r"implements\s+[A-Za-z0-9_.,\s]*?\b[A-Za-z0-9_]*Port\b")
 
 
@@ -193,18 +198,24 @@ def self_check() -> int:
             failures += 1
         print(f"  {mark} {label}")
 
-    # ⑥ 装配件豁免：@Component 与 implements …Port 不算候选，普通工具类算
+    # ⑥ 装配件豁免：@Component / @Repository / implements …Port 不算候选，普通工具类算
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="tot-"))
     wiring = tmp / "Wired.java"
     wiring.write_text("@Component\npublic class Wired {}\n", encoding="utf-8")
+    repository = tmp / "Stored.java"
+    repository.write_text("@Repository\npublic class Stored implements ThingStore {}\n", encoding="utf-8")
     port_impl = tmp / "Adapter.java"
     port_impl.write_text("public class Adapter implements UserDisplayNamePort {}\n", encoding="utf-8")
     plain = tmp / "Plain.java"
     plain.write_text("public final class Plain {}\n", encoding="utf-8")
-    wiring_ok = is_wiring(wiring) and is_wiring(port_impl) and not is_wiring(plain)
+    wiring_ok = (
+        is_wiring(wiring) and is_wiring(repository) and is_wiring(port_impl) and not is_wiring(plain)
+    )
     if not wiring_ok:
         failures += 1
-    print(f"  {'✓' if wiring_ok else '✗'} ⑥ 装配件豁免：@Component / implements …Port 豁免，普通工具类不豁免")
+    print(
+        f"  {'✓' if wiring_ok else '✗'} ⑥ 装配件豁免：@Component / @Repository / implements …Port 豁免，普通工具类不豁免"
+    )
 
     if failures:
         print(f"✗ 自检失败 {failures} 条")
