@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.knowledge.web;
 import cn.lincoln.aiplatform.knowledge.application.EntityCatalogService;
 import cn.lincoln.aiplatform.knowledge.application.EntityExtractionService;
 import cn.lincoln.aiplatform.knowledge.application.EntityGraphRebuildService;
+import cn.lincoln.aiplatform.knowledge.application.EntityQualityScanner;
 import cn.lincoln.aiplatform.knowledge.domain.ExtractionRunRepository.ExtractionRun;
 import cn.lincoln.aiplatform.knowledge.domain.SegmentRepository;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
@@ -42,16 +43,19 @@ public class EntityCatalogController {
   private final EntityGraphRebuildService rebuilds;
   private final EntityExtractionService extractions;
   private final SegmentRepository segments;
+  private final EntityQualityScanner scanner;
 
   public EntityCatalogController(
       EntityCatalogService catalog,
       EntityGraphRebuildService rebuilds,
       EntityExtractionService extractions,
-      SegmentRepository segments) {
+      SegmentRepository segments,
+      EntityQualityScanner scanner) {
     this.catalog = catalog;
     this.rebuilds = rebuilds;
     this.extractions = extractions;
     this.segments = segments;
+    this.scanner = scanner;
   }
 
   /**
@@ -163,6 +167,17 @@ public class EntityCatalogController {
 
   /** 试抽的入参：两者给一个即可，都给了以 {@code documentId} 为准。 */
   public record PreviewBody(UUID documentId, String text) {}
+
+  /**
+   * 违规清单：库里哪些实体看起来是抽错的，以及为什么。
+   *
+   * <p>★ 它不改任何东西，也不做人工复核 —— 只把"哪一条不对"摊开。改完规则前后比同一张清单， "提升了"才有据可依。
+   */
+  @GetMapping("/entity-graph/issues")
+  @PreAuthorize("hasAuthority('knowledge:view')")
+  public ApiResponse<EntityQualityScanner.Scan> issues(@PathVariable UUID kbId) {
+    return ApiResponse.ok(scanner.scan(kbId));
+  }
 
   @GetMapping("/entity-graph/runs")
   @PreAuthorize("hasAuthority('knowledge:view')")

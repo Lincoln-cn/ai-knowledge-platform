@@ -314,6 +314,30 @@ public final class EntityExtractor {
    *
    * @param suffixes 该库配置的机构后缀（{@code kb_entity_dict}），用来剥出词干
    */
+  /**
+   * 这个名字是不是以「动词 / 功能词」开头 —— 也就是它更像是从一句话里截出来的，而不是一个机构名。
+   *
+   * <p>★ 存在的理由：{@code EntityQualityScanner} 要判断「长短两种写法里哪个是多的」。 光看"长名以短名结尾"不够 —— `卫生行政部` 比 `行政部`
+   * 长，但**短的那个才是噪声**。 所以再看一眼长名多出来的那截是不是以动词开头（`鼓励上市公司`、`立股份有限公司`、`修改公司`）。
+   *
+   * <p>★ 表与 {@link #ORG_STEM_STOPS} / 抽取时的判据同源：不另立一份，否则又会分叉。
+   */
+  public static boolean startsWithVerbOrFunctionWord(String name) {
+    if (name == null || name.length() < 2) {
+      return false;
+    }
+    if (ORG_HEAD_STOP.indexOf(name.charAt(0)) >= 0) {
+      return true;
+    }
+    String head = name.substring(0, Math.min(2, name.length()));
+    return MISSION_HEAD_VERB.contains(head)
+        || ORG_STEM_STOPS.contains(head)
+        || "县级以上".startsWith(head)
+        || "者".equals(head.substring(0, 1))
+        || "地".equals(head.substring(0, 1))
+        || "时".equals(head.substring(0, 1));
+  }
+
   public static String tidyOrgName(String name, java.util.List<String> suffixes) {
     if (name == null) {
       return null;
