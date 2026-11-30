@@ -2,6 +2,7 @@
 
 > **给谁看**：接手实现的人（或下一个会话）。
 > **怎么用**：读本文 + §10 列的五份文档，即可开工，不必再回溯讨论过程。
+> **新会话第一句**：「接手 Agent 半步 1，从 S2 开始。先读 `docs/设计交接包-Agent-半步1-handoff.md` 与 `docs/Agent能力-0.10.x版本开发计划.md`，按 handoff §4 的 S2 开工；不要改 `ROADMAP`、不要写假模型。」
 > **状态时间**：2026-11-30。本文的每个"现状"都在当天实测过，不是推断。
 
 ---
@@ -176,10 +177,10 @@ meta → refs → tool_call* → tool_result* → delta* → artifact → done
 ### P0 · 前置（阻塞项，先确认再动手）
 
 1. **等 `ROADMAP` 修订合并**（架构侧负责，**不要自己改**）。修订版要覆盖 8 处，清单见第 4 轮文档 §三。合了之后拿到 commit hash，PR 描述里引用它。
-2. **确认 Docker Desktop 已起来**：`docker version` 能通（当前**不通**）。P5 之前必须通。
+2. **确认 Docker Desktop 已起来**：`docker version` 能通（当前**不通**）。S5 之前必须通。
 3. **确认版本线**：本期在 Spring AI **2.0.1** 上做（升级 PR 未做）。`ToolCall` 四参 record、`ChatGenerationMetadata` 的两参构造都在 2.0.1 里（`javap` 已确认），所以不阻塞。
 
-### P1 · 骨架（不改行为）
+### S1 · 骨架（已完成，见 §11）
 
 - 建 `toolkit` 模块（`backend/src/main/java/cn/lincoln/aiplatform/toolkit/` + `package-info.java` 的 `@ApplicationModule`）
 - 加 `ToolExecutor` / `ToolRegistry` / `InvocationResult` / `ToolCall`（`platform/model`）
@@ -187,14 +188,14 @@ meta → refs → tool_call* → tool_result* → delta* → artifact → done
 - `backend/src/test/java/canaryfixture/` 加一个 `toolkit` 样本（照 `retrieval/IllegalDependent.java` 的形状），`ModuleBoundaryTest` 的金丝雀要能红
 - **验证**：`mvn -q -Dtest=cn.lincoln.aiplatform.ModuleBoundaryTest test` 绿；故意让 `toolkit` 依赖 `conversation` 时红（金丝雀）
 
-### P2 · 消息与端口
+### S2 · 消息与端口
 
 - 扩 `ChatMessage`（三变体 + `TOOL` + `toolCalls` + `toolCallId`）
 - 加 `ChatPort.complete(UUID, List<ChatMessage>, List<ToolSpec>, Duration)` + `LoopReply`
 - `ChatModelAdapter` 实现（双路径模板照 `:181-200`）
 - **验证**：`mvn -q -Dtest=cn.lincoln.aiplatform.platform.*Test test`（`ChatMessage` 的现有测试全绿 = 老形状没坏）
 
-### P3 · 上游支持 tools（最硬的一块）
+### S3 · 上游支持 tools（最硬的一块）
 
 `NativeSpringAiChatModel` 五处改动（第 3 轮裁定 1）：
 
@@ -216,7 +217,7 @@ meta → refs → tool_call* → tool_result* → delta* → artifact → done
 
 **改写而非删除 `NoToolCallingTest`**：保留两条 `doesNotContain`，新增两条 `contains`（带 tools 时），`theOnlyProviderTodayOffersNothing` 改为"空配置 ⇒ 空表"。
 
-### P4 · 工具循环 + 假工具全链路（不接容器）
+### S4 · 工具循环 + 假工具全链路（不接容器）
 
 - `ToolLoop` + `ToolLoop.Callback` + `maxIterations=1`
 - 一个**假工具**（进程内，返回固定结果）跑通：`tool_call` → `tool_result` → `delta` → `done`
@@ -224,7 +225,7 @@ meta → refs → tool_call* → tool_result* → delta* → artifact → done
 - 前端对话页三格（执行卡片 + 产物卡片 + 停止语义）
 - **验证**：`ChatStreamHttpTest` 加一条"带工具的事件序列"断言（`meta,refs,tool_call,tool_result,delta,done` 的顺序与配对）
 
-### P5 · 真执行
+### S5 · 真执行
 
 - `DockerClientFactory`（env 读地址/证书；启动检查）
 - 容器建/用/删 + label + 定时清理
@@ -232,7 +233,7 @@ meta → refs → tool_call* → tool_result* → delta* → artifact → done
 - 产物落 `LocalFileStore` + `artifact` 表 + `tool_invocation` 表
 - 审计两段式（`tool_invocation` 状态机 + 终态 `pf_audit_log`）
 
-### P6 · 收口
+### S6 · 收口
 
 - 管理员"运行时状态"页（系统管理下，只读三块）
 - 产物列表页
@@ -326,7 +327,7 @@ cd deploy && python check_env_parity.py && python check_image_manifest.py
 
 ---
 
-## 9. 仍未决（需要架构侧点头，不阻塞 P1–P2）
+## 9. 仍未决（需要架构侧点头，不阻塞 S2–S3）
 
 1. **ROADMAP 修订何时合**（阻塞 PR 4a 的合并，不阻塞开工）
 2. **第 2 次调用用"complete + 切块"（伪流式）还是给 `ChatStreamPort` 加带 tools 的流式重载** —— 当前按前者写
