@@ -106,7 +106,7 @@ public class UpstreamGateway {
         for (JsonNode item : data) {
           result.add(
               new UpstreamModel(
-                  item.path("id").asText(null),
+                  item.path("id").asString(null),
                   // 兼容 OpenAI / Ollama 的两种命名：context_window（我们扩展的）与 context_length（Ollama）
                   firstInt(item, "context_window", "context_length"),
                   firstInt(item, "dimension"),
@@ -371,7 +371,7 @@ public class UpstreamGateway {
     try {
       JsonNode root = json.readTree(body);
       JsonNode content = root.path("choices").path(0).path("message").path("content");
-      if (!content.isTextual()) {
+      if (!content.isString()) {
         // ★ 明确拒绝而不是返回空串："上游回了 200 但没有正文"与"模型答了个空"是两件事，
         //   而下游（解析）会把两者都看成"解析失败"—— 分开报才知道该找谁
         throw new UpstreamUnreachableException(
@@ -379,19 +379,19 @@ public class UpstreamGateway {
       }
       JsonNode usage = root.path("usage");
       if (!usage.isObject()) {
-        return new ChatResult(content.asText(), null, null);
+        return new ChatResult(content.asString(), null, null);
       }
       JsonNode promptTokens = usage.path("prompt_tokens");
       JsonNode completionTokens = usage.path("completion_tokens");
       if (!promptTokens.isIntegralNumber() || !completionTokens.isIntegralNumber()) {
-        return new ChatResult(content.asText(), null, null);
+        return new ChatResult(content.asString(), null, null);
       }
       int promptCount = promptTokens.asInt();
       int completionCount = completionTokens.asInt();
       if (promptCount < 0 || completionCount < 0) {
-        return new ChatResult(content.asText(), null, null);
+        return new ChatResult(content.asString(), null, null);
       }
-      return new ChatResult(content.asText(), promptCount, completionCount);
+      return new ChatResult(content.asString(), promptCount, completionCount);
     } catch (JacksonException e) {
       throw new UpstreamUnreachableException("上游返回的对话响应不是合法 JSON：" + e.getMessage(), e);
     }
@@ -542,8 +542,8 @@ public class UpstreamGateway {
           sawFrame[0] = true;
           JsonNode chunk = json.readTree(data);
           JsonNode delta = chunk.path("choices").path(0).path("delta").path("content");
-          if (delta.isTextual() && !delta.asText().isEmpty()) {
-            onDelta.accept(delta.asText());
+          if (delta.isString() && !delta.asString().isEmpty()) {
+            onDelta.accept(delta.asString());
           }
           JsonNode usage = chunk.path("usage");
           if (onUsage != null && usage.isObject()) {
@@ -910,8 +910,8 @@ public class UpstreamGateway {
   private static String firstText(JsonNode node, String... names) {
     for (String name : names) {
       JsonNode value = node.path(name);
-      if (value.isTextual()) {
-        return value.asText();
+      if (value.isString()) {
+        return value.asString();
       }
     }
     return null;

@@ -7,6 +7,41 @@
 
 ---
 
+## 0.9.10 · 依赖升级（2026-12-01）
+
+### 这一版能做什么
+
+- 功能与契约一行不改，只把底座抬到当前稳定线：**Spring Boot 4.1.1 → 4.2.0**、**Spring AI 2.0.1 → 2.1.0**、
+  **Spring Modulith 2.1.1 → 2.2.0**。
+- 这是 `0.10.x`（Agent 工具调用）的前置：工具链路要用的 `ChatClient` / 结构化输出 / advisor 都按
+  2.1.0 的 API 写，避免 0.10 写一版、升级再改一版。
+
+### 修掉的问题
+
+- **升级带出的 39 处弃用警告清零**（判据：`mvn clean compile -Dmaven.compiler.showDeprecation=true`
+  一行不输出）：
+  - Jackson 3.1：`JsonNode.asText()/isTextual()` → `asString()/isString()`（语义实测等价：数字节点
+    两者都返回 `"123"`，缺失节点都返回默认值）；
+  - Spring Framework 7.1：`org.springframework.lang.Nullable` → `org.jspecify.annotations.Nullable`；
+  - Jakarta Persistence 3.2：`CriteriaQuery.multiselect(...)` → `select(cb.array(...))`；
+  - `JdbcTemplate.batchUpdate(String, Collection, int, ParameterizedPreparedStatementSetter)` →
+    `batchUpdate(String, BatchPreparedStatementSetter)`（同样只发一批，行为不变）；
+  - `HttpStatus.PAYLOAD_TOO_LARGE` → `CONTENT_TOO_LARGE`（413，语义相同）。
+- **契约零变化**：`ContractDriftTest` 15 绿（1 skip），前后端登记没有因为升级漂移。
+
+### 验证
+
+- 逐类单跑（不跑整包 `mvn verify`）：`PromptAssertionsTest` 10 · `QueryUnderstandingParserTest` 20 ·
+  `OnnxNerRecognizerTest` 13 · `KnowledgeBaseManagementTest` 9 · `UpstreamGatewayChatUsageTest` 2 ·
+  `UpstreamGatewayStreamUsageTest` 2 · `ContractDriftTest` 15（1 skip）· `ModuleBoundaryTest` 4 ·
+  `ChatStreamHttpTest` 11 · `PromptEvalServiceTest` 5 · `EntityExtractionServiceTest` 10 ·
+  `ImageGenerateNodeExecutorTest` 6 · `ImageUnderstandNodeExecutorTest` 9 · `SpeechToTextNodeExecutorTest` 6 ·
+  `MemoryHttpTest` 1 —— 共 123 个用例全绿。
+- 已知偶发：`ChatStreamHttpTest` 首跑曾出现 1 红（测试把空闲超时压到 1200ms，首轮慢导致误判超时），
+  重跑 11 全绿；已在本节记为"测试自身的时间假设"，不是本次升级的功能回归。
+
+---
+
 ## 0.9.9 · 检索只有一处（`ROADMAP §11.66`）
 
 ### 这一版能做什么

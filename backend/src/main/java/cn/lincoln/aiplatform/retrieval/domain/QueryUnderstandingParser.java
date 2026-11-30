@@ -214,14 +214,14 @@ public final class QueryUnderstandingParser {
         return readSubQuestions(root, events);
       }
       List<String> lines = new ArrayList<>();
-      root.forEach(node -> lines.add(node.asText("")));
+      root.forEach(node -> lines.add(node.asString("")));
       return List.of(new QueryUnderstanding.SubQuestion(null, lines));
     }
     // 容错：只给了 queries（单意图、纯改写）
     JsonNode queries = root.path("queries");
     if (queries.isArray()) {
       List<String> values = new ArrayList<>();
-      queries.forEach(node -> values.add(node.asText("")));
+      queries.forEach(node -> values.add(node.asString("")));
       events.add("输出里只有 queries（没有 subQuestions），按单意图处理");
       return List.of(new QueryUnderstanding.SubQuestion(null, values));
     }
@@ -232,17 +232,17 @@ public final class QueryUnderstandingParser {
       JsonNode array, List<String> events) {
     List<QueryUnderstanding.SubQuestion> result = new ArrayList<>();
     for (JsonNode node : array) {
-      if (node.isTextual()) {
-        result.add(new QueryUnderstanding.SubQuestion(null, List.of(node.asText())));
+      if (node.isString()) {
+        result.add(new QueryUnderstanding.SubQuestion(null, List.of(node.asString())));
         continue;
       }
-      String question = node.path("question").asText(null);
+      String question = node.path("question").asString(null);
       List<String> queries = new ArrayList<>();
       JsonNode queriesNode = node.path("queries");
       if (queriesNode.isArray()) {
-        queriesNode.forEach(value -> queries.add(value.asText("")));
-      } else if (queriesNode.isTextual()) {
-        queries.add(queriesNode.asText());
+        queriesNode.forEach(value -> queries.add(value.asString("")));
+      } else if (queriesNode.isString()) {
+        queries.add(queriesNode.asString());
       }
       result.add(new QueryUnderstanding.SubQuestion(question, queries));
     }

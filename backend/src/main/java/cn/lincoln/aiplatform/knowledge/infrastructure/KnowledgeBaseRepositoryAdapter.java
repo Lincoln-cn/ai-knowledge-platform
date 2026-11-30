@@ -118,7 +118,8 @@ public class KnowledgeBaseRepositoryAdapter implements KnowledgeBaseRepository {
     CriteriaBuilder cb = entityManager.getCriteriaBuilder();
     CriteriaQuery<Object[]> query = cb.createQuery(Object[].class);
     Root<KnowledgeBase> root = query.from(KnowledgeBase.class);
-    query.multiselect(root.get("category"), cb.count(root.get("id")));
+    // multiselect 在 Jakarta Persistence 3.2 已弃用，改用 select + 多值 array 选择项。
+    query.select(cb.array(root.get("category"), cb.count(root.get("id"))));
     query.groupBy(root.get("category"));
     query.where(
         visiblePredicates(root, query, cb, scope, null, null, false, null)

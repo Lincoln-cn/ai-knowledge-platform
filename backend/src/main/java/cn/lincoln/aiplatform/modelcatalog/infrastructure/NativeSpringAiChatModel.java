@@ -144,7 +144,7 @@ final class NativeSpringAiChatModel implements ChatModel {
 
     JsonNode root = json.readTree(response.body());
     JsonNode content = root.path("choices").path(0).path("message").path("content");
-    if (content.isMissingNode() || content.isNull() || content.asText().isEmpty()) {
+    if (content.isMissingNode() || content.isNull() || content.asString().isEmpty()) {
       throw new UpstreamGateway.UpstreamUnreachableException(
           "上游没有返回正文：" + abbreviate(response.body()));
     }
@@ -153,7 +153,7 @@ final class NativeSpringAiChatModel implements ChatModel {
       promptTokens = usage.path("prompt_tokens").asInt();
       completionTokens = usage.path("completion_tokens").asInt();
     }
-    return new ChatResponse(List.of(new Generation(new AssistantMessage(content.asText()))));
+    return new ChatResponse(List.of(new Generation(new AssistantMessage(content.asString()))));
   }
 
   /**
@@ -345,9 +345,9 @@ final class NativeSpringAiChatModel implements ChatModel {
             }
           }
           JsonNode content = chunk.path("choices").path(0).path("delta").path("content");
-          if (content.isTextual() && !content.asText().isEmpty()) {
+          if (content.isString() && !content.asString().isEmpty()) {
             return new ChatResponse(
-                List.of(new Generation(new AssistantMessage(content.asText()))));
+                List.of(new Generation(new AssistantMessage(content.asString()))));
           }
         }
         close();

@@ -48,12 +48,12 @@ class ImageGenerateAdapter implements ImageGeneratePort {
               try {
                 JsonNode first = json.readTree(body).path("data").path(0);
                 JsonNode encoded = first.path("b64_json");
-                if (!encoded.isTextual() || encoded.asText().isEmpty()) {
+                if (!encoded.isString() || encoded.asString().isEmpty()) {
                   throw new UpstreamGateway.UpstreamUnreachableException(
                       "上游没有返回 data[0].b64_json（可能只回了 url）。响应片段："
                           + (body.length() <= 200 ? body : body.substring(0, 200) + "…"));
                 }
-                return new Generated(Base64.getDecoder().decode(encoded.asText()), "image/png");
+                return new Generated(Base64.getDecoder().decode(encoded.asString()), "image/png");
               } catch (JacksonException e) {
                 throw new UpstreamGateway.UpstreamUnreachableException(
                     "上游返回的图像响应不是合法 JSON：" + e.getMessage(), e);

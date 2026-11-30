@@ -329,7 +329,7 @@ public class OnnxNerRecognizer implements EntityRecognizer {
       entries.add(
           Map.entry(
               Integer.parseInt(e.getKey()),
-              value.isTextual() ? value.asText() : value.path("label").asText()));
+              value.isString() ? value.asString() : value.path("label").asString()));
     }
     entries.sort(Map.Entry.comparingByKey());
     List<String> out = entries.stream().map(Map.Entry::getValue).toList();

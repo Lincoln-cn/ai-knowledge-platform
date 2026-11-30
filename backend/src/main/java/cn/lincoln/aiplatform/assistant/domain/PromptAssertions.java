@@ -235,16 +235,16 @@ public final class PromptAssertions {
       }
       List<Def> out = new ArrayList<>();
       for (JsonNode n : root) {
-        Kind kind = kindOf(n.path("kind").asText(""));
+        Kind kind = kindOf(n.path("kind").asString(""));
         if (kind == null) {
           continue;
         }
         out.add(
             new Def(
-                textOf(n.path("id").asText("")),
-                n.path("label").asText(""),
+                textOf(n.path("id").asString("")),
+                n.path("label").asString(""),
                 kind,
-                n.path("value").asText("")));
+                n.path("value").asString("")));
       }
       return out;
     } catch (JacksonException e) {
@@ -283,11 +283,11 @@ public final class PromptAssertions {
       for (JsonNode n : root) {
         out.add(
             new Result(
-                textOf(n.path("assertionId").asText("")),
-                n.path("label").asText(""),
-                kindOf(n.path("kind").asText("")),
+                textOf(n.path("assertionId").asString("")),
+                n.path("label").asString(""),
+                kindOf(n.path("kind").asString("")),
                 n.path("passed").asBoolean(false),
-                n.path("detail").asText("")));
+                n.path("detail").asString("")));
       }
       return out;
     } catch (JacksonException e) {

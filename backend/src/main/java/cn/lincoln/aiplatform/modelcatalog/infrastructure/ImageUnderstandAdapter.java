@@ -48,12 +48,12 @@ class ImageUnderstandAdapter implements ImageUnderstandPort {
               try {
                 JsonNode content =
                     json.readTree(body).path("choices").path(0).path("message").path("content");
-                if (!content.isTextual()) {
+                if (!content.isString()) {
                   throw new UpstreamGateway.UpstreamUnreachableException(
                       "上游的对话响应里没有 choices[0].message.content —— 图片没被当成消息内容处理。响应片段："
                           + (body.length() <= 200 ? body : body.substring(0, 200) + "…"));
                 }
-                return content.asText();
+                return content.asString();
               } catch (JacksonException e) {
                 throw new UpstreamGateway.UpstreamUnreachableException(
                     "上游返回的对话响应不是合法 JSON：" + e.getMessage(), e);

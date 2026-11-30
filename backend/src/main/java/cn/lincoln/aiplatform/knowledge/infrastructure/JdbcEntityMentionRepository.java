@@ -1,10 +1,13 @@
 package cn.lincoln.aiplatform.knowledge.infrastructure;
 
 import cn.lincoln.aiplatform.knowledge.domain.EntityMentionRepository;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,25 +30,32 @@ public class JdbcEntityMentionRepository implements EntityMentionRepository {
     }
     // ★ on conflict do nothing 而不是先查再插：重新解析会再抽一遍，
     //   靠调用方"记得先查一下"迟早会漏。
-    int[][] counts =
+    // 用 BatchPreparedStatementSetter 而不是已弃用的 ParameterizedPreparedStatementSetter
+    // 重载：两者都只发一批，行为一致；换的是 Spring 7.1 推荐的入口。
+    int[] counts =
         jdbc.batchUpdate(
             "insert into kb_entity_mention (entity_id, kb_id, document_id, segment_id)"
                 + " values (?, ?, ?, ?) on conflict (entity_id, segment_id) do nothing",
-            mentions,
-            mentions.size(),
-            (ps, m) -> {
-              ps.setObject(1, m.entityId());
-              ps.setObject(2, m.kbId());
-              ps.setObject(3, m.documentId());
-              ps.setObject(4, m.segmentId());
+            new BatchPreparedStatementSetter() {
+              @Override
+              public void setValues(PreparedStatement ps, int i) throws SQLException {
+                Mention m = mentions.get(i);
+                ps.setObject(1, m.entityId());
+                ps.setObject(2, m.kbId());
+                ps.setObject(3, m.documentId());
+                ps.setObject(4, m.segmentId());
+              }
+
+              @Override
+              public int getBatchSize() {
+                return mentions.size();
+              }
             });
     int inserted = 0;
-    for (int[] row : counts) {
-      for (int n : row) {
-        // do nothing 时返回 0，真插入返回 1
-        if (n > 0) {
-          inserted += n;
-        }
+    for (int n : counts) {
+      // do nothing 时返回 0，真插入返回 1
+      if (n > 0) {
+        inserted += n;
       }
     }
     return inserted;

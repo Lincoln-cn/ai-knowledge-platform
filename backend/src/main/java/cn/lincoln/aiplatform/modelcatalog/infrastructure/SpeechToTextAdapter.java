@@ -42,12 +42,12 @@ class SpeechToTextAdapter implements SpeechToTextPort {
                       target.authStyle());
               try {
                 JsonNode text = json.readTree(body).path("text");
-                if (!text.isTextual()) {
+                if (!text.isString()) {
                   throw new UpstreamGateway.UpstreamUnreachableException(
                       "上游的转写响应里没有 text 字段。响应片段："
                           + (body.length() <= 200 ? body : body.substring(0, 200) + "…"));
                 }
-                return text.asText();
+                return text.asString();
               } catch (JacksonException e) {
                 throw new UpstreamGateway.UpstreamUnreachableException(
                     "上游返回的转写响应不是合法 JSON：" + e.getMessage(), e);

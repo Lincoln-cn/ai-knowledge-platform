@@ -81,7 +81,8 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
   public ResponseEntity<ApiResponse<Void>> onUploadTooLarge(
       org.springframework.web.multipart.MaxUploadSizeExceededException cause) {
-    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+    // 413 在 Spring 7.1 改名为 CONTENT_TOO_LARGE（PAYLOAD_TOO_LARGE 已弃用，语义相同）
+    return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
         .body(
             ApiResponse.fail(
                 ErrorCode.BAD_REQUEST,

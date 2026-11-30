@@ -8,20 +8,20 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.1.1</version>
+    <version>4.2.0</version>
     <relativePath/>
   </parent>
 
   <groupId>cn.lincoln</groupId>
   <artifactId>ai-knowledge-platform</artifactId>
-  <version>0.9.9</version>
+  <version>0.9.10</version>
   <name>ai-knowledge-platform</name>
   <description>企业级 RAG 知识助理平台 · 模块化单体（Spring Modulith）</description>
 
   <properties>
     <java.version>25</java.version>
-    <spring-modulith.version>2.1.1</spring-modulith.version>
-    <spring-ai.version>2.0.1</spring-ai.version>
+    <spring-modulith.version>2.2.0</spring-modulith.version>
+    <spring-ai.version>2.1.0</spring-ai.version>
     <archunit.version>1.5.1</archunit.version>
     <spotless.version>3.10.3</spotless.version>
     <!-- ★ Tika 版本口径（第 6 周 0.2.1 · 12 §一，已对 Maven Central 核过）：
@@ -60,7 +60,7 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
-      <!-- ★ Spring AI 2.0.1：坐标已转正，不再需要 milestone 仓（09 §4.0） -->
+      <!-- ★ Spring AI 2.1.0：坐标已转正，不再需要 milestone 仓（09 §4.0） -->
       <dependency>
         <groupId>org.springframework.ai</groupId>
         <artifactId>spring-ai-bom</artifactId>
