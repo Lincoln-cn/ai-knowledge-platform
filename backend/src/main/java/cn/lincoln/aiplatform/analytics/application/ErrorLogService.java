@@ -77,10 +77,8 @@ public class ErrorLogService {
                     rs.getString("hint"),
                     rs.getString("ref"),
                     rs.getString("row_id")),
-            merge(
-                filterArgs,
-                Timestamp.from(since),
-                Timestamp.from(since),
+            append(
+                merge(filterArgs, Timestamp.from(since), Timestamp.from(since)),
                 Math.max(1, size),
                 (long) (Math.max(1, page) - 1) * Math.max(1, size)));
     List<Count> bySource =
@@ -93,15 +91,24 @@ public class ErrorLogService {
   }
 
   /**
-   * 把过滤参数放到 CTE 的两个时间占位符之后。
+   * 先放 CTE 的两个时间占位符，再放过滤参数（对应 SQL 里 {@code where source = ?} 出现在时间条件之后的位置）。
    *
-   * <p>★ 这里必须手工拼而不是用命名参数：{@code JdbcTemplate} 的位置参数与 CTE 的占位符顺序绑死， 而过滤条件在 CTE 外面 ——
-   * 顺序错了就会"过滤值当成时间"，症状是查不出任何行且不报错。
+   * <p>★ 这里必须手工拼而不是用命名参数：{@code JdbcTemplate} 的位置参数与 CTE 的占位符顺序绑死，而过滤条件在 CTE 外面 ——
+   * 顺序错了不会"查不出来"，Postgres 会直接报类型不匹配（{@code operator does not exist: text = integer}），整页 500。 所以
+   * {@code limit / offset} 不能塞进这个数组，要用 {@link #append} 接在后面。
    */
   private static Object[] merge(Object[] filterArgs, Object... fixed) {
     Object[] all = new Object[fixed.length + filterArgs.length];
     System.arraycopy(fixed, 0, all, 0, fixed.length);
     System.arraycopy(filterArgs, 0, all, fixed.length, filterArgs.length);
+    return all;
+  }
+
+  /** 在已经排好的参数后面追加尾部占位符（{@code limit / offset}）。 */
+  private static Object[] append(Object[] base, Object... tail) {
+    Object[] all = new Object[base.length + tail.length];
+    System.arraycopy(base, 0, all, 0, base.length);
+    System.arraycopy(tail, 0, all, base.length, tail.length);
     return all;
   }
 
