@@ -39,6 +39,21 @@ class MemoryKindParseTest {
   }
 
   @Test
+  void upperCaseEnumNameStillParses() {
+    /*
+     * ★ 2026-12-01 真栈的 0 条记忆就出在这里：提示词原来写「kind 只能是 FACT / CONSTRAINT / GOAL / CONVENTION」，
+     * 模型照抄大写，而 of() 只认小写短码 ⇒ 每一条都被判成"种类不合规"⇒ 一轮全丢。
+     * 这条测试钉的是「两处口径对齐」：大写枚举名必须等价于小写短码。
+     */
+    Set<String> bad = new TreeSet<>();
+
+    assertThat(MemoryExtractor.kindOrEmpty("FACT", bad)).contains(MemoryKind.FACT);
+    assertThat(MemoryExtractor.kindOrEmpty("Constraint", bad)).contains(MemoryKind.CONSTRAINT);
+    assertThat(MemoryExtractor.kindOrEmpty("CONVENTION", bad)).contains(MemoryKind.CONVENTION);
+    assertThat(bad).as("★ 大小写不该被记成坏值").isEmpty();
+  }
+
+  @Test
   void nullAndBlankAreBadValuesNotCrashes() {
     Set<String> bad = new TreeSet<>();
 

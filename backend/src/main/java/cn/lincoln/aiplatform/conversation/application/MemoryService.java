@@ -234,7 +234,7 @@ public class MemoryService {
   public List<LevelCount> counts(UUID ownerId) {
     List<LevelCount> rows = new ArrayList<>();
     for (MemoryLevel level : MemoryLevel.values()) {
-      rows.add(new LevelCount(level, memories.countByLevel(ownerId, level)));
+      rows.add(new LevelCount(level.code(), memories.countByLevel(ownerId, level)));
     }
     return rows;
   }
@@ -409,5 +409,12 @@ public class MemoryService {
    * @param level 层级
    * @param count 条数
    */
-  public record LevelCount(MemoryLevel level, long count) {}
+  /**
+   * 某一层的条数。
+   *
+   * <p>★ level 用**短码**（{@code user} / {@code conversation} …）而不是枚举名：它与 {@code GET /memories} 里
+   * 每条记忆的 {@code level} 必须同形，否则前端按 {@code level === 'user'} 匹配时全部落空 —— 实测（2026-12-01）分层卡片全显示 0
+   * 条、列表却有 3 条，就是这里返回了大写 {@code USER}。
+   */
+  public record LevelCount(String level, long count) {}
 }

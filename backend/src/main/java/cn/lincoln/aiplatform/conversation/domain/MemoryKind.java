@@ -68,8 +68,26 @@ public enum MemoryKind {
    * @return 种类
    */
   public static MemoryKind of(String code) {
+    if (code == null) {
+      throw new IllegalArgumentException("未知的记忆种类：null");
+    }
+    String trimmed = code.strip();
     for (MemoryKind kind : values()) {
-      if (kind.code.equals(code)) {
+      if (kind.code.equals(trimmed)) {
+        return kind;
+      }
+    }
+    /*
+     * ★ 模型偶尔按**枚举名**（大写）抄回来，而库里的短码是小写。
+     *
+     * 实测（2026-12-01 真栈）：抽取提示词里写的是 "FACT / CONSTRAINT / GOAL / CONVENTION"，
+     * 模型就原样输出 "FACT"；of() 只认短码 ⇒ kindOrEmpty 把每一条都判成"种类不合规" ⇒
+     * 一轮抽出的记忆**全部被跳过**，表现就是"记忆页永远是空的"。这不是模型错，是两处口径没对齐。
+     *
+     * ★ 宽容的是大小写与枚举名，不是"任意值"：仍然不认识就抛，不静默归成 FACT。
+     */
+    for (MemoryKind kind : values()) {
+      if (kind.name().equalsIgnoreCase(trimmed)) {
         return kind;
       }
     }

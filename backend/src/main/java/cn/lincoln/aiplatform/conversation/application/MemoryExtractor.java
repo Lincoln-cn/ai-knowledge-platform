@@ -199,7 +199,9 @@ public class MemoryExtractor {
       "这一段先别按旧版算"是本次约定（CONVENTION）。拿不准就归到另外三类，别归到 CONVENTION。
 
     每条 content 用一句话陈述，主语写"用户"，不要抄原文长句。
-    kind 只能是 FACT / CONSTRAINT / GOAL / CONVENTION。
+    kind 填**小写短码**：fact / preference / constraint / goal / event / summary / convention
+    （本轮四类候选分别是 fact、constraint、goal、convention）。
+    不要写大写的类别名 —— 落库按短码校验。
     importance 1-5：纠正类给 5，明确的事实给 3-4，目标给 3，会话约定给 2-3。
     dedupKey 给一个稳定的机器可读键（如 "dept-财务部"），同一条信息下次抽到必须是同一个键。
 
