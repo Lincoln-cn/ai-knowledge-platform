@@ -92,6 +92,44 @@ public interface EntityMergeService {
    */
   int dismiss(UUID kbId, UUID a, UUID b);
 
+  /**
+   * 本库<strong>人工确认过</strong>的合并（最近的在前），供界面撤销。
+   *
+   * <p>★ 只列 {@code source = 'MANUAL'}：{@code IMPORT} 那条是「强键相同」的确定性归并， 撤销它不会让文档变对，只会让下一次导入重新写回来 ——
+   * 那种"撤销"是假动作。
+   *
+   * <p>★ 这是「合错可撤销」的读侧。合并本来就不删行，所以撤销 = 删掉那一条别名， 两个实体行、它们的 mention 与 relation 一个都不动。
+   *
+   * @param kbId 库标识
+   * @param limit 最多返回多少条（1–200）
+   * @return 人工合并的别名行
+   */
+  List<MergedAlias> manualAliases(UUID kbId, int limit);
+
+  /**
+   * 撤销一条人工合并：删掉那一行别名。
+   *
+   * <p>★ 只删别名、不动实体行 —— 与合并本身对称（见类注释「合并 = 加别名 + 不插新行」）。 别名参与检索召回（{@code
+   * EntityAliasRepository#canonicalIds}），所以撤销会立刻改变 「问题里的这个名字解析成谁」，这正是撤销要的效果。
+   *
+   * <p>★ 不带 {@code kb_id} 的删除会误删别的库的行：别名表按库分区，主键是全局 uuid。
+   *
+   * @return 真正删除的行数（0 = 不存在，或不属于这个库）
+   */
+  int revokeAlias(UUID kbId, UUID aliasId);
+
+  /**
+   * 一条人工确认过的合并（撤销列表的一行）。
+   *
+   * @param id 别名行 id（撤销时用它）
+   * @param entityId 规范实体 id（别名指向的那个）
+   * @param entityName 规范实体名（界面上「并入谁」）
+   * @param aliasName 被记成别名的名字（界面上「合进来的是谁」）
+   * @param createdAt 记录时间（东八区 {@code yyyy-MM-dd HH:mm}）
+   */
+  record MergedAlias(
+      UUID id, UUID entityId, String entityName, String aliasName, String createdAt) {}
+
   /** 一次 {@link #resolve} 的决定。 */
   record Decision(boolean insertNew, UUID mergeInto, String matchedCode) {
 

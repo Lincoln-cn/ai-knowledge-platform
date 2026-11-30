@@ -149,19 +149,37 @@ public class AnalyticsService {
   /** 按天趋势（可按来源切分）；没有数据的天补 0，前端折线不缺齿。 */
   @Transactional(readOnly = true)
   public List<TrendPoint> trend(LocalDate from, LocalDate to, SourceScope scope) {
+    return trend(from, to, scope, null);
+  }
+
+  /**
+   * 按天趋势（可按来源与应用切分）；没有数据的天补 0，前端折线不缺齿。
+   *
+   * <p>★ {@code assistantId} 为 {@code null} 时是<strong>全站</strong>趋势，与改动前逐字节一致。 应用概览抽屉必须带上它 ——
+   * 不带的话那张折线画的是全站数据，而标题写的是这个应用， 这是读数页最容易发生的"看起来对、其实不是它"（`#113` 同族）。
+   *
+   * @param assistantId 应用标识；{@code null} = 不按应用切（含通用对话在内的全站）
+   */
+  @Transactional(readOnly = true)
+  public List<TrendPoint> trend(LocalDate from, LocalDate to, SourceScope scope, UUID assistantId) {
     Range range = range(from, to);
-    List<Map<String, Object>> rows =
-        jdbc.queryForList(
+    StringBuilder sql =
+        new StringBuilder(
             "select to_char(m.created_at at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as day, "
                 + "count(*) filter (where m.role = 'USER') as questions, "
                 + "count(distinct c.user_id) filter (where m.role = 'USER') as users "
                 + "from cv_message m join cv_conversation c on c.id = m.conversation_id "
                 + "where c.deleted_at is null"
-                + sourceClause(scope)
-                + " and m.created_at >= ? and m.created_at < ? "
-                + "group by 1 order by 1",
-            Timestamp.from(range.start()),
-            Timestamp.from(range.end()));
+                + sourceClause(scope));
+    List<Object> args = new ArrayList<>(2);
+    if (assistantId != null) {
+      sql.append(" and c.assistant_id = ?");
+      args.add(assistantId);
+    }
+    sql.append(" and m.created_at >= ? and m.created_at < ? group by 1 order by 1");
+    args.add(Timestamp.from(range.start()));
+    args.add(Timestamp.from(range.end()));
+    List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), args.toArray());
     Map<String, TrendPoint> byDay = new LinkedHashMap<>();
     for (Map<String, Object> row : rows) {
       byDay.put(

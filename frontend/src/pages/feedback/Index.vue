@@ -4,20 +4,10 @@
       title="反馈处理"
       desc="把赞踩与文字意见变成待办队列：指派、处理、沉淀问答对"
     >
-      <template #after-title>
-        <el-tag size="small" type="warning" effect="plain">V0.2 设计预演</el-tag>
-      </template>
       <template #actions>
         <el-button size="small" :icon="Refresh" :loading="loading" @click="refresh">刷新</el-button>
       </template>
     </PageHeader>
-
-    <div class="notice warn">
-      <b>V0.2 设计预演，不是 MVP 已交付能力。</b>
-      <code>04-MVP最小验证系统设计</code> 把「反馈处理闭环（状态流转、指派）」列为 <b>V0.2</b>：
-      MVP 阶段只做赞踩/评分的收集与只读列表。本页按目标设计（05·第四梯队第 3 项 / MISS-01）把闭环做出来，
-      用于验证交互与状态机，<b>不能在 MVP 阶段假装它已交付</b>。
-    </div>
 
     <div class="stats panel">
       <button
@@ -32,7 +22,7 @@
         <span class="stat-k micro">{{ labelOf(FEEDBACK_STATUS_LABELS, s) }}</span>
       </button>
       <div class="stat-note micro muted">
-        平均处理时长：契约未提供该字段（见迁移报告缺口）。点击卡片可切换状态筛选。
+        点击卡片可切换状态筛选。
       </div>
     </div>
 
@@ -135,7 +125,7 @@
 
         <el-table-column prop="createdAt" label="提交时间" width="130" />
 
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <div class="ops">
               <el-button
@@ -161,6 +151,11 @@
                 @click="openPromote(row)"
               >优化答案</el-button>
               <span v-else-if="row.promotedToKbId" class="micro muted">已沉淀</span>
+
+              <el-button
+                link size="small"
+                @click="openEvents(row)"
+              >流转</el-button>
 
               <el-button
                 v-if="row.conversationId"
@@ -268,6 +263,52 @@
         <el-button size="small" type="primary" @click="receiptVisible = false">知道了</el-button>
       </template>
     </el-dialog>
+
+    <!-- 流转记录：时间线（#208）。只读，不提供任何操作 —— 操作走「办理 / 重新打开」。 -->
+    <el-dialog v-model="eventsVisible" title="流转记录" width="600px">
+      <p class="micro muted events-cap">
+        {{ eventsTarget?.question || '' }}
+      </p>
+      <el-skeleton v-if="eventsLoading" :rows="3" animated />
+      <el-empty
+        v-else-if="events.length === 0"
+        :image-size="60"
+        description="没有可显示的记录"
+      >
+        <template #description>
+          <p class="micro muted">
+            没有可显示的记录。这条反馈在流转记录上线之前办理过（V129 之前没有事件行），
+            <strong>不代表从未处理</strong> —— 当前状态请以列表里的「状态」为准。
+          </p>
+        </template>
+      </el-empty>
+      <el-timeline v-else>
+        <el-timeline-item
+          v-for="ev in events"
+          :key="ev.id"
+          :timestamp="formatTime(ev.createdAt)"
+          placement="top"
+          :type="eventType(ev.toStatus)"
+        >
+          <div class="ev-line">
+            <span class="ev-action">{{ ev.note }}</span>
+            <span class="ev-status">
+              <template v-if="ev.fromStatus">
+                {{ labelOf(FEEDBACK_STATUS_LABELS, ev.fromStatus) }} →
+              </template>
+              <template v-else>首次 ·</template>
+              {{ labelOf(FEEDBACK_STATUS_LABELS, ev.toStatus) }}
+            </span>
+            <span class="micro muted">{{ ev.actorName || '操作人未知' }}</span>
+          </div>
+          <div v-if="ev.assignee" class="micro muted">处理人：{{ ev.assignee }}</div>
+          <div v-if="ev.resolution" class="ev-resolution">{{ ev.resolution }}</div>
+        </el-timeline-item>
+      </el-timeline>
+      <template #footer>
+        <el-button size="small" @click="eventsVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -279,6 +320,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import { feedbackApi, identityApi } from '@/api'
 import type {
   BatchHandleFeedbackResult,
+  FeedbackEvent,
   FeedbackItem,
   FeedbackStats,
   FeedbackStatus
@@ -337,6 +379,36 @@ const emptyStats: FeedbackStats = { PENDING: 0, PROCESSING: 0, RESOLVED: 0, IGNO
 const stats = ref<FeedbackStats>({ ...emptyStats })
 
 const current = ref<FeedbackItem | null>(null)
+
+/* ── 流转记录（#208）：只读时间线 ── */
+const eventsVisible = ref(false)
+const eventsLoading = ref(false)
+const events = ref<FeedbackEvent[]>([])
+const eventsTarget = ref<FeedbackItem | null>(null)
+
+const openEvents = async (row: FeedbackItem) => {
+  eventsTarget.value = row
+  eventsVisible.value = true
+  eventsLoading.value = true
+  events.value = []
+  try {
+    events.value = await feedbackApi.listFeedbackEvents(row.id)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '流转记录加载失败')
+  } finally {
+    eventsLoading.value = false
+  }
+}
+
+const formatTime = (iso: string) => new Date(iso).toLocaleString('zh-CN', { hour12: false })
+
+const EVENT_TYPE: Record<FeedbackStatus, string> = {
+  PENDING: 'warning',
+  PROCESSING: 'primary',
+  RESOLVED: 'success',
+  IGNORED: 'info'
+}
+const eventType = (status: FeedbackStatus) => EVENT_TYPE[status] ?? 'primary'
 const handleRef = ref<InstanceType<typeof HandleDialog>>()
 const promoteRef = ref<InstanceType<typeof PromoteDialog>>()
 
@@ -773,5 +845,34 @@ onMounted(() => {
 
 :deep(.row-down .comment-text) {
   color: var(--color-danger);
+}
+
+/* ── 流转记录时间线 ── */
+.events-cap {
+  margin: 0 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ev-action {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ev-status {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.ev-resolution {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--el-text-color-secondary);
+  white-space: pre-wrap;
 }
 </style>

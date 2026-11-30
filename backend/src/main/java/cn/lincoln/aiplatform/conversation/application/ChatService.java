@@ -516,8 +516,8 @@ public class ChatService {
    * @param mode 生成模式（{@code null} ⇒ {@code NEW}）
    * @param targetMessageId 重生成的目标助手消息（{@code REGENERATE} 必填）
    * @return 落库读数 + 真正要问的问题
-   * @throws cn.lincoln.aiplatform.platform.domain.BusinessException {@code CONTINUE} 未实现（400）·
-   *     {@code REGENERATE} 缺 {@code targetMessageId}（400）· 目标消息看不见（404）
+   * @throws cn.lincoln.aiplatform.platform.domain.BusinessException {@code CONTINUE} 缺 {@code
+   *     targetMessageId}（400）· {@code REGENERATE} 缺 {@code targetMessageId}（400）· 目标消息看不见（404）
    */
   public StartedTurn startTurn(ChatRequest request, ChatMode mode, UUID targetMessageId) {
     ChatMode effective = mode == null ? ChatMode.NEW : mode;

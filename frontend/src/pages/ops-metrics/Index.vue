@@ -109,29 +109,31 @@
     <section class="panel block">
       <header class="block-head">
         <h3 class="block-title">评测读数（离线，非本区间）</h3>
-        <span class="micro muted">真语料 20 篇 356 条 · 2026-11-18</span>
+        <span class="micro muted">真语料 356 条 · 有效 354 · 2026-11 收口</span>
       </header>
       <div class="block-body">
         <div class="eval-row">
           <div class="eval-item">
             <div class="kpi-label">B1 命中率</div>
-            <div class="kpi-value num ok">95.5%</div>
-            <div class="kpi-note micro muted">门槛 70% · 340/356</div>
+            <div class="kpi-value num ok">95.8%</div>
+            <div class="kpi-note micro muted">门槛 70% · 339/354</div>
           </div>
           <div class="eval-item">
             <div class="kpi-label">B2 答案可用率</div>
             <div class="kpi-value num partial">95.7%</div>
-            <div class="kpi-note micro muted">门槛 75% · LLM 口径 + 20 条人工校准</div>
+            <div class="kpi-note micro muted">门槛 75% · LLM 口径 · 2026-11-18 校准后未重算</div>
           </div>
           <div class="eval-item">
             <div class="kpi-label">B3 引用准确率</div>
-            <div class="kpi-value num ok">89.9%</div>
-            <div class="kpi-note micro muted">门槛 80% · 320/356</div>
+            <div class="kpi-value num ok">89.3%</div>
+            <div class="kpi-note micro muted">门槛 80% · 316/354</div>
           </div>
         </div>
         <p class="eval-note micro muted">
-          这三行来自 <code>docs/检索基线读数.md</code> §十二 的离线评测，<b>不随上面的时间区间变化</b>。
-          B2 是 LLM-as-judge 口径（人工抽 20 条校准，可用/不可用一致 20/20），不是真人验收读数。
+          这三行来自 <code>docs/检索基线读数.md</code> §十二（20 篇真语料，2026-11-18）与
+          <code>docs/ROADMAP.md</code> §11.67.2 的收口复测（有效 354 条），<b>不随上面的时间区间变化</b>。
+          B2 是 LLM-as-judge 口径（人工抽 20 条校准，可用/不可用一致 20/20），不是真人验收读数；
+          收口复测只重算了 B1/B3，所以 B2 仍是 11-18 那一次的数。
           已知缺口：跨体裁召回被泛词抢占（<code>#349</code>）。
         </p>
       </div>

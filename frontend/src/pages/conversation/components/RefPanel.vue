@@ -47,11 +47,24 @@
         <!-- ★ 标签按来源类型切换：知识库来的引用写「知识库：」，会话临时附件写「来源：」。
              会话附件没有知识库行，写成「知识库：会话附件」读起来是错的。 -->
         <div class="kb micro muted">{{ isConversationDomain(ref) ? '来源：' : '知识库：' }}{{ ref.kbName }}</div>
-        <div v-if="ref.full" class="full micro">{{ ref.full }}</div>
-        <div v-else-if="!isConversationDomain(ref)" class="full micro muted">
-          （契约未返回分段全文，可跳转到分段管理查看原文）
+        <div v-if="ref.full" class="full micro" :class="{ clamp: !expandedRefs.has(ref.index) }">
+          {{ ref.full }}
         </div>
-        <div v-else class="full micro muted">（契约未返回分段全文）</div>
+        <!-- ★「可展开分段全文」（清单 §二 L46）：正文默认 5 行，够长才给开关 ——
+             直接铺满会把引用边注变成正文。`full` 是契约 `SourceRef` 的字段，
+             后端落库时原样进 `cv_message.reference_snapshot`，所以历史消息也能展开。 -->
+        <button
+          v-if="ref.full && ref.full.length > 140"
+          type="button"
+          class="more"
+          @click.stop="toggleFull(ref.index)"
+        >
+          {{ expandedRefs.has(ref.index) ? '收起' : '展开全文' }}
+        </button>
+        <div v-else-if="!isConversationDomain(ref)" class="full micro muted">
+          （这一轮没有保存分段全文，可跳转到分段管理查看原文）
+        </div>
+        <div v-else class="full micro muted">（会话附件不提供分段全文）</div>
         <div class="row-actions">
           <button type="button" class="jump" @click.stop="emit('back', ref.index)">
             回到原句
@@ -73,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { RetrievalStage, SourceRef } from '@/api/stream-types'
 import type { SourceRefEx } from '../composables/useChatSession'
 
@@ -93,6 +106,21 @@ const props = defineProps<{
 
 /** 有读数的阶段（`ms` 为 0 的也留着：它说明这一段真的跑过、只是很快）。 */
 const stageList = computed<RetrievalStage[]>(() => props.stages ?? [])
+
+/**
+ * 哪些引用展开了全文。
+ *
+ * ★ 按 `index` 记而不是按数组下标：`index` 是正文角标 `[N]` 的编号，重渲染后稳定；
+ *   数组下标会随"引用被省略/补发"漂移，展开状态就会跑到另一条引用上。
+ */
+const expandedRefs = ref<Set<number>>(new Set())
+
+function toggleFull(index: number) {
+  const next = new Set(expandedRefs.value)
+  if (next.has(index)) next.delete(index)
+  else next.add(index)
+  expandedRefs.value = next
+}
 
 /**
  * 各阶段里最慢的那个 —— 条形图的基准。
@@ -329,10 +357,25 @@ const isConversationDomain = (ref: SourceRef): boolean => !ref.kbId
   margin-top: var(--space-xs);
   line-height: var(--leading-body);
   color: var(--color-ink-2);
+}
+
+/* 默认 5 行；展开时去掉 clamp（`-webkit-line-clamp` 只在需要折叠时声明，
+   否则去掉 class 之后 `display:-webkit-box` 仍会把多段文字压成一行） */
+.full.clamp {
   display: -webkit-box;
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.more {
+  margin-top: var(--space-3xs);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  cursor: pointer;
 }
 
 .row-actions {

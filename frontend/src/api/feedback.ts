@@ -109,3 +109,32 @@ export const batchHandleFeedbacks = (body: BatchHandleFeedbackBody) =>
 /** 重新打开：RESOLVED/IGNORED → PROCESSING，并清空处理时间 */
 export const reopenFeedback = (id: string) =>
   request<FeedbackItem>({ method: 'POST', url: '/feedbacks/:id/reopen', path: { id } })
+
+/**
+ * 一条流转记录。
+ *
+ * `fromStatus` 为 `null` = 第一次进入流程（此前没有状态行），不是 `PENDING` ——
+ * 两者混起来会把「从没处理过」与「从待处理改成处理中」读成同一件事。
+ */
+export interface FeedbackEvent {
+  id: string
+  fromStatus: FeedbackStatus | null
+  toStatus: FeedbackStatus
+  assignee: string | null
+  resolution: string
+  actorId: string | null
+  /** 操作人显示名；操作人已删除时为 null（记录仍在） */
+  actorName: string | null
+  /** 动作来源：办理 / 批量办理 / 重新打开 */
+  note: string
+  createdAt: string
+}
+
+/**
+ * 一条反馈的流转记录（按时间正序，最早在前）。
+ *
+ * ★ 空数组是合法的：V129 之前办理过的历史没有事件行。界面应说「没有可显示的记录」，
+ * 不能说「从未处理过」—— 那是两件事。
+ */
+export const listFeedbackEvents = (id: string) =>
+  request<FeedbackEvent[]>({ method: 'GET', url: '/feedbacks/:id/events', path: { id } })

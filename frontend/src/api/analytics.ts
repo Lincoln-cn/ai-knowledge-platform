@@ -146,12 +146,22 @@ export const getOverview = (range: AnalyticsRange, source: AnalyticsSource = 'AL
     'GET /analytics/overview'
   )
 
-export const getTrend = (range: AnalyticsRange, source: AnalyticsSource = 'ALL') =>
+/**
+ * 按天趋势。
+ *
+ * @param assistantId 传了就只看这个应用（会话 `assistant_id`）；不传 = 全站。
+ *   ★ 应用概览抽屉必须传 —— 不传画的是全站数据、标题写的却是这个应用。
+ */
+export const getTrend = (
+  range: AnalyticsRange,
+  source: AnalyticsSource = 'ALL',
+  assistantId?: string
+) =>
   degradeOnMissingEndpoint(
     request<TrendPoint[]>({
       method: 'GET',
       url: '/analytics/trend',
-      query: { ...range, source }
+      query: { ...range, source, ...(assistantId ? { assistantId } : {}) }
     }),
     [],
     'GET /analytics/trend'

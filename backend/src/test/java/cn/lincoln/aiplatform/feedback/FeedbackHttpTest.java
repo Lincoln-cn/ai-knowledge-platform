@@ -130,6 +130,23 @@ class FeedbackHttpTest {
         .contains("\"status\":\"PROCESSING\"")
         .contains("\"handledAt\":null");
 
+    // ★ #208：重开把 handled_at 清了，但流转历史必须还在 —— 这正是「只留终态」会丢掉的东西。
+    Integer eventCount =
+        jdbc.queryForObject(
+            "select count(*) from cv_feedback_event where message_id = ?", Integer.class, answerId);
+    assertThat(eventCount).as("办理 + 重开各一行历史，重开不能抹掉历史").isEqualTo(2);
+
+    HttpResponse<String> events =
+        send(token, "GET", "/api/v1/feedbacks/" + answerId + "/events", null);
+    assertThat(events.statusCode()).as("流转记录应 200，实际：%s", events.body()).isEqualTo(200);
+    assertThat(events.body())
+        .contains("\"fromStatus\":null")
+        .contains("\"toStatus\":\"RESOLVED\"")
+        .contains("\"fromStatus\":\"RESOLVED\"")
+        .contains("\"toStatus\":\"PROCESSING\"")
+        .contains("\"note\":\"重新打开\"")
+        .contains("\"resolution\":\"已回复用户\"");
+
     UUID kbId = UUID.randomUUID();
     jdbc.update(
         """

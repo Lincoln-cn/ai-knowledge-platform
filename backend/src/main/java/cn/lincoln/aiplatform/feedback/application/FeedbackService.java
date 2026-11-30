@@ -157,12 +157,34 @@ public class FeedbackService {
    * 单条办理。
    *
    * <p>★ 批量入口也逐条调用本方法：这样每条在自己的事务里，失败一条不会回滚已办成的；回执逐条给原因（契约明确要求）。
+   *
+   * <p>★ 每次办理都写一行 {@code cv_feedback_event}（{@code #208}）：{@code cv_feedback_state} 只装当前状态， 重开还会清
+   * {@code handled_at} —— 不单独记历史的话，「处理过又重开」在库里与「从未处理」不可区分。
    */
   @Transactional
   public FeedbackView handle(
       UUID id, String status, String assignee, String resolution, UUID promoteToKbId) {
+    return handle(id, status, assignee, resolution, promoteToKbId, null, "办理");
+  }
+
+  /**
+   * 单条办理（带操作人与动作来源）。
+   *
+   * @param actorId 操作人；批量入口传 {@code null} 时仍会记事件，只是没有"谁"
+   * @param note 动作来源（办理 / 批量办理）；写进事件表，供时间线显示
+   */
+  @Transactional
+  public FeedbackView handle(
+      UUID id,
+      String status,
+      String assignee,
+      String resolution,
+      UUID promoteToKbId,
+      UUID actorId,
+      String note) {
     String normalized = normalizeStatus(status);
     ensureFeedback(id);
+    String fromStatus = currentStatus(id);
     String safeResolution = resolution == null ? "" : resolution.trim();
     if ("RESOLVED".equals(normalized) && safeResolution.isEmpty()) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, "处理为「已处理」时必须填写处理说明");
@@ -192,6 +214,7 @@ public class FeedbackService {
             .addValue("assignee", safeAssignee)
             .addValue("resolution", safeResolution)
             .addValue("kb", promoteToKbId));
+    recordEvent(id, fromStatus, normalized, safeAssignee, safeResolution, actorId, note);
     FeedbackView saved = get(id);
     if (promoteToKbId != null) {
       promotions.promote(
@@ -200,10 +223,25 @@ public class FeedbackService {
     return saved;
   }
 
-  /** 重新打开：RESOLVED/IGNORED → PROCESSING，清空处理时间。 */
+  /**
+   * 重新打开：RESOLVED/IGNORED → PROCESSING，清空处理时间。
+   *
+   * <p>★ 这里正是最需要事件表的地方：{@code handled_at} 被清空后，若不记事件， 「办过又被打回」在状态行里完全看不出来（见 {@code #208}）。
+   */
   @Transactional
   public FeedbackView reopen(UUID id) {
+    return reopen(id, null);
+  }
+
+  /**
+   * 重新打开（带操作人）。
+   *
+   * @param actorId 操作人；为 {@code null} 时事件仍写，只是没有"谁"
+   */
+  @Transactional
+  public FeedbackView reopen(UUID id, UUID actorId) {
     ensureFeedback(id);
+    String fromStatus = currentStatus(id);
     jdbc.update(
         """
         insert into cv_feedback_state (message_id, status, handled_at, updated_at)
@@ -212,7 +250,38 @@ public class FeedbackService {
            set status = 'PROCESSING', handled_at = null, updated_at = now()
         """,
         Map.of("id", id));
+    recordEvent(id, fromStatus, "PROCESSING", null, "", actorId, "重新打开");
     return get(id);
+  }
+
+  /**
+   * 一条反馈的流转记录（按时间正序，最早在前）。
+   *
+   * <p>★ 时间线为空是合法的：存量反馈在 {@code V129} 之前办理过，当时没有事件表。 界面要说「没有可显示的记录」而不是「从未处理过」—— 两者不是一回事。
+   */
+  public List<FeedbackEvent> events(UUID id) {
+    ensureFeedback(id);
+    return jdbc.query(
+        """
+        select e.id, e.from_status, e.to_status, e.assignee, e.resolution,
+               e.actor_id, u.display_name as actor_name, e.note, e.created_at
+          from cv_feedback_event e
+          left join iam_user u on u.id = e.actor_id
+         where e.message_id = :id
+         order by e.created_at, e.id
+        """,
+        Map.of("id", id),
+        (rs, n) ->
+            new FeedbackEvent(
+                rs.getObject("id", UUID.class),
+                rs.getString("from_status"),
+                rs.getString("to_status"),
+                rs.getString("assignee"),
+                rs.getString("resolution"),
+                rs.getObject("actor_id", UUID.class),
+                rs.getString("actor_name"),
+                rs.getString("note"),
+                toInstant(rs, "created_at")));
   }
 
   /** 批量入口把 assigneeId 解析成显示名；用户不存在时给可读 400。 */
@@ -226,6 +295,47 @@ public class FeedbackService {
       throw new BusinessException(ErrorCode.BAD_REQUEST, "处理人不存在：" + assigneeId);
     }
     return names.get(0);
+  }
+
+  /**
+   * 写一行流转记录。
+   *
+   * <p>★ 为什么不吞异常：事件行是「后来复盘」的唯一依据，写失败必须让办理失败 —— 这正是一个"看起来成功、其实没留痕"的假绿最容易发生的地方。
+   */
+  private void recordEvent(
+      UUID id,
+      String fromStatus,
+      String toStatus,
+      String assignee,
+      String resolution,
+      UUID actorId,
+      String note) {
+    jdbc.update(
+        """
+        insert into cv_feedback_event
+          (id, message_id, from_status, to_status, assignee, resolution, actor_id, note)
+        values
+          (:id, :messageId, :fromStatus, :toStatus, :assignee, :resolution, :actorId, :note)
+        """,
+        new MapSqlParameterSource()
+            .addValue("id", UUID.randomUUID())
+            .addValue("messageId", id)
+            .addValue("fromStatus", fromStatus)
+            .addValue("toStatus", toStatus)
+            .addValue("assignee", assignee)
+            .addValue("resolution", resolution == null ? "" : resolution)
+            .addValue("actorId", actorId)
+            .addValue("note", note == null ? "" : note));
+  }
+
+  /** 当前状态；没有状态行 = {@code null}（语义是"还没进过流程"，不是 PENDING）。 */
+  private String currentStatus(UUID id) {
+    List<String> rows =
+        jdbc.query(
+            "select status from cv_feedback_state where message_id = :id",
+            Map.of("id", id),
+            (rs, n) -> rs.getString(1));
+    return rows.isEmpty() ? null : rows.get(0);
   }
 
   private void ensureFeedback(UUID id) {
@@ -305,6 +415,25 @@ public class FeedbackService {
       UUID requesterId) {}
 
   public record FeedbackPage(List<FeedbackView> list, long total, int page, int size) {}
+
+  /**
+   * 一条流转记录。
+   *
+   * @param fromStatus 变更前状态；{@code null} = 第一次进入流程
+   * @param toStatus 变更后状态
+   * @param actorName 操作人显示名；操作人已被删除时为 {@code null}（记录仍在）
+   * @param note 动作来源（办理 / 批量办理 / 重新打开）
+   */
+  public record FeedbackEvent(
+      UUID id,
+      String fromStatus,
+      String toStatus,
+      String assignee,
+      String resolution,
+      UUID actorId,
+      String actorName,
+      String note,
+      Instant createdAt) {}
 
   public record BatchResult(List<FeedbackView> accepted, List<Rejected> rejected) {}
 

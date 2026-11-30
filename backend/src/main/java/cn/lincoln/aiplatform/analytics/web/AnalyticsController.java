@@ -50,8 +50,9 @@ public class AnalyticsController {
   public ApiResponse<List<TrendPoint>> trend(
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "ALL") AnalyticsService.SourceScope source) {
-    return ApiResponse.ok(analytics.trend(from, to, source));
+      @RequestParam(defaultValue = "ALL") AnalyticsService.SourceScope source,
+      @RequestParam(required = false) UUID assistantId) {
+    return ApiResponse.ok(analytics.trend(from, to, source, assistantId));
   }
 
   @GetMapping("/assistants")

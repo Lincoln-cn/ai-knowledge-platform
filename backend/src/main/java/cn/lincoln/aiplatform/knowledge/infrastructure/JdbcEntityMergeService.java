@@ -261,6 +261,42 @@ public class JdbcEntityMergeService implements EntityMergeService {
   }
 
   @Override
+  public List<MergedAlias> manualAliases(UUID kbId, int limit) {
+    if (kbId == null) {
+      return List.of();
+    }
+    int capped = Math.max(1, Math.min(limit, 200));
+    return jdbc.query(
+        """
+        select a.id, a.entity_id, e.name as entity_name, a.alias_name,
+               to_char(a.created_at at time zone 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') as created_at
+          from kb_entity_alias a
+          join kb_entity e on e.id = a.entity_id
+         where a.kb_id = ? and a.source = 'MANUAL'
+         order by a.created_at desc, a.id
+         limit ?
+        """,
+        (rs, i) ->
+            new MergedAlias(
+                rs.getObject("id", UUID.class),
+                rs.getObject("entity_id", UUID.class),
+                rs.getString("entity_name"),
+                rs.getString("alias_name"),
+                rs.getString("created_at")),
+        kbId,
+        capped);
+  }
+
+  @Override
+  public int revokeAlias(UUID kbId, UUID aliasId) {
+    if (kbId == null || aliasId == null) {
+      return 0;
+    }
+    // ★ 必须带 kb_id：别名 id 是全局 uuid，只按 id 删会跨库误删。
+    return jdbc.update("delete from kb_entity_alias where id = ? and kb_id = ?", aliasId, kbId);
+  }
+
+  @Override
   public int dismiss(UUID kbId, UUID a, UUID b) {
     if (kbId == null || a == null || b == null || a.equals(b)) {
       return 0;

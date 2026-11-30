@@ -62,8 +62,7 @@
           </el-radio-group>
         </div>
         <p v-if="trendGap" class="micro muted">
-          当前分析契约仅支持全站趋势（<code>getTrend(range)</code>），未提供按应用过滤的参数。
-          下图为全站数据，仅作参考。
+          趋势数据暂时取不到（分析接口不可用），不影响下面的凭证与密钥管理。
         </p>
         <div ref="chartEl" class="chart" />
         <div v-if="!trend.length && !loading" class="empty">
@@ -111,7 +110,7 @@ const loadTrend = async () => {
   const to = dayjs().format('YYYY-MM-DD')
   const from = dayjs().subtract(rangeDays.value - 1, 'day').format('YYYY-MM-DD')
   try {
-    trend.value = await analyticsApi.getTrend({ from, to })
+    trend.value = await analyticsApi.getTrend({ from, to }, 'ALL', props.assistant?.id)
   } catch {
     // 分析域 mock 可能尚未挂上 —— 失败必须说话，但不阻断凭证/密钥管理
     trend.value = []

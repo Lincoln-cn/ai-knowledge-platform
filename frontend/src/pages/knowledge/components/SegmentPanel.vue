@@ -64,7 +64,7 @@
         <p class="sg-content">{{ seg.content }}</p>
 
         <div class="sg-fail" v-if="seg.charCount > modelLimit">
-          该段 {{ seg.charCount }} 字，超过上限约 {{ modelLimit }} 字，将被向量模型截断。建议：按段落切分为多段，或调小分段长度。
+          该段 {{ seg.charCount }} 字，超过上限约 {{ modelLimit }} 字，会被<b>拒绝</b>入库（SEG-I1，不静默截断）。建议：按段落切分为多段，或调小分段长度。
         </div>
 
         <div class="sg-foot">

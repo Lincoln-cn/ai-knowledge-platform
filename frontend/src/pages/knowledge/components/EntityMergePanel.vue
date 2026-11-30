@@ -14,17 +14,23 @@ import {
   confirmEntityMerge,
   dismissEntityMergePair,
   listEntityMergeCandidates,
+  listEntityMerges,
+  revokeEntityMerge,
+  type EntityMergedAlias,
   type EntityMergeCandidate
 } from '@/api/knowledge'
 
 const props = defineProps<{ kbId: string }>()
 
 const rows = ref<EntityMergeCandidate[]>([])
+const merged = ref<EntityMergedAlias[]>([])
 const loading = ref(false)
+const mergedLoading = ref(false)
 const busy = ref('')
 
 const load = async () => {
   loading.value = true
+  mergedLoading.value = true
   try {
     rows.value = await listEntityMergeCandidates(props.kbId)
   } catch (e) {
@@ -32,6 +38,14 @@ const load = async () => {
     rows.value = []
   } finally {
     loading.value = false
+  }
+  try {
+    merged.value = await listEntityMerges(props.kbId)
+  } catch {
+    // 撤销列表取不到不该拖垮候选清单：候选才是这个面板的主功能
+    merged.value = []
+  } finally {
+    mergedLoading.value = false
   }
 }
 
@@ -103,6 +117,35 @@ const dismissOne = async (row: EntityMergeCandidate) => {
     await load()
   } catch (e) {
     ElMessage.error((e as Error).message || '标记失败')
+  } finally {
+    busy.value = ''
+  }
+}
+
+/**
+ * 撤销一条人工合并：删掉那一行别名。
+ *
+ * ★ 这是「合错可撤销」的写侧。确认框要写清后果 —— 撤销会立刻改变检索时「这个名字解析成谁」，
+ * 不是只从列表里抹掉一行。
+ */
+const revokeOne = async (row: EntityMergedAlias) => {
+  try {
+    await ElMessageBox.confirm(
+      `撤销「${row.aliasName}」→「${row.entityName}」这条合并？\n\n` +
+        '撤销只删这一行别名，两个实体行都保留。之后检索里这个名字不再解析成后者。',
+      '撤销合并',
+      { type: 'warning', confirmButtonText: '撤销', cancelButtonText: '再想想' }
+    )
+  } catch {
+    return
+  }
+  busy.value = row.id
+  try {
+    await revokeEntityMerge(props.kbId, row.id)
+    ElMessage.success(`已撤销：${row.aliasName} 不再并到 ${row.entityName}`)
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || '撤销失败')
   } finally {
     busy.value = ''
   }
@@ -183,6 +226,47 @@ onMounted(load)
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- ★ 已确认的合并（可撤销）。放在候选清单外：候选为空时它仍然要在 ——
+         「没有候选」不等于「没有合并过」，而撤销的入口只在这里。 -->
+    <section class="merged">
+      <div class="merged-hd">
+        <h3>已确认的合并</h3>
+        <span class="micro muted">只列人工确认的（导入时强键归并不在内：撤销它下次导入会写回来）</span>
+      </div>
+      <el-skeleton v-if="mergedLoading && merged.length === 0" :rows="2" animated />
+      <el-empty
+        v-else-if="merged.length === 0"
+        :image-size="60"
+        description="还没有人工确认过的合并"
+      />
+      <el-table v-else :data="merged" size="small" row-key="id">
+        <el-table-column label="并入" min-width="160">
+          <template #default="{ row }">{{ row.entityName }}</template>
+        </el-table-column>
+        <el-table-column label="别名" min-width="160">
+          <template #default="{ row }">{{ row.aliasName }}</template>
+        </el-table-column>
+        <el-table-column label="时间" width="150">
+          <template #default="{ row }">
+            <span class="micro muted">{{ row.createdAt }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110" align="right">
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="danger"
+              text
+              :loading="busy === row.id"
+              @click="revokeOne(row)"
+            >
+              撤销
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
   </section>
 </template>
 
@@ -218,5 +302,22 @@ onMounted(load)
   font-size: 12px;
   line-height: 1.7;
   color: var(--el-text-color-secondary);
+}
+.merged {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.merged-hd {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.merged-hd h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 </style>

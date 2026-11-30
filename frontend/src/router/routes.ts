@@ -74,6 +74,10 @@ export const navGroups: NavGroup[] = [
     items: [
       { path: '/conversation', label: '对话', icon: 'ChatDotRound' },
       { path: '/knowledge', label: '知识库', icon: 'Collection' },
+      // 命中测试是知识库的**治理工具**，不是第二个知识库页面：能力早就在（`/knowledge/hittest`），
+      // 但只挂在详情页 tab 里 ⇒ 顶栏与 ⌘K 都到不了，外部只能手敲 URL。菜单补上它，
+      // 菜单高亮走最长匹配（`_shell/Index.vue:159`），所以进这一页不会与「知识库」同时高亮。
+      { path: '/knowledge/hittest', label: '命中测试', icon: 'Aim' },
       { path: '/market', label: '应用市场', icon: 'Shop' },
       { path: '/assistants', label: '应用管理', icon: 'Grid' },
       // 应用模板紧挨应用管理：模板是「应用的配置快照」，两者是同一件东西的两个状态

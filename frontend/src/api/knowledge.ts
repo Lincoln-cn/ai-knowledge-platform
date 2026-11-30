@@ -140,6 +140,50 @@ export const listEntityMergeCandidates = (kbId: string) =>
   })
 
 /**
+ * 一条已确认的人工合并（撤销列表的一行）。
+ *
+ * ★ `source` 只会有 `MANUAL`：`IMPORT` 是强键归并的确定性结果，撤销它下一次导入会写回来，
+ * 那种「撤销」是假动作，所以后端不列。
+ */
+export interface EntityMergedAlias {
+  /** 别名行 id —— 撤销时用它 */
+  id: string
+  /** 别名指向的规范实体 */
+  entityId: string
+  entityName: string
+  /** 被合进来的名字 */
+  aliasName: string
+  /** 记录时间（东八区 `yyyy-MM-dd HH:mm`） */
+  createdAt: string
+}
+
+/**
+ * 已确认的人工合并（最近的在前）。
+ *
+ * ★ 这是「合错可撤销」的读侧：不列出来，用户只知道"合过了"，不知道合了哪一条。
+ */
+export const listEntityMerges = (kbId: string, limit = 50) =>
+  request<EntityMergedAlias[]>({
+    method: 'GET',
+    url: '/knowledge-bases/:kbId/entity-merge/aliases',
+    path: { kbId },
+    query: { limit }
+  })
+
+/**
+ * 撤销一条人工合并：删掉那一行别名。
+ *
+ * ★ 只删别名，不删实体行 —— 与合并对称。别名参与检索召回，撤销后「这个名字解析成谁」立刻回到合并前。
+ * ★ 后端带 `kbId` 校验：不存在或不属于这个库返回 404，不会静默成功。
+ */
+export const revokeEntityMerge = (kbId: string, aliasId: string) =>
+  request<{ deleted: number }>({
+    method: 'DELETE',
+    url: '/knowledge-bases/:kbId/entity-merge/aliases/:aliasId',
+    path: { kbId, aliasId }
+  })
+
+/**
  * 确认一条合并：把 `mergeName` 记成 `keepId` 的别名。
  *
  * ★ 不会删除 `mergeId` 那一行 —— 合并必须可拆，否则「这个别名是不是当初合错了」无从回答。

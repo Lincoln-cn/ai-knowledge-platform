@@ -187,6 +187,16 @@
               <p class="q-note tiny muted">命中数长期偏低说明知识库需要补充</p>
             </div>
 
+            <!-- ★ 清单 §七 L202 点名要的三项之一。此前它只在运营指标页（`/ops-metrics`），
+                 同一件事分两页看，看板上就少一个数。分母 = 成功回答数，见 `OpsMetrics.noRefRate`。 -->
+            <div class="q-item">
+              <div class="q-label label">无引用回答占比</div>
+              <div class="q-value num">{{ fmtPct(ops?.noRefRate) }}</div>
+              <p class="q-note tiny muted">
+                分母是成功回答数；偏高说明检索没命中，不是模型不行
+              </p>
+            </div>
+
             <div class="q-item">
               <div class="q-label label">点赞 / 点踩</div>
               <div class="q-value votes">
@@ -227,6 +237,7 @@ import type {
   AssistantRankItem,
   AnalyticsRange,
   AnalyticsSource,
+  OpsMetrics,
   OverviewMetrics,
   QualityMetrics,
   TrendPoint
@@ -267,6 +278,17 @@ const rank = ref<AssistantRankItem[]>([])
  */
 const GENERIC_RANK_ID = '00000000-0000-0000-0000-000000000000'
 const quality = ref<QualityMetrics | null>(null)
+
+/**
+ * 「无引用回答占比」的载体。
+ *
+ * ★ 为什么另调一条接口：它在 `/analytics/metrics` 的 `OpsMetrics` 里，而 `/analytics/quality`
+ *   的口径是"能真算的那一组"里的旧集合（首字延迟与结构化失败率没有数据源）—— 两个端点各说各的事，
+ *   不能把一条的字段猜进另一条。★ 清单 §七 L202 点名的就是这个读数，此前它只出现在运营指标页。
+ * ★ 分母是**成功回答数**（后端 `AnalyticsService` 已如此定义），不是全部回答数：失败的回答本来就没有引用，
+ *   算进去会把产品问题说成检索问题。
+ */
+const ops = ref<OpsMetrics | null>(null)
 
 /**
  * 安全围栏的聚合读数。
@@ -312,20 +334,23 @@ const fetchAll = async () => {
   error.value = null
   try {
     const q = range.value
-    const [o, t, a, m, g] = await Promise.all([
+    const [o, t, a, m, g, om] = await Promise.all([
       analyticsApi.getOverview(q, source.value),
       analyticsApi.getTrend(q, source.value),
       // 排行不按来源过滤：它本来就是"按应用分组"，切到"仅通用问答"后只剩一行「未绑定」
       analyticsApi.listTopAssistants(q, 10),
       analyticsApi.getQualityMetrics(q, source.value),
       // 围栏读数单独 catch：它读不到不该让整页报错（下面那三块仍然可用）
-      guardApi.getGuardStats(RANGE_DAYS[rangeKey.value]).catch(() => null)
+      guardApi.getGuardStats(RANGE_DAYS[rangeKey.value]).catch(() => null),
+      // 同上：只用于「无引用回答占比」这一格，读不到时该格显示「—」，不影响整页
+      analyticsApi.getOpsMetrics(q).catch(() => null)
     ])
     overview.value = o
     trend.value = t
     rank.value = a
     quality.value = m
     guardStats.value = g
+    ops.value = om
   } catch (e) {
     // 错误态 ≠ 空态：请求失败不能伪装成「暂无数据」（一.1）
     error.value = e instanceof Error ? e.message : '加载运营数据失败，请检查网络后重试'

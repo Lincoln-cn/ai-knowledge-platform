@@ -1,15 +1,19 @@
 package cn.lincoln.aiplatform.knowledge.web;
 
 import cn.lincoln.aiplatform.knowledge.application.EntityMergeService;
+import cn.lincoln.aiplatform.platform.domain.BusinessException;
+import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.web.ApiResponse;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -86,6 +90,42 @@ public class EntityMergeController {
 
   /** 判「完全无关」的请求体：两个 id 不分主次。 */
   public record DismissBody(UUID a, UUID b) {}
+
+  /**
+   * 已确认的人工合并（最近的在前）—— 「合错可撤销」的读侧。
+   *
+   * <p>★ 只列 {@code MANUAL}：{@code IMPORT} 是强键归并的确定性结果，撤销它下次导入会写回来。
+   *
+   * @param limit 最多几条（1–200，默认 50）
+   */
+  @GetMapping("/aliases")
+  @PreAuthorize("hasAuthority('knowledge:view')")
+  public ApiResponse<List<EntityMergeService.MergedAlias>> aliases(
+      @PathVariable UUID kbId, @RequestParam(defaultValue = "50") int limit) {
+    return ApiResponse.ok(mergeService.manualAliases(kbId, limit));
+  }
+
+  /**
+   * 撤销一条人工合并：删掉那一行别名。
+   *
+   * <p>★ 与合并对称：两个实体行、它们的 mention 与 relation 一个都不动，只让「这个名字解析成谁」回到合并前。
+   *
+   * <p>★ 删除必须带 {@code kbId}：别名 id 是全局 uuid，只按 id 删会跨库误删。
+   *
+   * @return {@code deleted = 1}；不存在或不属于这个库时 404，而不是静默返回 0 —— 「点了没反应」与「删掉了」在界面上长得一样。
+   */
+  @DeleteMapping("/aliases/{aliasId}")
+  @PreAuthorize("hasAuthority('knowledge:manage')")
+  public ApiResponse<RevokeResult> revoke(@PathVariable UUID kbId, @PathVariable UUID aliasId) {
+    int deleted = mergeService.revokeAlias(kbId, aliasId);
+    if (deleted == 0) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, "这条合并记录不存在或不属于该知识库", "刷新列表后重试，或确认知识库是否选错");
+    }
+    return ApiResponse.ok(new RevokeResult(deleted));
+  }
+
+  /** 撤销一条合并的结果。 */
+  public record RevokeResult(int deleted) {}
 
   /** 判「完全无关」的结果。 */
   public record DismissResult(int added) {}
