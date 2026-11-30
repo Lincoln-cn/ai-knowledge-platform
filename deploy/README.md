@@ -613,3 +613,92 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 
 端口可用 `APP_PORT` 改（默认 8080）；PG 不对外暴露端口（只在 compose 网络内可达），
 需要从宿主机连库做排查时，临时加一条 `ports: ["15432:5432"]` 即可，别把它留在交付件里。
+
+---
+
+## 七、不用 Docker：jar + 静态前端（zip 直跑）
+
+交付 zip 里有两块：`ai-knowledge-platform-<版本>.jar`（后端）与 `web/`（前端构建产物）。
+这一节是"没有 Docker、也不想装 Docker"时的落地步骤 —— **`#384` 说的部署缺口就是这一节**：
+zip 里一直有前端，但启动脚本只起 jar，没有一处写"`web/` 谁来伺服"。
+
+### 7.1 前置
+
+| 项 | 要求 | 说明 |
+|---|---|---|
+| JDK | **25** | `java -version` 必须是 25；21 会在启动期直接失败 |
+| PostgreSQL | **16+** | 需要 `vector` 扩展（检索向量路）；中文全文检索还要 `zhparser`（见第二节） |
+| 内存 | 应用 ≥ 2 GB，PG ≥ 4 GB | |
+| 磁盘 | 库文件 + `data/files/`（附件）+ `models/`（ONNX 模型） | 附件与 ONNX 模型（重排/向量化）在这两个目录下 |
+
+### 7.2 建库（只做一次）
+
+```sql
+create database aiplatform;
+create user aiplatform with password '<换成你的密码>';
+grant all on database aiplatform to aiplatform;
+-- 连进 aiplatform 库再执行：
+create extension if not exists vector;
+create extension if not exists zhparser;   -- 没有就跳过：全文路会少中文分词，向量路不受影响
+```
+
+表结构**不用手工建**：应用启动时 Flyway 自动迁移（`backend/src/main/resources/db/migration`），
+迁移失败会打红并停下，不会"半迁移继续跑"。
+
+### 7.3 起后端
+
+```bash
+export DB_URL='jdbc:postgresql://127.0.0.1:5432/aiplatform'
+export DB_USER='aiplatform'
+export DB_PASSWORD='<你的密码>'
+export JWT_SECRET="$(openssl rand -base64 48)"     # ★ 必填；不给就沿用开发默认值 = 所有部署共用一把钥匙
+export SERVER_PORT=8080
+java -jar ai-knowledge-platform-0.9.10.jar
+```
+
+启动日志里要能看到这几行（缺一行就是对应的前置没满足）：
+`OCR 引擎：可用（…）`、`Flyway … Successfully applied`、`Tomcat started on port 8080`。
+
+### 7.4 起前端（nginx 一行配置）
+
+`web/` 是**构建产物，不是源码**：`index.html` + `assets/`，路由是 hash 模式（`/#/conversation`），
+所以不需要 `try_files` 兜底；**真正要注意的是 SSE**：
+
+```nginx
+server {
+    listen 80;
+    root /opt/ai-knowledge-platform/web;
+    index index.html;
+
+    # ★ 不加这两行，对话会"一次性蹦出来"而不是逐字出 —— 因为 nginx 默认缓冲 SSE
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        client_max_body_size 100m;   # 与 app.upload.max-file-size 对齐
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+### 7.5 起完先做三件事
+
+1. `curl -fsS http://127.0.0.1:8080/actuator/health` → `{"status":"UP"}`；
+   `components.ocr` 里 `available` 要是 `true`（否则扫描件会"解析结果为空"，见第一节）。
+2. 浏览器打开 `http://<host>/`，用**初始管理员**登录；第一次登录会强制改密（这是产品行为，不是故障）。
+3. 在「模型与检索 → 服务商」里配一个能连通的模型供应商 —— 没配模型时界面一路报「没有可用模型」。
+
+### 7.6 常见"起不来"
+
+| 症状 | 最可能的原因 |
+|---|---|
+| `UnsupportedClassVersionError` | 机器上是 JDK 21/17，不是 25 |
+| `Flyway … validate failed` | 库是旧版本升上来的、且有人手改过 `flyway_schema_history`；不要删表重建，先对版本 |
+| 登录报「验证码不正确」 | 无头环境/自动化：启动参数加 `--app.security.captcha.enabled=false`（仅限内网自用） |
+| 对话不逐字出 | nginx 没关 `proxy_buffering`（7.4） |
+| 上传大文件 413 | nginx `client_max_body_size` 或 `app.upload.max-file-size` 不一致 |
