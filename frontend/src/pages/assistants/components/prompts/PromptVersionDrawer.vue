@@ -18,7 +18,7 @@ import type {
   PromptConfigVersionDetail,
   PromptConfigVersionSummary
 } from '@/api/prompts'
-import { diffLines, type DiffLine } from './diff'
+import { diffInline, diffLines, type DiffLine, type InlineSegment } from './diff'
 
 /** 当前版的元信息 —— 只比正文看不到名称/类别/描述的改动 */
 interface CurrentMeta {
@@ -128,11 +128,60 @@ const metaChanges = computed<{ label: string; from: string; to: string }[]>(() =
 
 /** 上下文折叠：改动行前后各留 2 行，中间连续未改动的合成一条"… N 行未改动" */
 type GapRow = { kind: 'gap'; text: string }
-const displayRows = computed<(DiffLine | GapRow)[]>(() => {
-  if (!onlyChanged.value) {
-    return rows.value
-  }
+/** 行内差异：一行被替换时，不只标"整行删除/整行新增"，而是把改动片段单独着色。 */
+interface InlineRow {
+  kind: 'inline'
+  before: string
+  after: string
+  segments: InlineSegment[]
+}
+type RenderRow = DiffLine | GapRow | InlineRow
+
+/**
+ * 行级 diff 之上再做一次"1 删 1 增"配对。
+ *
+ * 提示词正文一般是一整段、没有换行 ⇒ 行级 diff 只能给出"整段删 + 整段增"，
+ * 改动几个字也会被画成整段红绿。把这种一对一替换合成一行做字符级 diff，
+ * 界面上只有真正变的几个字着色。多行块替换仍然按行显示 —— 那种场景行级更清楚。
+ */
+const renderRows = computed<RenderRow[]>(() => {
   const all = rows.value
+  const out: RenderRow[] = []
+  let i = 0
+  while (i < all.length) {
+    const cur = all[i]
+    if (cur.kind === 'same') {
+      out.push(cur)
+      i += 1
+      continue
+    }
+    let j = i
+    while (j < all.length && all[j].kind !== 'same') {
+      j += 1
+    }
+    const block = all.slice(i, j)
+    const removed = block.filter((r) => r.kind === 'removed')
+    const added = block.filter((r) => r.kind === 'added')
+    if (removed.length === 1 && added.length === 1) {
+      out.push({
+        kind: 'inline',
+        before: removed[0].text,
+        after: added[0].text,
+        segments: diffInline(removed[0].text, added[0].text),
+      })
+    } else {
+      out.push(...block)
+    }
+    i = j
+  }
+  return out
+})
+
+const displayRows = computed<RenderRow[]>(() => {
+  if (!onlyChanged.value) {
+    return renderRows.value
+  }
+  const all = renderRows.value
   const keep = new Set<number>()
   all.forEach((r, i) => {
     if (r.kind !== 'same') {
@@ -141,7 +190,7 @@ const displayRows = computed<(DiffLine | GapRow)[]>(() => {
       }
     }
   })
-  const out: (DiffLine | GapRow)[] = []
+  const out: RenderRow[] = []
   let i = 0
   while (i < all.length) {
     if (keep.has(i)) {
@@ -384,6 +433,16 @@ defineExpose({ open })
           <div v-else class="vh-lines">
             <template v-for="(row, i) in displayRows" :key="i">
               <div v-if="row.kind === 'gap'" class="vh-gap">{{ row.text }}</div>
+              <div v-else-if="row.kind === 'inline'" class="vh-line inline">
+                <span class="vh-mark">~</span>
+                <span class="vh-text">
+                  <template v-for="(seg, j) in row.segments" :key="j">
+                    <span v-if="seg.kind === 'same'">{{ seg.text }}</span>
+                    <span v-else-if="seg.kind === 'added'" class="seg-add">{{ seg.text }}</span>
+                    <span v-else class="seg-del">{{ seg.text }}</span>
+                  </template>
+                </span>
+              </div>
               <div v-else class="vh-line" :class="row.kind">
                 <span class="vh-mark">{{
                   row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ' '
@@ -665,6 +724,26 @@ defineExpose({ open })
 
 .vh-line.removed .vh-mark {
   color: var(--color-danger);
+}
+
+/* 行内差异：整行是"改过的同一段"，只有片段着色，其余保持正文色。 */
+.vh-line.inline {
+  background: var(--color-surface);
+}
+
+.vh-line.inline .vh-mark {
+  color: var(--color-muted);
+}
+
+.seg-add {
+  background: color-mix(in oklch, var(--color-ok) 18%, transparent);
+  border-radius: 2px;
+}
+
+.seg-del {
+  background: color-mix(in oklch, var(--color-danger) 14%, transparent);
+  text-decoration: line-through;
+  border-radius: 2px;
 }
 
 .vh-actions {
