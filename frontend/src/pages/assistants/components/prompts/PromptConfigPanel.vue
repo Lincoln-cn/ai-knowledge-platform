@@ -91,6 +91,16 @@
       ref="versionDrawerRef"
       :current-text="historyRow?.callWord ?? ''"
       :current-name="historyRow?.roleName"
+      :current-meta="
+        historyRow
+          ? {
+              roleName: historyRow.roleName,
+              typeId: historyRow.typeId,
+              description: historyRow.description
+            }
+          : null
+      "
+      :types="types"
       @restored="emit('restored')"
     />
   </div>

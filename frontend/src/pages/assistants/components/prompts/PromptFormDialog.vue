@@ -78,7 +78,8 @@ const props = defineProps<{
   /** 新建哪一档。编辑既有条目时以那一行自己的 kind 为准，不吃这个值 */
   kind: PromptKind
 }>()
-const emit = defineEmits<{ saved: [] }>()
+/** ★ 把保存后的配置一并交出去：列表页要判断"新类别还在当前筛选里吗" */
+const emit = defineEmits<{ saved: [config: PromptConfig] }>()
 
 const ICONS = ['⚖️', '🧾', '🔍', '⚠️', '👋', '📝', '📄', '🤖']
 
@@ -150,14 +151,12 @@ const submit = async () => {
       description: form.description,
       icon: form.icon
     }
-    if (editing.value) {
-      await promptsApi.updatePromptConfig(editing.value.id, body)
-    } else {
-      await promptsApi.createPromptConfig(body)
-    }
+    const savedConfig = editing.value
+      ? await promptsApi.updatePromptConfig(editing.value.id, body)
+      : await promptsApi.createPromptConfig(body)
     ElMessage.success('已保存')
     visible.value = false
-    emit('saved')
+    emit('saved', savedConfig)
   } catch (error) {
     ElMessage.error(error instanceof ApiError ? error.message : '保存失败')
   } finally {

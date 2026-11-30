@@ -2,10 +2,14 @@
 /**
  * 提示词的历史版本抽屉（`ROADMAP §11.62`）。
  *
- * 交互只有一件事：**挑一版，看它变成现在这个样子改了什么**。
- * 所以不需要"选两版"——左侧列表选中某一版，右侧就是「那一版 → 当前」的逐行差异。
+ * 使用者视角重做（2026-11-30，用户反馈「历史太难用」）。要回答的问题按重要性排：
+ * ① 现在这版是什么、什么时候改的？② 这次改了什么？③ 想回到哪一版？
  *
- * 另一件事是回滚，但它不是主路径：只在"越改越糟"时才用，所以放右上角、带确认。
+ * 所以布局是「左：当前版 + 时间线；右：选中版 ⇄ 对比对象」。
+ * 对比对象默认是当前版，也可以换成另一个历史版 —— 两个历史版互比是常见需求
+ * （"我记得上周那版更好，是哪一版"），原版只能比"某一版 → 当前"。
+ *
+ * 回滚放在底部操作栏，不与 compare 混排：它是"越改越糟"时的退路，不是主路径。
  */
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -14,14 +18,28 @@ import type {
   PromptConfigVersionDetail,
   PromptConfigVersionSummary
 } from '@/api/prompts'
-import { diffLines } from './diff'
+import { diffLines, type DiffLine } from './diff'
 
-const props = defineProps<{
-  /** 当前（最新）正文 —— 用来和选中的历史版对比。 */
-  currentText: string
-  /** 当前名称，显示在标题里。 */
-  currentName?: string
-}>()
+/** 当前版的元信息 —— 只比正文看不到名称/类别/描述的改动 */
+interface CurrentMeta {
+  roleName: string
+  typeId: string
+  description: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    /** 当前（最新）正文 —— 默认的对比对象。 */
+    currentText: string
+    /** 当前名称，显示在标题里。 */
+    currentName?: string
+    /** 当前元信息；不传就只比正文（旧调用方不受影响）。 */
+    currentMeta?: CurrentMeta | null
+    /** 类别字典，id → 名称；不传就显示「未命名类别」。 */
+    types?: { id: string; typeName: string }[]
+  }>(),
+  { currentName: '', currentMeta: null, types: () => [] }
+)
 
 const emit = defineEmits<{ (e: 'restored'): void }>()
 
@@ -31,30 +49,130 @@ const list = ref<PromptConfigVersionSummary[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+/** 左侧选中：null = 看当前版全文；数字 = 看这一版与对比对象的差异 */
 const selectedNo = ref<number | null>(null)
 const detail = ref<PromptConfigVersionDetail | null>(null)
 const detailLoading = ref(false)
 
-const rows = computed(() => {
+/**
+ * 对比对象：`current` 或某个历史版号。
+ * 用字符串是因为 el-select 的空值语义不清楚（null 会被当成"没选"），
+ * 而这里 null 是一个有意义的选项（当前版）。
+ */
+const baseKey = ref<string>('current')
+const baseDetail = ref<PromptConfigVersionDetail | null>(null)
+
+const onlyChanged = ref(true)
+
+/** 当前版的版本号：历史里最大的号 + 1（回滚会生成新版本，所以不能用 list.length） */
+const nextNo = computed(() => (list.value.length > 0 ? list.value[0].versionNo + 1 : 1))
+
+const currentPreview = computed(() => {
+  const text = props.currentText
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+})
+
+const baseNo = computed<number | null>(() =>
+  baseKey.value === 'current' ? null : Number(baseKey.value)
+)
+
+const baseText = computed(() => {
+  if (baseNo.value == null) {
+    return props.currentText
+  }
+  return baseDetail.value?.callWord ?? ''
+})
+
+const baseMeta = computed<CurrentMeta | null>(() => {
+  if (!props.currentMeta || !detail.value) {
+    return null
+  }
+  if (baseNo.value == null) {
+    return props.currentMeta
+  }
+  const b = baseDetail.value
+  return b ? { roleName: b.roleName, typeId: b.typeId, description: b.description } : null
+})
+
+const rows = computed<DiffLine[]>(() => {
   if (!detail.value) {
     return []
   }
-  return diffLines(detail.value.callWord, props.currentText)
+  return diffLines(detail.value.callWord, baseText.value)
 })
 
-const changedCount = computed(() => rows.value.filter((r) => r.kind !== 'same').length)
+const addedCount = computed(() => rows.value.filter((r) => r.kind === 'added').length)
+const removedCount = computed(() => rows.value.filter((r) => r.kind === 'removed').length)
+const changedCount = computed(() => addedCount.value + removedCount.value)
+const charDelta = computed(() => baseText.value.length - (detail.value?.callWord.length ?? 0))
+
+/** 元信息的逐字段变化（选中版 → 对比对象）。类别 id 映射成名字。 */
+const metaChanges = computed<{ label: string; from: string; to: string }[]>(() => {
+  const m = baseMeta.value
+  const d = detail.value
+  if (!m || !d) {
+    return []
+  }
+  const out: { label: string; from: string; to: string }[] = []
+  if (d.roleName !== m.roleName) {
+    out.push({ label: '名称', from: d.roleName, to: m.roleName })
+  }
+  if (d.typeId !== m.typeId) {
+    out.push({ label: '类别', from: typeNameOf(d.typeId), to: typeNameOf(m.typeId) })
+  }
+  if (d.description !== m.description) {
+    out.push({ label: '描述', from: d.description, to: m.description })
+  }
+  return out
+})
+
+/** 上下文折叠：改动行前后各留 2 行，中间连续未改动的合成一条"… N 行未改动" */
+type GapRow = { kind: 'gap'; text: string }
+const displayRows = computed<(DiffLine | GapRow)[]>(() => {
+  if (!onlyChanged.value) {
+    return rows.value
+  }
+  const all = rows.value
+  const keep = new Set<number>()
+  all.forEach((r, i) => {
+    if (r.kind !== 'same') {
+      for (let j = Math.max(0, i - 2); j <= Math.min(all.length - 1, i + 2); j += 1) {
+        keep.add(j)
+      }
+    }
+  })
+  const out: (DiffLine | GapRow)[] = []
+  let i = 0
+  while (i < all.length) {
+    if (keep.has(i)) {
+      out.push(all[i])
+      i += 1
+      continue
+    }
+    let j = i
+    while (j < all.length && !keep.has(j)) {
+      j += 1
+    }
+    out.push({ kind: 'gap', text: `${j - i} 行未改动` })
+    i = j
+  }
+  return out
+})
 
 async function open(id: string, name?: string) {
   configId.value = id
   visible.value = true
   list.value = []
   detail.value = null
+  baseDetail.value = null
   selectedNo.value = null
+  baseKey.value = 'current'
+  onlyChanged.value = true
   error.value = null
   loading.value = true
   try {
     list.value = await promptsApi.listPromptConfigVersions(id)
-    // 默认看"最近一次改动"：列表是新的在前，第一条就是刚被换下来的那一版。
+    // 默认看"最近一次改动"：历史是新的在前，第一条就是刚被换下来的那一版。
     if (list.value.length > 0) {
       await select(list.value[0].versionNo)
     }
@@ -66,6 +184,11 @@ async function open(id: string, name?: string) {
   void name
 }
 
+/** 看当前版全文（不做 diff） */
+function viewCurrent() {
+  selectedNo.value = null
+}
+
 async function select(versionNo: number) {
   if (!configId.value) {
     return
@@ -74,11 +197,33 @@ async function select(versionNo: number) {
   detailLoading.value = true
   try {
     detail.value = await promptsApi.getPromptConfigVersion(configId.value, versionNo)
+    // 对比对象不能是它自己
+    if (baseKey.value !== 'current' && Number(baseKey.value) === versionNo) {
+      baseKey.value = 'current'
+      baseDetail.value = null
+    }
   } catch (e) {
     detail.value = null
     ElMessage.error(errText(e))
   } finally {
     detailLoading.value = false
+  }
+}
+
+async function selectBase(key: string) {
+  baseKey.value = key
+  if (key === 'current') {
+    baseDetail.value = null
+    return
+  }
+  if (!configId.value) {
+    return
+  }
+  try {
+    baseDetail.value = await promptsApi.getPromptConfigVersion(configId.value, Number(key))
+  } catch (e) {
+    baseDetail.value = null
+    ElMessage.error(errText(e))
   }
 }
 
@@ -106,6 +251,10 @@ async function restore() {
   }
 }
 
+function typeNameOf(id: string): string {
+  return props.types.find((t) => t.id === id)?.typeName ?? '未命名类别'
+}
+
 function errText(e: unknown): string {
   const anyError = e as { response?: { data?: { message?: string } }; message?: string }
   return anyError?.response?.data?.message || anyError?.message || '读取失败'
@@ -124,11 +273,14 @@ defineExpose({ open })
 </script>
 
 <template>
-  <el-drawer v-model="visible" :size="720" :with-header="true" title="版本历史">
+  <el-drawer v-model="visible" :size="760" :with-header="true" title="版本历史">
     <template #header>
       <div class="vh-head">
         <span class="vh-title">版本历史</span>
         <span v-if="currentName" class="vh-name micro muted ellipsis">{{ currentName }}</span>
+        <span v-if="!loading && !error" class="micro muted vh-count">
+          {{ list.length > 0 ? `共 ${list.length} 个历史版本` : '还没有历史版本' }}
+        </span>
       </div>
     </template>
 
@@ -142,9 +294,20 @@ defineExpose({ open })
     </div>
 
     <div v-else class="vh-body">
-      <!-- 左：版本列表 -->
+      <!-- 左：当前 + 时间线 -->
       <aside class="vh-list">
-        <div class="vh-list-title micro muted">共 {{ list.length }} 个历史版本</div>
+        <button
+          class="vh-item vh-current"
+          :class="{ on: selectedNo === null }"
+          type="button"
+          @click="viewCurrent"
+        >
+          <span class="vh-no">当前</span>
+          <span class="vh-meta micro muted">v{{ nextNo }} · {{ currentText.length }} 字</span>
+          <span class="vh-preview micro">{{ currentPreview }}</span>
+        </button>
+
+        <div class="vh-list-title micro muted">历史版本</div>
         <button
           v-for="v in list"
           :key="v.versionNo"
@@ -159,34 +322,84 @@ defineExpose({ open })
         </button>
       </aside>
 
-      <!-- 右：该版 → 当前 -->
-      <section class="vh-diff">
-        <header class="vh-diff-head">
-          <div>
-            <span class="vh-diff-title">v{{ selectedNo }} → 当前</span>
-            <span class="micro muted vh-diff-sum">
-              {{ changedCount === 0 ? '正文没有变化' : `${changedCount} 行有差异` }}
-            </span>
+      <!-- 右：当前全文 / 两版对比 -->
+      <section class="vh-main">
+        <template v-if="selectedNo === null">
+          <header class="vh-compare-hd">
+            <span class="vh-compare-title">当前版本 · 全文</span>
+          </header>
+          <div class="vh-plain">{{ currentText || '（正文为空）' }}</div>
+          <div class="micro muted vh-foot">左侧选一个历史版本，就能看到它和当前版差在哪。</div>
+        </template>
+
+        <template v-else>
+          <header class="vh-compare-hd">
+            <div class="vh-compare-title">
+              v{{ selectedNo }}
+              <span class="muted vh-vs">对比</span>
+              <el-select
+                v-model="baseKey"
+                size="small"
+                class="vh-base-select"
+                @change="selectBase"
+              >
+                <el-option value="current" :label="`当前（v${nextNo}）`" />
+                <el-option
+                  v-for="v in list.filter((x) => x.versionNo !== selectedNo)"
+                  :key="v.versionNo"
+                  :value="String(v.versionNo)"
+                  :label="`v${v.versionNo}`"
+                />
+              </el-select>
+            </div>
+            <div class="vh-stats micro">
+              <span class="add">+{{ addedCount }}</span>
+              <span class="del">−{{ removedCount }}</span>
+              <span class="muted"
+                >{{ charDelta >= 0 ? '+' : '' }}{{ charDelta }} 字 ·
+                {{ baseText.length }} 字</span
+              >
+            </div>
+          </header>
+
+          <div class="vh-toolbar">
+            <el-switch v-model="onlyChanged" size="small" />
+            <span class="micro muted">只看改动（未改动的段落折叠成一行）</span>
           </div>
-          <el-button size="small" :disabled="selectedNo == null" @click="restore">
-            回滚到 v{{ selectedNo }}
-          </el-button>
-        </header>
-        <div v-if="detailLoading" class="state muted">正在读取内容…</div>
-        <div v-else class="vh-lines">
-          <div
-            v-for="(row, i) in rows"
-            :key="i"
-            class="vh-line"
-            :class="row.kind"
-          >
-            <span class="vh-mark">{{ row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ' ' }}</span>
-            <span class="vh-text">{{ row.text || ' ' }}</span>
+
+          <div v-if="metaChanges.length" class="vh-meta-changes">
+            <div class="micro muted vh-meta-hd">除了正文，元信息也改了</div>
+            <div v-for="m in metaChanges" :key="m.label" class="vh-meta-row">
+              <span class="vh-meta-label micro">{{ m.label }}</span>
+              <span class="vh-meta-from">{{ m.from || '（空）' }}</span>
+              <span class="muted">→</span>
+              <span class="vh-meta-to">{{ m.to || '（空）' }}</span>
+            </div>
           </div>
-        </div>
-        <div class="micro muted vh-foot">
-          绿底 = 当前新增的；红底删除线 = 这一版有、现在没有的。只比正文，名称与分类的改动看列表时间。
-        </div>
+
+          <div v-if="detailLoading" class="state muted">正在读取内容…</div>
+          <div v-else-if="changedCount === 0" class="state muted vh-same">
+            这一版和对比对象完全一样。
+          </div>
+          <div v-else class="vh-lines">
+            <template v-for="(row, i) in displayRows" :key="i">
+              <div v-if="row.kind === 'gap'" class="vh-gap">{{ row.text }}</div>
+              <div v-else class="vh-line" :class="row.kind">
+                <span class="vh-mark">{{
+                  row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ' '
+                }}</span>
+                <span class="vh-text">{{ row.text || ' ' }}</span>
+              </div>
+            </template>
+          </div>
+
+          <footer class="vh-actions">
+            <span class="micro muted">回滚不会删历史 —— 会把这一版写成一个新版本。</span>
+            <el-button type="primary" plain size="small" @click="restore">
+              回滚到 v{{ selectedNo }}
+            </el-button>
+          </footer>
+        </template>
       </section>
     </div>
   </el-drawer>
@@ -211,6 +424,10 @@ defineExpose({ open })
   min-width: 0;
 }
 
+.vh-count {
+  margin-left: auto;
+}
+
 .state {
   padding: var(--space-lg) 0;
 }
@@ -224,8 +441,7 @@ defineExpose({ open })
 
 .vh-body {
   display: grid;
-  /* 左列表 : 右内容 = 2 : 3。不用裸 px 定左栏宽 —— 那个数没有基准，
-     版本多一条 / 标题长一格就失衡（`#42`）。比例栅格两端都跟着容器走。 */
+  /* 左列表 : 右内容 = 2 : 3。比例栅格两端都跟着容器走（`#42`）。 */
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: var(--space-md);
   min-height: 0;
@@ -237,12 +453,12 @@ defineExpose({ open })
   gap: var(--space-2xs);
   border-right: 1px solid var(--color-rule);
   padding-right: var(--space-sm);
-  max-height: 62vh;
+  max-height: 66vh;
   overflow-y: auto;
 }
 
 .vh-list-title {
-  padding-bottom: var(--space-2xs);
+  padding: var(--space-2xs) 0 0;
 }
 
 .vh-item {
@@ -255,6 +471,7 @@ defineExpose({ open })
   border-radius: var(--radius-sm);
   padding: var(--space-2xs) var(--space-xs);
   cursor: pointer;
+  font: inherit;
 }
 
 .vh-item:hover {
@@ -264,6 +481,10 @@ defineExpose({ open })
 .vh-item.on {
   border-color: var(--color-accent-line);
   background: var(--color-accent-soft);
+}
+
+.vh-current {
+  border-style: dashed;
 }
 
 .vh-no {
@@ -284,36 +505,112 @@ defineExpose({ open })
   white-space: nowrap;
 }
 
-.vh-diff {
+.vh-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  gap: var(--space-xs);
 }
 
-.vh-diff-head {
+.vh-compare-hd {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
+  flex-wrap: wrap;
   padding-bottom: var(--space-xs);
   border-bottom: 1px solid var(--color-rule);
-  margin-bottom: var(--space-xs);
 }
 
-.vh-diff-title {
+.vh-compare-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-ink);
 }
 
-.vh-diff-sum {
-  margin-left: var(--space-xs);
+.vh-vs {
+  font-weight: 400;
+}
+
+.vh-base-select {
+  width: 132px;
+}
+
+.vh-stats {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.vh-stats .add {
+  color: var(--color-ok);
+}
+
+.vh-stats .del {
+  color: var(--color-danger);
+}
+
+.vh-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.vh-meta-changes {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2xs) var(--space-xs);
+  background: var(--color-surface);
+}
+
+.vh-meta-hd {
+  padding-bottom: var(--space-3xs);
+}
+
+.vh-meta-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2xs);
+  align-items: baseline;
+  font-size: var(--text-sm);
+  padding: 2px 0;
+}
+
+.vh-meta-label {
+  color: var(--color-muted);
+}
+
+.vh-meta-from,
+.vh-meta-to {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.vh-meta-to {
+  color: var(--color-ink);
+}
+
+.vh-plain {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 60vh;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  padding: var(--space-xs);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .vh-lines {
   flex: 1;
   overflow-y: auto;
-  max-height: 56vh;
+  max-height: 52vh;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -321,12 +618,21 @@ defineExpose({ open })
 
 .vh-line {
   display: grid;
-  /* 首列是行号：宽度由"最大行号几位数"决定，不是由某个像素值决定。 */
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-2xs);
   padding: 2px var(--space-xs);
   font-size: var(--text-sm);
-  line-height: 1.7;
+  line-height: 1.6;
+}
+
+.vh-gap {
+  padding: 2px var(--space-xs);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-align: center;
+  background: var(--color-surface);
+  border-top: 1px dashed var(--color-rule);
+  border-bottom: 1px dashed var(--color-rule);
 }
 
 .vh-mark {
@@ -359,6 +665,19 @@ defineExpose({ open })
 
 .vh-line.removed .vh-mark {
   color: var(--color-danger);
+}
+
+.vh-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--color-rule);
+}
+
+.vh-same {
+  padding: var(--space-md) 0;
 }
 
 .vh-foot {

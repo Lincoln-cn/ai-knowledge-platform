@@ -4,11 +4,20 @@
  *
  * 一件事：**同一组问题，用「已保存那版」和「你现在这版」各跑一遍，然后由人来评哪个好**。
  *
- * 三个设计取舍：
- * - 草稿正文在这里也能改（默认带出当前正文）—— 评测常常发生在"还没保存"的那一版上，
- *   逼用户先回表单保存再测，等于替她做了决定。
- * - 必须选执行环境（应用）—— 问题要经过真实检索才有意义，检索范围由应用决定。
- * - 汇总里 `winRate` 为 null 显示「还没评」，不显示 0% —— 0% 会被读成"改坏了"。
+ * 使用者视角重做（2026-11-30，用户反馈「评测太难用」）。按"人在这里做什么"分成三段：
+ * ① 出题（左边，整段常驻）② 生成（右边顶部，可折叠）③ 评分（右边主体）。
+ *
+ * 五个设计取舍：
+ * - 配置区（执行环境 + 草稿）跑完自动收起：评分时它只占地方，需要时一键展开。
+ * - 顶部给「已评 x / y」进度与三档分布：20 题评到一半，唯一想知道的是"还剩多少"。
+ * - 「未评」过滤 + 「下一道未评」：评分是逐题劳动，不能让人自己找。
+ * - 答案超过 6 行折叠：一问一答两列并排，长答案会把其他题挤出屏幕。
+ * - 评分按钮做成三档选中态，不再每卡三颗等重按钮。
+ *
+ * 三条不能丢的口径：
+ * - 草稿正文在这里也能改（评测常常发生在"还没保存"的那一版上）。
+ * - 必须选执行环境（应用）—— 问题要经过真实检索才有意义。
+ * - `winRate` 为 null 显示「还没评」，不显示 0%。
  */
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -49,6 +58,15 @@ let timer: ReturnType<typeof setInterval> | undefined
 let finished = false
 let notified = false
 
+/** 评测设置区是否展开；跑完自动收起，评分时把空间让给答案 */
+const settingsOpen = ref(true)
+
+/** 答案区过滤：全部 / 只看未评 / 只看断言失败 */
+const filter = ref<'all' | 'unrated' | 'failed'>('all')
+
+/** 已展开的答案：key = `${itemId}:${side}` */
+const expanded = ref<Set<string>>(new Set())
+
 /** 按题把两侧答案配起来：左基线、右草稿。 */
 const pairs = computed(() => {
   const rows = run.value?.answers ?? []
@@ -69,6 +87,36 @@ const pairs = computed(() => {
     .map(([itemId, v]) => ({ itemId, ...v }))
     .sort((a, b) => a.ordinal - b.ordinal)
 })
+
+const shownPairs = computed(() => {
+  if (filter.value === 'unrated') {
+    return pairs.value.filter((p) => !p.draft?.verdict)
+  }
+  if (filter.value === 'failed') {
+    return pairs.value.filter((p) => failedRows(p).length > 0)
+  }
+  return pairs.value
+})
+
+const ratedCount = computed(() => pairs.value.filter((p) => p.draft?.verdict).length)
+const totalCount = computed(() => pairs.value.length)
+const unratedCount = computed(() => totalCount.value - ratedCount.value)
+const ratedPercent = computed(() =>
+  totalCount.value > 0 ? Math.round((ratedCount.value / totalCount.value) * 100) : 0
+)
+
+/** 三档计数（来自服务端汇总，与本地过滤无关） */
+const verdictCounts = computed(() => {
+  const s = run.value?.summary
+  return { better: s?.better ?? 0, same: s?.same ?? 0, worse: s?.worse ?? 0 }
+})
+
+/** 步骤条：① 出题 ② 生成 ③ 评分 */
+const stepState = computed(() => ({
+  first: items.value.length > 0,
+  second: !!run.value,
+  third: ratedCount.value > 0
+}))
 
 /** 断言编辑框：当前在编辑哪道题。 */
 const assertItem = ref<PromptEvalItem | null>(null)
@@ -125,24 +173,12 @@ const progress = computed(() => {
     return ''
   }
   if (run.value.status === 'RUNNING') {
-    return `跑到 ${run.value.itemDone} / ${run.value.itemTotal} 题`
+    return `生成中 ${run.value.itemDone} / ${run.value.itemTotal} 题`
   }
   if (run.value.status === 'FAILED') {
-    return `跑失败：${run.value.failReason ?? '原因未知'}`
+    return `生成失败：${run.value.failReason ?? '原因未知'}`
   }
-  return `跑完了 ${run.value.itemTotal} 题`
-})
-
-const summaryText = computed(() => {
-  const s = run.value?.summary
-  if (!s) {
-    return ''
-  }
-  if (s.winRate === null) {
-    return `还没评 —— ${s.totalItems} 题都在等打分`
-  }
-  const pct = Math.round(s.winRate * 100)
-  return `胜率 ${pct}%（更好 ${s.better} · 差不多 ${s.same} · 更差 ${s.worse}，已评 ${s.ratedItems} / ${s.totalItems}）`
+  return `生成完成 ${run.value.itemTotal} 题`
 })
 
 /**
@@ -161,6 +197,45 @@ const assertionText = computed(() => {
   return `断言 ${s.assertionPass} / ${total} 通过（${pct}%）`
 })
 
+/** 答案折叠：长答案默认只露 6 行 */
+const ANSWER_CLAMP = 240
+
+function answerKey(itemId: string, side: string) {
+  return `${itemId}:${side}`
+}
+
+function isClamped(itemId: string, side: string, text?: string) {
+  return (text?.length ?? 0) > ANSWER_CLAMP && !expanded.value.has(answerKey(itemId, side))
+}
+
+function toggleAnswer(itemId: string, side: string) {
+  const key = answerKey(itemId, side)
+  const next = new Set(expanded.value)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  expanded.value = next
+}
+
+function scrollToNextUnrated() {
+  const next = pairs.value.find((p) => !p.draft?.verdict)
+  if (!next) {
+    ElMessage.success('都评完了')
+    return
+  }
+  if (filter.value === 'unrated') {
+    // 已过滤时它就在眼前
+    return
+  }
+  void nextTick(() => {
+    document
+      .getElementById(`pe-card-${next.itemId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
 async function open(id: string, name?: string) {
   // ★ 先让一帧：调用方（配置面板）在同一个 tick 里刚把 `evalRow` 赋成这一行，
   //   props 还没流下来 —— 同步读 `props.currentText` 会拿到空串（第一次）或上一行的正文。
@@ -175,6 +250,9 @@ async function open(id: string, name?: string) {
   draftText.value = props.currentText
   setId.value = null
   items.value = []
+  filter.value = 'all'
+  expanded.value = new Set()
+  settingsOpen.value = true
   await Promise.all([loadSets(), loadApps()])
 }
 
@@ -331,6 +409,8 @@ async function start() {
     if (!finished) {
       timer = setInterval(() => void poll(false), 2000)
     }
+    // 生成开始后把配置区收起来，把空间让给答案
+    settingsOpen.value = false
   } catch (e) {
     ElMessage.error(readable(e))
   } finally {
@@ -349,7 +429,7 @@ async function poll(initial: boolean) {
       stopPolling()
       if (!initial && !notified) {
         notified = true
-        ElMessage.success(run.value.status === 'FAILED' ? '跑失败了' : '跑完了，可以开始评')
+        ElMessage.success(run.value.status === 'FAILED' ? '生成失败' : '生成完成，可以开始评')
       }
     }
   } catch (e) {
@@ -393,9 +473,9 @@ defineExpose({ open })
 </script>
 
 <template>
-  <el-drawer v-model="visible" :title="appTitle" size="920px" destroy-on-close>
+  <el-drawer v-model="visible" :title="appTitle" size="960px" destroy-on-close>
     <div class="pe">
-      <!-- 左：题面 -->
+      <!-- 左：题面（常驻） -->
       <aside class="pe-left">
         <div class="pe-block">
           <div class="pe-label">评测集</div>
@@ -449,50 +529,150 @@ defineExpose({ open })
         </div>
       </aside>
 
-      <!-- 右：跑 -->
+      <!-- 右：生成 → 评分 -->
       <section class="pe-right">
-        <div class="pe-run">
-          <div class="pe-row">
-            <span class="pe-label">执行环境</span>
-            <el-select v-model="appId" size="small" placeholder="选一个应用" style="width: 220px">
-              <el-option v-for="a in apps" :key="a.id" :label="a.name" :value="a.id" />
-            </el-select>
-            <span class="micro muted">问题走这个应用的检索与模型</span>
-          </div>
-          <div class="pe-label" style="margin-top: var(--space-xs)">草稿正文</div>
-          <el-input
-            v-model="draftText"
-            type="textarea"
-            :autosize="{ minRows: 3, maxRows: 8 }"
-            placeholder="你现在想试的那一版"
-          />
-          <div class="pe-row" style="margin-top: var(--space-xs)">
-            <el-button type="primary" :loading="busy" @click="start">跑评测</el-button>
-            <span v-if="progress" class="micro" :class="{ 'pe-bad': run?.status === 'FAILED' }">
-              {{ progress }}
+        <div class="pe-steps micro">
+          <span :class="{ done: stepState.first }"><b>1</b> 出题</span>
+          <span class="pe-step-sep">›</span>
+          <span :class="{ done: stepState.second }"><b>2</b> 生成</span>
+          <span class="pe-step-sep">›</span>
+          <span :class="{ done: stepState.third }"><b>3</b> 评分</span>
+          <span class="pe-steps-hint muted">
+            {{ stepState.second ? (run?.status === 'RUNNING' ? '正在生成两版答案…' : '逐题对比，选更好的那版') : '选评测集 → 写草稿 → 跑一遍' }}
+          </span>
+        </div>
+
+        <!-- 生成配置：可折叠 -->
+        <div class="pe-settings" :class="{ open: settingsOpen }">
+          <button class="pe-settings-hd" type="button" @click="settingsOpen = !settingsOpen">
+            <span class="pe-settings-title">评测设置</span>
+            <span class="micro muted">
+              {{ apps.find((a) => a.id === appId)?.name ?? '未选应用' }} ·
+              草稿 {{ draftText.length }} 字
             </span>
+            <span class="pe-chevron" :class="{ up: settingsOpen }">⌄</span>
+          </button>
+          <div v-if="settingsOpen" class="pe-settings-body">
+            <div class="pe-row">
+              <span class="pe-label">执行环境</span>
+              <el-select v-model="appId" size="small" placeholder="选一个应用" style="width: 220px">
+                <el-option v-for="a in apps" :key="a.id" :label="a.name" :value="a.id" />
+              </el-select>
+              <span class="micro muted">问题走这个应用的检索与模型</span>
+            </div>
+            <div class="pe-label" style="margin-top: var(--space-xs)">草稿正文</div>
+            <el-input
+              v-model="draftText"
+              type="textarea"
+              :autosize="{ minRows: 3, maxRows: 10 }"
+              placeholder="你现在想试的那一版"
+            />
+            <div class="pe-row" style="margin-top: var(--space-xs)">
+              <el-button type="primary" :loading="busy" @click="start">跑评测</el-button>
+              <span v-if="progress" class="micro" :class="{ 'pe-bad': run?.status === 'FAILED' }">
+                {{ progress }}
+              </span>
+            </div>
+          </div>
+          <div v-else-if="run?.status === 'RUNNING'" class="pe-settings-mini">
+            <span class="micro">{{ progress }}</span>
+            <div class="pe-progress">
+              <i
+                :style="{
+                  width: `${run.itemTotal > 0 ? Math.round((run.itemDone / run.itemTotal) * 100) : 0}%`
+                }"
+              />
+            </div>
           </div>
         </div>
 
+        <!-- 汇总：进度 + 分布 + 断言 -->
         <div v-if="run" class="pe-summary">
-          <span class="pe-win">{{ summaryText }}</span>
-          <span v-if="assertionText" class="pe-assert-sum">{{ assertionText }}</span>
+          <div class="pe-summary-top">
+            <span class="pe-summary-title">
+              {{ ratedCount === 0 ? '还没开始评' : `已评 ${ratedCount} / ${totalCount}` }}
+            </span>
+            <span class="micro muted">评完会立即保存，关掉抽屉也不丢</span>
+          </div>
+          <div class="pe-progress">
+            <i :style="{ width: `${ratedPercent}%` }" />
+          </div>
+          <div class="pe-summary-bottom micro">
+            <span class="pe-chip good">草稿更好 {{ verdictCounts.better }}</span>
+            <span class="pe-chip">差不多 {{ verdictCounts.same }}</span>
+            <span class="pe-chip bad">草稿更差 {{ verdictCounts.worse }}</span>
+            <span v-if="assertionText" class="pe-assert-sum">{{ assertionText }}</span>
+          </div>
+        </div>
+
+        <!-- 过滤 + 下一题 -->
+        <div v-if="run" class="pe-filters">
+          <el-radio-group v-model="filter" size="small">
+            <el-radio-button value="all">全部 {{ totalCount }}</el-radio-button>
+            <el-radio-button value="unrated">未评 {{ unratedCount }}</el-radio-button>
+            <el-radio-button value="failed">有断言失败</el-radio-button>
+          </el-radio-group>
+          <el-button
+            v-if="unratedCount > 0"
+            size="small"
+            text
+            type="primary"
+            @click="scrollToNextUnrated"
+          >
+            下一道未评 ↓
+          </el-button>
         </div>
 
         <div class="pe-answers">
-          <div v-for="p in pairs" :key="p.itemId" class="pe-card">
+          <div v-for="p in shownPairs" :id="`pe-card-${p.itemId}`" :key="p.itemId" class="pe-card">
             <div class="pe-card-hd">
               <span class="pe-ordinal">{{ p.ordinal }}</span>
               <span class="pe-question">{{ p.question }}</span>
+              <span
+                v-if="p.draft?.verdict"
+                class="pe-verdict micro"
+                :class="{
+                  good: p.draft.verdict === 'BETTER',
+                  bad: p.draft.verdict === 'WORSE'
+                }"
+              >
+                {{ p.draft.verdict === 'BETTER' ? '草稿更好' : p.draft.verdict === 'SAME' ? '差不多' : '草稿更差' }}
+              </span>
             </div>
             <div class="pe-sides">
               <div class="pe-side">
                 <div class="pe-side-tag">已保存</div>
-                <div class="pe-answer">{{ p.saved?.answer || '—' }}</div>
+                <div
+                  class="pe-answer"
+                  :class="{ clamp: isClamped(p.itemId, 'saved', p.saved?.answer) }"
+                >
+                  {{ p.saved?.answer || '—' }}
+                </div>
+                <button
+                  v-if="(p.saved?.answer?.length ?? 0) > ANSWER_CLAMP"
+                  class="pe-more micro"
+                  type="button"
+                  @click="toggleAnswer(p.itemId, 'saved')"
+                >
+                  {{ expanded.has(answerKey(p.itemId, 'saved')) ? '收起' : '展开全文' }}
+                </button>
               </div>
               <div class="pe-side">
-                <div class="pe-side-tag">草稿</div>
-                <div class="pe-answer">{{ p.draft?.answer || '—' }}</div>
+                <div class="pe-side-tag draft">草稿</div>
+                <div
+                  class="pe-answer"
+                  :class="{ clamp: isClamped(p.itemId, 'draft', p.draft?.answer) }"
+                >
+                  {{ p.draft?.answer || '—' }}
+                </div>
+                <button
+                  v-if="(p.draft?.answer?.length ?? 0) > ANSWER_CLAMP"
+                  class="pe-more micro"
+                  type="button"
+                  @click="toggleAnswer(p.itemId, 'draft')"
+                >
+                  {{ expanded.has(answerKey(p.itemId, 'draft')) ? '收起' : '展开全文' }}
+                </button>
               </div>
             </div>
             <div v-if="hasAssertions(p)" class="pe-asserts">
@@ -537,8 +717,14 @@ defineExpose({ open })
               </el-button>
             </div>
           </div>
-          <div v-if="run && pairs.length === 0" class="pe-empty">
-            跑完了但还没有答案 —— 看看上面那句失败原因。
+          <div v-if="run && shownPairs.length === 0" class="pe-empty">
+            {{
+              filter === 'unrated'
+                ? '都评完了。'
+                : filter === 'failed'
+                  ? '这一轮没有断言失败。'
+                  : '跑完了但还没有答案 —— 看看上面那句失败原因。'
+            }}
           </div>
         </div>
       </section>
@@ -573,6 +759,7 @@ defineExpose({ open })
   gap: var(--space-sm);
   min-height: 0;
   overflow-y: auto;
+  padding-right: 2px;
 }
 
 .pe-block {
@@ -602,17 +789,22 @@ defineExpose({ open })
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
+  background: var(--color-surface);
   padding: var(--space-2xs);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .pe-item {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: baseline;
   gap: var(--space-2xs);
-  padding: 4px 0;
-  border-bottom: 1px solid var(--color-border-subtle, var(--color-border));
+  padding: 4px 2px;
+  border-bottom: 1px dashed var(--color-rule);
 }
 
 .pe-item:last-child {
@@ -620,152 +812,327 @@ defineExpose({ open })
 }
 
 .pe-ordinal {
-  flex: 0 0 20px;
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--color-text-secondary);
+  color: var(--color-muted);
+  min-width: 16px;
   text-align: right;
 }
 
 .pe-question {
-  flex: 1;
   font-size: var(--text-sm);
-  line-height: 1.5;
-  word-break: break-word;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.pe-add {
-  display: flex;
-}
-
-/* 断言入口：设了断言的那几题要一眼看出来（0 条时是灰的，不抢注意力） */
 .pe-assert-btn {
-  flex: 0 0 auto;
-  font-size: var(--text-2xs, 12px);
+  padding: 0 4px;
 }
 
 .pe-assert-btn-off {
-  color: var(--color-ink-faint);
+  color: var(--color-muted);
 }
 
-.pe-run {
-  border: 1px solid var(--color-border);
+.pe-empty {
+  padding: var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.pe-add {
+  margin-top: var(--space-2xs);
+}
+
+/* ---- 步骤条 ---- */
+.pe-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  color: var(--color-muted);
+}
+
+.pe-steps > span.done {
+  color: var(--color-ink);
+}
+
+.pe-steps b {
+  font-weight: 600;
+}
+
+.pe-step-sep {
+  color: var(--color-rule);
+}
+
+.pe-steps-hint {
+  margin-left: auto;
+}
+
+/* ---- 生成设置（可折叠） ---- */
+.pe-settings {
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
-  padding: var(--space-xs);
+  background: var(--color-surface);
 }
 
-.pe-summary {
-  padding: var(--space-2xs) 0;
+.pe-settings-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  width: 100%;
+  padding: var(--space-2xs) var(--space-xs);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
 }
 
-.pe-win {
+.pe-settings-title {
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-ink);
 }
 
-/* 断言读数与胜率分开写：一个是"人觉得哪个好"，一个是"机械上有没有满足要求" */
-.pe-assert-sum {
-  margin-left: var(--space-sm);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink-2);
+.pe-chevron {
+  margin-left: auto;
+  color: var(--color-muted);
+  transition: transform 0.15s ease;
 }
 
-.pe-answers {
+.pe-chevron.up {
+  transform: rotate(180deg);
+}
+
+.pe-settings-body {
+  padding: 0 var(--space-xs) var(--space-xs);
   display: flex;
   flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.pe-settings-mini {
+  padding: 0 var(--space-xs) var(--space-2xs);
+  display: flex;
+  align-items: center;
   gap: var(--space-xs);
 }
 
-.pe-card {
-  border: 1px solid var(--color-border);
+/* ---- 汇总 ---- */
+.pe-summary {
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
+  padding: var(--space-2xs) var(--space-xs);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pe-summary-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.pe-summary-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.pe-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-rule);
+  overflow: hidden;
+}
+
+.pe-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--color-accent-line);
+  transition: width 0.2s ease;
+}
+
+.pe-summary-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-wrap: wrap;
+}
+
+.pe-chip {
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  padding: 0 var(--space-2xs);
+}
+
+.pe-chip.good {
+  color: var(--color-ok);
+  border-color: color-mix(in oklch, var(--color-ok) 40%, var(--color-rule));
+}
+
+.pe-chip.bad {
+  color: var(--color-danger);
+  border-color: color-mix(in oklch, var(--color-danger) 40%, var(--color-rule));
+}
+
+.pe-assert-sum {
+  margin-left: auto;
+  color: var(--color-muted);
+}
+
+.pe-bad {
+  color: var(--color-danger);
+}
+
+/* ---- 过滤 ---- */
+.pe-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+/* ---- 答案卡 ---- */
+.pe-answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.pe-card {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
   padding: var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  scroll-margin-top: var(--space-sm);
 }
 
 .pe-card-hd {
   display: flex;
-  gap: var(--space-2xs);
   align-items: baseline;
-  margin-bottom: var(--space-2xs);
+  gap: var(--space-2xs);
+}
+
+.pe-card-hd .pe-question {
+  white-space: normal;
+  font-weight: 600;
+}
+
+.pe-verdict {
+  margin-left: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  padding: 0 var(--space-2xs);
+  color: var(--color-muted);
+}
+
+.pe-verdict.good {
+  color: var(--color-ok);
+}
+
+.pe-verdict.bad {
+  color: var(--color-danger);
 }
 
 .pe-sides {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-xs);
+}
+
+.pe-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .pe-side-tag {
   font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  margin-bottom: 2px;
+  color: var(--color-muted);
+}
+
+.pe-side-tag.draft {
+  color: var(--color-accent-ink, var(--color-ink));
+  font-weight: 600;
 }
 
 .pe-answer {
   font-size: var(--text-sm);
   line-height: 1.6;
+  color: var(--color-ink);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 180px;
-  overflow-y: auto;
+  background: var(--color-bg, transparent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2xs);
+}
+
+.pe-answer.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pe-more {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-accent-ink, var(--color-ink));
+  cursor: pointer;
 }
 
 .pe-asserts {
-  margin-top: var(--space-2xs);
+  border-top: 1px dashed var(--color-rule);
   padding-top: var(--space-2xs);
-  border-top: 1px solid var(--color-rule);
-}
-
-.pe-assert-hd {
-  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .pe-assert-row {
   display: flex;
   align-items: baseline;
   gap: var(--space-2xs);
-  padding: 2px 0;
-  font-size: var(--text-xs);
-  line-height: 1.6;
+  font-size: var(--text-sm);
 }
 
-/* 哪一侧没过 —— 两侧用同一批断言判，失败项必须能分清来源 */
 .pe-assert-side {
-  flex: 0 0 auto;
-  color: var(--color-ink-faint);
+  color: var(--color-muted);
 }
 
 .pe-assert-x {
-  flex: 0 0 auto;
   color: var(--color-danger);
-  font-weight: 600;
-}
-
-.pe-assert-label {
-  flex: 0 0 auto;
-  color: var(--color-ink);
 }
 
 .pe-assert-detail {
-  flex: 1 1 auto;
-  min-width: 0;
+  margin-left: auto;
 }
 
 .pe-rate {
   display: flex;
   gap: var(--space-2xs);
-  margin-top: var(--space-2xs);
+  border-top: 1px solid var(--color-rule);
+  padding-top: var(--space-2xs);
 }
 
-.pe-empty {
-  padding: var(--space-sm);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.6;
+.state {
+  padding: var(--space-lg) 0;
 }
 
-.pe-bad {
-  color: var(--color-danger);
+.micro {
+  font-size: var(--text-xs);
+}
+
+.muted {
+  color: var(--color-muted);
 }
 </style>

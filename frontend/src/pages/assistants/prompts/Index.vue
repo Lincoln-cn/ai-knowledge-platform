@@ -137,8 +137,31 @@ const openConfig = (row?: PromptConfig) => {
   formRef.value?.openConfig(row)
 }
 
-const onSaved = () => {
-  reloadAll()
+/**
+ * 保存后刷新列表。
+ *
+ * ★ 2026-11-30（用户报「编辑之后列表里丢失」）：改了类别之后新类别可能不在当前筛选里，
+ * 列表按服务端结果渲染，于是这条"看不见了"。它不是没保存 —— 是筛选把它挡住了。
+ * 所以这里显式判断一次并给一条带出口的提示，而不是让用户以为数据丢了。
+ */
+const onSaved = async (saved?: PromptConfig) => {
+  await reloadAll()
+  if (!saved || !typeId.value || saved.typeId === typeId.value) return
+  const currentName = types.value.find((t) => t.id === typeId.value)?.typeName ?? '当前类别'
+  const savedName = saved.typeName ?? types.value.find((t) => t.id === saved.typeId)?.typeName ?? '新类别'
+  const clear = await ElMessageBox.confirm(
+    `已保存。这条的类别现在是「${savedName}」，不在当前筛选「${currentName}」里，所以列表暂时看不到它。`,
+    '已保存，只是被筛选挡住了',
+    { confirmButtonText: '清除筛选并查看', cancelButtonText: '留在当前视图', type: 'info' }
+  ).then(
+    () => true,
+    () => false
+  )
+  if (clear) {
+    typeId.value = ''
+    page.value = 1
+    await loadConfigs()
+  }
 }
 
 const openTypes = () => {
