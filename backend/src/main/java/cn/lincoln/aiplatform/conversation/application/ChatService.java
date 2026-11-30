@@ -1585,8 +1585,7 @@ public class ChatService {
         && policyResolver != null
         && !policyResolver.retrievalEnabled()) {
       log.info("通用问答未启用召回（app.retrieval 的 retrieval_enabled=false）且本轮没有会话附件 ⇒ 本轮零引用");
-      return RetrievalOutcome.empty(
-          "通用问答没有开启知识库召回，本轮不会检索知识库，也不会带引用。（管理员可在「设置 → 通用问答」里打开；" + "本轮没有附件，所以也没有会话内容可检索。）");
+      return RetrievalOutcome.empty("这一轮没有引用资料：没有查阅任何知识库，回答依据的是模型已有的知识。");
     }
     // ★★ 附件豁免**只放开会话域**，不放开"全部可见库"。
     //   实测（2026-11-18 真栈，桩网关）：召回开关关着、只传了一个附件，引用列表里却混进了
@@ -1650,7 +1649,7 @@ public class ChatService {
         // ★ 两种形状给界面的说法必须不同：一个是"你没有库"（可自助解决：去建库/申请授权），
         //   另一个是"认不出你是谁"（自助解决不了，要找人）。合成一句就等于把人往错的方向指。
         return me == null
-            ? RetrievalOutcome.empty("取不到你的身份信息，无法判定能看哪些知识库，本轮按零引用处理。" + "请刷新页面重试；如果一直如此，请联系管理员。")
+            ? RetrievalOutcome.empty("暂时无法判断你能查看哪些资料，这一轮按没有引用处理。刷新页面重试一次即可。")
             : RetrievalOutcome.empty(
                 "你没有任何可见的知识库范围，本轮没有可检索的内容。" + "可以先去「知识库」建一个，或在「应用」里把应用绑定到指定的库。");
       }
@@ -1658,8 +1657,7 @@ public class ChatService {
       if (ceiling == null) {
         // 取不到身份（fail-closed）：一条都不给，而不是"给全部"。★ 必须留痕 —— 它与"零命中"在返回值上不可分
         log.warn("取不到身份（密级上限为 null），本轮按 fail-closed 处置：一条引用都不给");
-        return RetrievalOutcome.empty(
-            "取不到你的密级上限，无法判定哪些内容能给你看，本轮按零引用处理（这是保护性的，不是检索没做）。" + "请刷新页面重试；如果一直如此，请联系管理员。");
+        return RetrievalOutcome.empty("暂时无法确认你能查看哪些内容，这一轮按没有引用处理（这是保护性的，不是检索没做）。" + "刷新页面重试一次即可。");
       }
       // ★★ 出站闸门（#72）：**读得到**不等于**发得出**。
       //   上面那条是"我能读多密"（身份侧的 ceiling）；这一条是"这个模型允许处理多密"（出口侧）。
@@ -1672,8 +1670,7 @@ public class ChatService {
             "取不到模型 {} 的出站密级上限（#72），本轮按 fail-closed 处置：一条引用都不给。"
                 + "★ 这是异常形状（模型不存在/供应商取值不合法），不是『没有限制』",
             modelId);
-        return RetrievalOutcome.empty(
-            "取不到当前模型允许处理的密级上限，无法判定哪些内容能发出去，本轮按零引用处理（这是保护性的）。" + "请管理员检查模型的供应商配置是否完整。");
+        return RetrievalOutcome.empty("暂时无法确认哪些内容可以对外发送，这一轮按没有引用处理（这是保护性的）。");
       }
       // ★★ 检索策略只有一处（`RetrievalService.retrieve`）：命中测试页、工作流检索节点、对话
       //   走的都是它 —— 这是 `#378` 的收口点（此前对话自己写了一份两路策略，命中测试四路，
@@ -1782,13 +1779,12 @@ public class ChatService {
                     + ranked.size()
                     + " 条，丢弃 "
                     + droppedByThreshold
-                    + " 条。知识库里可能只有沾边的内容，也可能阈值定得偏高（管理员可在「设置 → 通用问答」里调）。"
+                    + " 条。知识库里可能只有沾边的内容，也可能相关度门槛定得偏高。"
                 : "命中的分段都没能进入本轮引用（可能刚被删除），可以重试一次。");
       }
     } catch (RuntimeException failure) {
       log.warn("检索失败，本轮以'零引用'继续：{}", failure.getMessage());
-      return RetrievalOutcome.empty(
-          "这一轮的检索过程出错了，按零引用继续（不影响回答本身）。服务端日志里有具体原因，" + "若反复出现请把时间点告诉管理员。");
+      return RetrievalOutcome.empty("这一轮的检索过程出了点问题，按没有引用继续（不影响回答本身）。稍后重试一次即可。");
     }
 
     // ── 第二类失败的作用域：逐条组装（★ 单条装不成 ⇒ 跳过这一条 + 计数，其余照常返回）──

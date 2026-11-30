@@ -320,7 +320,9 @@ class AppRetrievalParamsTest {
 
     assertThat(search.fullTextCalls.get()).as("没有附件 + 没开召回 ⇒ 一次全文检索都不该发生").isZero();
     assertThat(run.refs()).isEmpty();
-    assertThat(run.sink.notice()).as("★ 零引用必须带上原因 —— 否则界面上「没开召回」与「知识库里确实没有」长得一模一样").contains("召回");
+    assertThat(run.sink.notice())
+        .as("★ 零引用必须带上原因 —— 否则界面上「这一轮没查阅知识库」与「查了但知识库里确实没有」长得一模一样；文案面向访问者，不出现开关/管理员")
+        .contains("没有查阅任何知识库");
   }
 
   /**
