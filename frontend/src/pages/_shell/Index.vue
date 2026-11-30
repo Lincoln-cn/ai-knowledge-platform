@@ -13,7 +13,7 @@
           工作台
         </router-link>
 
-        <div v-for="(group, index) in visibleGroups" :key="group.title" class="nav-group">
+        <div v-for="(group, index) in shownGroups" :key="group.title" class="nav-group">
           <button
             class="nav-item nav-trigger"
             type="button"
@@ -49,6 +49,49 @@
               <span class="menu-label">{{ item.label }}</span>
               <span v-if="activePath === item.path" class="menu-flag">当前</span>
             </router-link>
+          </div>
+        </div>
+
+        <!-- 顶栏放不下的组收在这里（从尾部折叠，见 relayoutNav）。
+             触发器与普通组同形，菜单里按原组名分段列出 —— 折叠不该让人「找不到」，只该少一次悬停。 -->
+        <div v-if="overflowGroups.length" class="nav-group">
+          <button
+            class="nav-item nav-trigger"
+            type="button"
+            :aria-expanded="openGroup === MORE_TITLE"
+            :aria-controls="menuId(shownGroups.length)"
+            :class="{ open: openGroup === MORE_TITLE }"
+            @click="toggleGroup(MORE_TITLE)"
+            @keydown="onTriggerKeydown($event, MORE_TITLE)"
+          >
+            <span>{{ MORE_TITLE }}</span>
+            <el-icon class="caret" aria-hidden="true"><ArrowDown /></el-icon>
+          </button>
+
+          <div
+            v-if="openGroup === MORE_TITLE"
+            :id="menuId(shownGroups.length)"
+            class="menu"
+            role="menu"
+            :aria-label="MORE_TITLE"
+          >
+            <template v-for="(group, groupIndex) in overflowGroups" :key="group.title">
+              <div class="menu-cap">{{ group.title }}</div>
+              <router-link
+                v-for="(item, itemIndex) in group.items"
+                :key="item.path"
+                :to="item.path"
+                class="menu-item"
+                role="menuitem"
+                :class="{ active: activePath === item.path }"
+                @click="closeGroup()"
+                @keydown="onMenuKeydown($event, moreOffsets[groupIndex] + itemIndex)"
+              >
+                <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
+                <span class="menu-label">{{ item.label }}</span>
+                <span v-if="activePath === item.path" class="menu-flag">当前</span>
+              </router-link>
+            </template>
           </div>
         </div>
       </nav>
@@ -181,10 +224,64 @@ const visibleGroups = computed(() =>
     .filter((group) => group.items.length > 0)
 )
 
+/* 顶栏宽度不够时，把尾部若干组折进「更多」。
+   判据用**实测宽度**而不是断点：组标题长度会随命名变（「组织与权限」5 字、「对话」2 字），
+   断点写死会在下一次改名前失效，失效的表现是顶栏把右侧按钮压住（1024 实测如此，静默劣化）。
+   折叠从尾部开始：前部是对话/知识这类高频入口，尾部是运维/审计类低频入口。
+   不给 `.nav` 加 overflow:hidden —— 下拉菜单绝对定位在组内，裁可视区会把菜单一起裁掉。 */
+const MORE_TITLE = '更多'
+type NavGroup = (typeof navGroups)[number]
+const shownGroups = ref<NavGroup[]>([])
+const overflowGroups = ref<NavGroup[]>([])
+const moreOffsets = computed(() => {
+  let start = 0
+  return overflowGroups.value.map((group) => {
+    const offset = start
+    start += group.items.length
+    return offset
+  })
+})
+
+async function relayoutNav() {
+  const visible = visibleGroups.value
+  // 先全量渲染量一次：放得下就完全不动（少一次闪动）
+  shownGroups.value = visible
+  overflowGroups.value = []
+  await nextTick()
+  const el = navEl.value
+  if (!el) return
+  if (el.scrollWidth <= el.clientWidth) return
+
+  // 从尾部逐组收进「更多」；至少留一组在顶栏，否则顶栏就只剩一个「更多」
+  let cut = visible.length - 1
+  while (cut > 0) {
+    shownGroups.value = visible.slice(0, cut)
+    overflowGroups.value = visible.slice(cut)
+    await nextTick()
+    if (el.scrollWidth <= el.clientWidth) return
+    cut -= 1
+  }
+}
+
+let navResizeTimer: number | undefined
+function scheduleRelayout() {
+  window.clearTimeout(navResizeTimer)
+  navResizeTimer = window.setTimeout(() => void relayoutNav(), 80)
+}
+
+onMounted(() => {
+  void relayoutNav()
+  window.addEventListener('resize', scheduleRelayout)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', scheduleRelayout)
+  window.clearTimeout(navResizeTimer)
+})
+watch(visibleGroups, () => void relayoutNav())
+
 function menuId(index: number) {
   return `topbar-menu-${index}`
 }
-
 function toggleGroup(title: string) {
   openGroup.value = openGroup.value === title ? '' : title
 }
@@ -490,6 +587,13 @@ const onCommand = async (command: string) => {
 .menu-item.active {
   color: var(--color-ink);
   font-weight: 500;
+}
+
+/* 「更多」菜单里的组名：分组标题不参与点击，只做定位。 */
+.menu-cap {
+  padding: var(--space-2xs) var(--space-sm) 0;
+  font-size: var(--text-2xs);
+  color: var(--color-muted);
 }
 
 .menu-label {
