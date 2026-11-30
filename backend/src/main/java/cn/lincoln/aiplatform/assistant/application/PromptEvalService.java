@@ -214,9 +214,11 @@ public class PromptEvalService {
    * <p>★ 为什么不同步跑：30 题 = 60 次模型调用，几分钟。同步会让这个 HTTP 请求超时， 用户还会以为"点了没反应"。
    *
    * @param draftText 输入框里那版正文（整段落库 —— 它可能永远不会被保存）
+   * @param baseVersionNo 对照哪一版：null = 应用当前生效的那版；非空 = 指定历史版本
    */
   @Transactional
-  public UUID startRun(UUID setId, UUID appId, String draftText, UUID actorId) {
+  public UUID startRun(
+      UUID setId, UUID appId, String draftText, Integer baseVersionNo, UUID actorId) {
     PromptEvalSet set = sets.findById(setId).orElseThrow(() -> notFound("评测集"));
     PromptConfig config = requireConfig(set.promptConfigId());
     if (appId == null) {
@@ -225,11 +227,22 @@ public class PromptEvalService {
     }
     String draft = draftText == null ? "" : draftText.strip();
     if (draft.isEmpty()) {
-      throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿正文是空的", "评测比的是「你现在这版」与「已保存那版」");
+      throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿正文是空的", "评测比的是「你现在这版」与「对照那版」");
     }
-    if (draft.equals(config.callWord().strip())) {
+    // 基线：选了历史版本就用那一版的整段正文，没选就用当前已保存的。
+    // ★ 存正文而不是只存版本号：版本可能之后被清理，而"当时比的是什么"必须能复现。
+    // ★ final：baselineText 要被提交给线程池的 lambda 捕获。
+    final String baselineText;
+    if (baseVersionNo == null) {
+      baselineText = null;
+    } else {
+      String text = catalog.getVersion(config.id(), baseVersionNo).callWord();
+      baselineText = text == null ? "" : text.strip();
+    }
+    String baselineForCheck = baselineText == null ? config.callWord().strip() : baselineText;
+    if (draft.equals(baselineForCheck)) {
       throw new BusinessException(
-          ErrorCode.BAD_REQUEST, "草稿与已保存的逐字相同，没有可比的东西", "先改点什么再测 —— 否则两侧答案只会一字不差");
+          ErrorCode.BAD_REQUEST, "草稿与对照版本逐字相同，没有可比的东西", "先改点什么再测 —— 否则两侧答案只会一字不差");
     }
     List<PromptEvalItem> questions = items.findBySetIdOrderByOrdinalAsc(setId);
     if (questions.isEmpty()) {
@@ -246,7 +259,13 @@ public class PromptEvalService {
 
     PromptEvalRun run =
         new PromptEvalRun(
-            UUID.randomUUID(), setId, null, draft, questions.size(), Instant.now(), actorId);
+            UUID.randomUUID(),
+            setId,
+            baseVersionNo,
+            draft,
+            questions.size(),
+            Instant.now(),
+            actorId);
     runs.save(run);
     UUID runId = run.id();
     // ★ 在**请求线程**上捕获身份：评测跑在独立线程池里，而 `debugCompare` 的可见性判定读的是
@@ -257,7 +276,8 @@ public class PromptEvalService {
     //   ★ 与 `ChatStreamAssembler#streamOf` 同一条做法：**带过去，不绕过** —— 校验照旧发生，
     //     只是发生在它该发生的那个身份下。
     SecurityContext context = SecurityContextHolder.getContext();
-    evalExecutor.submit(() -> runWithIdentity(context, runId, appId, questions, draft));
+    evalExecutor.submit(
+        () -> runWithIdentity(context, runId, appId, questions, draft, baselineText));
     return runId;
   }
 
@@ -271,8 +291,9 @@ public class PromptEvalService {
       UUID runId,
       UUID appId,
       List<PromptEvalItem> questions,
-      String draft) {
-    runAs(context, () -> runInBackground(runId, appId, questions, draft));
+      String draft,
+      String baselineText) {
+    runAs(context, () -> runInBackground(runId, appId, questions, draft, baselineText));
   }
 
   /**
@@ -299,13 +320,14 @@ public class PromptEvalService {
    * <p>★ 这个方法**不是**事务方法：它跑几分钟，占着事务会一直握着连接。 每一步各自落库（{@code save}），失败时把 {@code status} 改成 FAILED
    * 并留一句人话。
    */
-  void runInBackground(UUID runId, UUID appId, List<PromptEvalItem> questions, String draft) {
+  void runInBackground(
+      UUID runId, UUID appId, List<PromptEvalItem> questions, String draft, String baselineText) {
     int done = 0;
     try {
       for (PromptEvalItem item : questions) {
         DebugChatPort.DebugComparison cmp;
         try {
-          cmp = chat.debugCompare(appId, item.question(), draft);
+          cmp = chat.debugCompare(appId, item.question(), draft, baselineText);
         } catch (RuntimeException e) {
           log.info("评测 {} 第 {} 题失败：{}", runId, item.ordinal(), e.toString());
           throw new BusinessException(

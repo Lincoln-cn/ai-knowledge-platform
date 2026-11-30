@@ -312,12 +312,17 @@ export const replacePromptEvalAssertions = (itemId: string, assertions: PromptAs
  * `appId` 是执行环境：问题要经过真实检索才有意义，检索范围由应用决定。
  * `draftText` 是输入框里那版正文，服务端整段落库 —— 它可能永远不会被保存。
  */
-export const startPromptEvalRun = (setId: string, appId: string, draftText: string) =>
+export const startPromptEvalRun = (
+  setId: string,
+  appId: string,
+  draftText: string,
+  baseVersionNo?: number | null
+) =>
   request<{ id: string }>({
     method: 'POST',
     url: '/prompt-eval-sets/:setId/runs',
     path: { setId },
-    body: { appId, draftText }
+    body: { appId, draftText, baseVersionNo: baseVersionNo ?? null }
   })
 
 export const getPromptEvalRun = (runId: string) =>

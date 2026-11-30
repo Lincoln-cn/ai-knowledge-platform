@@ -639,15 +639,35 @@ public class ChatService {
    * @return 已保存那份的答案 + 草稿那份的答案（没跑时为 null）
    */
   public DebugComparison debugCompare(UUID appId, String question, String draftRolePrompt) {
+    return debugCompare(appId, question, draftRolePrompt, null);
+  }
+
+  /**
+   * 同上，但基线可以用指定的一版角色设定（评测里选历史版本做对照）。
+   *
+   * @param baselineRolePrompt 对照用的角色设定；null / 空白 ⇒ 用应用当前生效的那版
+   */
+  public DebugComparison debugCompare(
+      UUID appId, String question, String draftRolePrompt, String baselineRolePrompt) {
     requireDebugQuestion(question);
     String trimmed = question.strip();
     // ★ 只 prepare 一次：两次调试除角色设定外必须完全同源（模型、库、检索参数都一样），
     //   否则"两次结果不同"就分不清是提示词的功劳还是别的东西变了。
     ChatTurnWriter.PreparedTurn turn = turns.prepareDebug(appId, trimmed);
     String draft = draftRolePrompt == null ? "" : draftRolePrompt.strip();
-    String saved = turn.rolePrompt() == null ? "" : turn.rolePrompt().strip();
-    DebugAnswer savedAnswer = runDebug(turn, trimmed, null);
-    if (draft.isEmpty() || draft.equals(saved)) {
+    // 基线：给了就用给的那一版（评测可以选历史版本），没给就用应用当前生效的那版。
+    String baselineOverride =
+        baselineRolePrompt == null || baselineRolePrompt.isBlank()
+            ? null
+            : baselineRolePrompt.strip();
+    String baseline;
+    if (baselineOverride != null) {
+      baseline = baselineOverride;
+    } else {
+      baseline = turn.rolePrompt() == null ? "" : turn.rolePrompt().strip();
+    }
+    DebugAnswer savedAnswer = runDebug(turn, trimmed, baselineOverride);
+    if (draft.isEmpty() || draft.equals(baseline)) {
       return new DebugComparison(savedAnswer, null, false);
     }
     return new DebugComparison(savedAnswer, runDebug(turn, trimmed, draft), true);

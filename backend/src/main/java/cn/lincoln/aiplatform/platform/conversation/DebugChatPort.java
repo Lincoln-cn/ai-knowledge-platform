@@ -22,7 +22,22 @@ public interface DebugChatPort {
    * @param question 调试问题（非空）
    * @param draftRolePrompt 表单里还没保存的角色设定（可为 null / 空 ⇒ 视为没改动）
    */
-  DebugComparison debugCompare(UUID appId, String question, String draftRolePrompt);
+  default DebugComparison debugCompare(UUID appId, String question, String draftRolePrompt) {
+    return debugCompare(appId, question, draftRolePrompt, null);
+  }
+
+  /**
+   * 对比调试，基线可选。
+   *
+   * <p>★ 为什么要有这一版：评测常常不是"和当前那版比"，而是"和某一版历史比" —— 比如回滚前想确认 上一版确实更好。基线不给 ⇒ 用应用当前生效的那版（与三参重载完全一致）。
+   *
+   * @param appId 应用 id（看不见 ⇒ 404，与正式轮同一条口径）
+   * @param question 调试问题（非空）
+   * @param draftRolePrompt 表单里还没保存的角色设定（可为 null / 空 ⇒ 视为没改动）
+   * @param baselineRolePrompt 对照用的角色设定（可为 null / 空 ⇒ 用应用当前生效的那版）
+   */
+  DebugComparison debugCompare(
+      UUID appId, String question, String draftRolePrompt, String baselineRolePrompt);
 
   /**
    * 一份调试答案。

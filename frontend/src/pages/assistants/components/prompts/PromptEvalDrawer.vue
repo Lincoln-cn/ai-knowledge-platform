@@ -2,7 +2,7 @@
 /**
  * 提示词评测抽屉（`ROADMAP §11.63`）。
  *
- * 一件事：**同一组问题，用「已保存那版」和「你现在这版」各跑一遍，然后由人来评哪个好**。
+ * 一件事：**同一组问题，用「基线那版」和「你现在这版」各跑一遍，然后由人来评哪个好**。基线可以在设置里选：应用当前生效的那版，或某一版历史。
  *
  * 使用者视角重做（2026-11-30，用户反馈「评测太难用」）。按"人在这里做什么"分成三段：
  * ① 出题（左边，整段常驻）② 生成（右边顶部，可折叠）③ 评分（右边主体）。
@@ -26,6 +26,7 @@ import PromptAssertionsDialog from './PromptAssertionsDialog.vue'
 import type {
   EvalVerdict,
   PromptAssertionResult,
+  PromptConfigVersionSummary,
   PromptEvalAnswer,
   PromptEvalItem,
   PromptEvalRun,
@@ -33,7 +34,7 @@ import type {
 } from '@/api/prompts'
 
 const props = defineProps<{
-  /** 当前（已保存）正文 —— 草稿的默认值，也是基线那一侧。 */
+  /** 当前（已保存）正文 —— 草稿的默认值。基线默认也是这一版，但设置里可以换成历史版本。 */
   currentText: string
   currentName?: string
 }>()
@@ -49,6 +50,9 @@ const newQuestion = ref('')
 const apps = ref<{ id: string; name: string }[]>([])
 const appId = ref('')
 const draftText = ref('')
+/** 对照哪一版：null = 应用当前生效的那版；数字 = 指定历史版本 */
+const baseVersionNo = ref<number | null>(null)
+const versions = ref<PromptConfigVersionSummary[]>([])
 const runId = ref<string | null>(null)
 const run = ref<PromptEvalRun | null>(null)
 const busy = ref(false)
@@ -66,6 +70,20 @@ const filter = ref<'all' | 'unrated' | 'failed'>('all')
 
 /** 已展开的答案：key = `${itemId}:${side}` */
 const expanded = ref<Set<string>>(new Set())
+
+/** 两侧的「基线」叫什么：本次运行记下的版本优先（历史结果照实显示），没跑过就看下拉选了什么。 */
+const baselineLabel = computed(() => {
+  const n = run.value?.baseVersionNo ?? baseVersionNo.value
+  return n == null ? '已保存' : `v${n}`
+})
+
+/** 版本时间按本地时区显示：接口给的是 ISO 串（2026-11-30T14:28:28.495361Z），直接摆出来太长也不像是人看的。 */
+function formatSavedAt(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 /** 按题把两侧答案配起来：左基线、右草稿。 */
 const pairs = computed(() => {
@@ -157,7 +175,7 @@ function failedRows(p: { saved?: PromptEvalAnswer; draft?: PromptEvalAnswer }) {
   const out: { side: string; r: PromptAssertionResult }[] = []
   for (const r of p.saved?.assertionResults ?? []) {
     if (!r.passed) {
-      out.push({ side: '已保存', r })
+      out.push({ side: baselineLabel.value, r })
     }
   }
   for (const r of p.draft?.assertionResults ?? []) {
@@ -248,12 +266,13 @@ async function open(id: string, name?: string) {
   finished = false
   notified = false
   draftText.value = props.currentText
+  baseVersionNo.value = null
   setId.value = null
   items.value = []
   filter.value = 'all'
   expanded.value = new Set()
   settingsOpen.value = true
-  await Promise.all([loadSets(), loadApps()])
+  await Promise.all([loadSets(), loadApps(), loadVersions()])
 }
 
 function setTitle(name?: string) {
@@ -295,6 +314,18 @@ async function loadApps() {
   } catch {
     // 应用列表拉不到不挡评测入口 —— 用户可能直接要看历史结果
     apps.value = []
+  }
+}
+
+async function loadVersions() {
+  if (!configId.value) {
+    return
+  }
+  try {
+    versions.value = await promptsApi.listPromptConfigVersions(configId.value)
+  } catch {
+    // 版本列表拉不到不挡评测 —— 选区退回「当前已保存」
+    versions.value = []
   }
 }
 
@@ -399,7 +430,12 @@ async function start() {
   }
   busy.value = true
   try {
-    const created = await promptsApi.startPromptEvalRun(setId.value, appId.value, draftText.value)
+    const created = await promptsApi.startPromptEvalRun(
+      setId.value,
+      appId.value,
+      draftText.value,
+      baseVersionNo.value
+    )
     runId.value = created.id
     finished = false
     notified = false
@@ -560,6 +596,24 @@ defineExpose({ open })
               </el-select>
               <span class="micro muted">问题走这个应用的检索与模型</span>
             </div>
+            <div class="pe-row">
+              <span class="pe-label">对比版本</span>
+              <el-select
+                v-model="baseVersionNo"
+                size="small"
+                style="width: 220px"
+                placeholder="当前已保存"
+              >
+                <el-option :value="null" label="当前已保存（应用正在用的那版）" />
+                <el-option
+                  v-for="v in versions"
+                  :key="v.versionNo"
+                  :value="v.versionNo"
+                  :label="`v${v.versionNo} · ${formatSavedAt(v.savedAt)}`"
+                />
+              </el-select>
+              <span class="micro muted">评测比「草稿」与这一版的差别</span>
+            </div>
             <div class="pe-label" style="margin-top: var(--space-xs)">草稿正文</div>
             <el-input
               v-model="draftText"
@@ -641,7 +695,7 @@ defineExpose({ open })
             </div>
             <div class="pe-sides">
               <div class="pe-side">
-                <div class="pe-side-tag">已保存</div>
+                <div class="pe-side-tag">{{ baselineLabel }}</div>
                 <div
                   class="pe-answer"
                   :class="{ clamp: isClamped(p.itemId, 'saved', p.saved?.answer) }"
@@ -677,7 +731,7 @@ defineExpose({ open })
             </div>
             <div v-if="hasAssertions(p)" class="pe-asserts">
               <div class="pe-assert-hd micro muted">
-                断言 已保存 {{ tally(p.saved) }} · 草稿 {{ tally(p.draft) }}
+                断言 {{ baselineLabel }} {{ tally(p.saved) }} · 草稿 {{ tally(p.draft) }}
               </div>
               <div
                 v-for="(f, i) in failedRows(p)"

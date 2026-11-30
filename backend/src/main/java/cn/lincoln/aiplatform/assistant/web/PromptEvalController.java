@@ -114,7 +114,12 @@ public class PromptEvalController {
   public ApiResponse<CreateRunResult> startRun(
       @PathVariable UUID setId, @RequestBody RunBody body, @AuthenticationPrincipal Jwt jwt) {
     UUID runId =
-        eval.startRun(setId, body.appId(), body.draftText(), UUID.fromString(jwt.getSubject()));
+        eval.startRun(
+            setId,
+            body.appId(),
+            body.draftText(),
+            body.baseVersionNo(),
+            UUID.fromString(jwt.getSubject()));
     return ApiResponse.ok(new CreateRunResult(runId));
   }
 
@@ -151,7 +156,12 @@ public class PromptEvalController {
 
   public record ItemBody(String question) {}
 
-  public record RunBody(UUID appId, String draftText) {}
+  /**
+   * 起一次运行的请求体。
+   *
+   * @param baseVersionNo 对照哪一版：null = 应用当前生效的那版；非空 = 指定历史版本
+   */
+  public record RunBody(UUID appId, String draftText, Integer baseVersionNo) {}
 
   public record RatingBody(EvalVerdict verdict, String note) {}
 

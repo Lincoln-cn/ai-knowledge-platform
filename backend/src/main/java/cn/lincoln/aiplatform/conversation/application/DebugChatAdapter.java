@@ -21,8 +21,10 @@ class DebugChatAdapter implements DebugChatPort {
   }
 
   @Override
-  public DebugComparison debugCompare(UUID appId, String question, String draftRolePrompt) {
-    ChatService.DebugComparison cmp = chat.debugCompare(appId, question, draftRolePrompt);
+  public DebugComparison debugCompare(
+      UUID appId, String question, String draftRolePrompt, String baselineRolePrompt) {
+    ChatService.DebugComparison cmp =
+        chat.debugCompare(appId, question, draftRolePrompt, baselineRolePrompt);
     return new DebugComparison(
         answerOf(cmp.saved()), cmp.draftRan() ? answerOf(cmp.draft()) : null, cmp.draftRan());
   }
