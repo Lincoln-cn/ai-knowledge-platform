@@ -6,10 +6,14 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.model.ChatMessage;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
+import cn.lincoln.aiplatform.platform.model.LoopReply;
+import cn.lincoln.aiplatform.platform.model.ToolCall;
+import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.springframework.ai.chat.client.ChatClient;
@@ -20,10 +24,16 @@ import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.model.tool.DefaultToolCallingChatOptions;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 非流式对话的 Spring AI 实现（{@code 03 §475} 的"Spring AI 实现、原生适配器仅作兜底"）。
@@ -48,6 +58,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SpringAiChatAdapter {
+
+  /** 只用来把工具的参数 Map 序列化成 schema 字符串；不持有任何状态。 */
+  private static final ObjectMapper JSON = new ObjectMapper();
 
   private final List<Advisor> advisors;
   private final boolean enabled;
@@ -114,6 +127,100 @@ public class SpringAiChatAdapter {
     NativeSpringAiChatModel model = modelOf(target, baseModel, timeout);
     String text = callWith(model, springMessages(messages));
     return new ChatPort.Completion(text, model.promptTokens(), model.completionTokens());
+  }
+
+  /**
+   * 带工具声明的补全（{@code 0.10.x} · S3）：工具只<b>声明</b>给上游，不在这个类里执行。
+   *
+   * <p>★ 为什么能不关"内部工具执行"：本仓的 {@link NativeSpringAiChatModel} 是我们自己实现的 {@code ChatModel}，它在 {@code
+   * call()} 里只发请求、只解析响应 —— 官方实现里那套"自动执行工具再回灌"的逻辑 根本不存在。所以 {@code ChatClient} 拿到的就是"模型要调工具"这一轮，执行交给
+   * S4 的工具循环 （它要起容器、要记审计，不该藏在适配器里）。
+   *
+   * <p>★ 每个声明都<strong>显式带 {@code inputSchema}</strong>：不给 schema 时上游会按"无参数"处理，
+   * 模型永远也学不会怎么传参，症状是"工具声明了但从不被调用"。
+   */
+  public LoopReply completeWithTools(
+      ResolvedUpstream target,
+      String baseModel,
+      List<ChatMessage> messages,
+      List<ToolSpec> tools,
+      String reasoningEffort,
+      Duration timeout) {
+    NativeSpringAiChatModel model = modelOf(target, baseModel, timeout, reasoningEffort);
+    ToolCallingChatOptions options =
+        DefaultToolCallingChatOptions.builder().toolCallbacks(declarations(tools)).build();
+    try {
+      ChatResponse response =
+          clientOf(model)
+              .prompt(new Prompt(springMessages(messages), options))
+              .call()
+              .chatResponse();
+      Generation generation =
+          response == null || response.getResults().isEmpty() ? null : response.getResults().get(0);
+      AssistantMessage output = generation == null ? null : generation.getOutput();
+      String text = output == null || output.getText() == null ? "" : output.getText();
+      List<ToolCall> calls =
+          output == null
+              ? List.of()
+              : output.getToolCalls().stream()
+                  .map(call -> new ToolCall(call.id(), call.name(), call.arguments()))
+                  .toList();
+      String finishReason =
+          generation == null || generation.getMetadata() == null
+              ? null
+              : generation.getMetadata().getFinishReason();
+      return new LoopReply(
+          text,
+          calls,
+          finishReason,
+          new ChatPort.Completion(text, model.promptTokens(), model.completionTokens()));
+    } catch (UpstreamGateway.UpstreamUnreachableException e) {
+      throw new BusinessException(
+          ErrorCode.UPSTREAM_UNAVAILABLE,
+          "调用对话模型失败：" + e.getMessage(),
+          "请确认对话模型服务可用（地址与密钥）；检索会退回原始问题继续，不会因此失败");
+    }
+  }
+
+  /**
+   * 把平台侧的 {@link ToolSpec} 包成 {@link ToolCallback}（Spring AI 只认这个形状）。
+   *
+   * <p>★ {@code call()} 明确抛：这个方法只负责"声明"，执行在 S4 的循环里。万一哪天 {@code ChatClient}
+   * 真的开始内部执行，这条异常会让它立刻暴露，而不是悄悄跑一个"平台并不知道"的工具。
+   */
+  private static List<ToolCallback> declarations(List<ToolSpec> tools) {
+    return tools.stream()
+        .map(
+            spec ->
+                (ToolCallback)
+                    new ToolCallback() {
+                      @Override
+                      public ToolDefinition getToolDefinition() {
+                        return ToolDefinition.builder()
+                            .name(spec.name())
+                            .description(spec.description() == null ? "" : spec.description())
+                            .inputSchema(schemaOf(spec.parameters()))
+                            .build();
+                      }
+
+                      @Override
+                      public String call(String toolInput) {
+                        throw new IllegalStateException("工具执行不在适配器里（0.10.x · S4 的 ToolLoop）");
+                      }
+                    })
+        .toList();
+  }
+
+  private static String schemaOf(Map<String, Object> parameters) {
+    try {
+      return JSON.writeValueAsString(
+          parameters == null || parameters.isEmpty()
+              ? Map.of("type", "object", "properties", Map.of())
+              : parameters);
+    } catch (RuntimeException e) {
+      // 声明坏掉不能把整次对话打挂：退成"无参数对象"，模型仍可调用（只是拿不到入参）
+      return "{\"type\":\"object\",\"properties\":{}}";
+    }
   }
 
   /**

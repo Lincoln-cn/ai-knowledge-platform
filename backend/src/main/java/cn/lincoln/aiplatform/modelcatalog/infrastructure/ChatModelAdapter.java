@@ -217,7 +217,7 @@ public class ChatModelAdapter implements ChatPort {
   @Override
   public LoopReply complete(
       UUID modelId, List<ChatMessage> messages, List<ToolSpec> tools, Duration timeout) {
-    requireChatModel(modelId);
+    Model model = requireChatModel(modelId);
     if (tools == null || tools.isEmpty()) {
       return LoopReply.text(completeConversationWithUsage(modelId, messages, timeout));
     }
@@ -227,11 +227,10 @@ public class ChatModelAdapter implements ChatPort {
           "兜底路径（advisor 链已关闭）不支持工具调用",
           "请启用 app.chat.advisors.enabled=true 后重试；或关闭应用的 Agent 模式");
     }
-    // ★ S3 之前上游还没有 tools 参数：这里必须失败，不能把 tools 丢掉继续调。
-    throw new BusinessException(
-        ErrorCode.UNSUPPORTED_FEATURE,
-        "工具调用还没有接到上游（0.10.x 半步 1 · S3 未完成）",
-        "当前版本只完成了消息与端口的契约；S3 完成后这里会换成真的 tools 请求");
+    // ★ 带工具只走 ChatClient：工具声明要经过 advisor 链（安全闸门也得看见这次请求），
+    //   兜底网关没有 tools 参数，上面已经明确拒绝。
+    return springAi.completeWithTools(
+        upstream.resolve(model), model.baseModel(), messages, tools, null, timeout);
   }
 
   /**
