@@ -79,6 +79,24 @@ docker load -i ai-knowledge-platform.tar
 `deploy/check_image_manifest.py` 守（快闸里跑两步：自检 + 实判）。它同时钉住
 `ENTRYPOINT` 路径、`EXPOSE` 与 `application.yml` 的 `server.port` 默认值、以及「不以 root 跑」。
 
+### ★★ 前端镜像（`#384`）：交付形态里前端是独立容器
+
+交付形态里前端**不再"寄希望于 jar 带静态文件"**（jar 里没有），而是**单独一个 nginx 容器**：
+`app` 只在 compose 网络内可达，对外端口（`APP_PORT`，默认 8080）挂在 `web` 上。
+
+```bash
+# 0) 前置：前端产物（frontend/dist 不进版本库）
+(cd frontend && npm run build)
+
+# 1) 前端镜像（★ 构建上下文同样是仓库根）
+docker build -f deploy/web/Dockerfile -t ai-knowledge-platform-web:dev .
+```
+
+- nginx 配置 = [`web/nginx.conf`](./web/nginx.conf)：`/api/` 反代 `app:8080`，**SSE 关缓冲**
+  （不关的话对话不是逐字出，而是转完一次性蹦出来 —— 这个现象在本地 Vite 下看不到）。
+- 容器名 `aip-deliver-web`，与 `aip-deliver-app` / `aip-deliver-postgres` / `aip-deliver-ollama` 一起。
+- 只用 Docker 起后端、nginx 由宿主机托管时，**第七节那份配置可直接用**（把 `app:8080` 换成 `127.0.0.1:8080`）。
+
 ### ★★ 一个必须知道的构建坑：`.dockerignore` 不是"优化"，是"让构建能用"
 
 本仓库根目录下有一个 **25 GB** 的 `_archive/`（旧系统资料，`.gitignore` 已忽略、不进版本库，
@@ -619,8 +637,10 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 ## 七、不用 Docker：jar + 静态前端（zip 直跑）
 
 交付 zip 里有两块：`ai-knowledge-platform-<版本>.jar`（后端）与 `web/`（前端构建产物）。
-这一节是"没有 Docker、也不想装 Docker"时的落地步骤 —— **`#384` 说的部署缺口就是这一节**：
-zip 里一直有前端，但启动脚本只起 jar，没有一处写"`web/` 谁来伺服"。
+这一节是"没有 Docker、也不想装 Docker"时的落地步骤。
+
+> `#384` 的**镜像侧**修复见第二节「前端镜像」：compose 里前端是独立容器，`/api` 反代到 `app`。
+> 这一节解决的是另一半 —— **不用 Docker 时，`web/` 由谁伺服**。
 
 ### 7.1 前置
 

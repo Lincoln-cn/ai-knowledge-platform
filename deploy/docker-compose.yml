@@ -11,6 +11,8 @@
 #     docker build -f deploy/pg/Dockerfile -t ai-knowledge-platform-pg:dev .
 #     backend/mvn-jdk25.cmd -B -f backend/pom.xml package -DskipTests
 #     docker build -f deploy/Dockerfile -t ai-knowledge-platform:dev .
+#     (cd frontend && npm run build)                  # 前端产物，web 镜像要 COPY 它
+#     docker build -f deploy/web/Dockerfile -t ai-knowledge-platform-web:dev .
 #
 #  ── 起
 #     # 必填一个不少于 32 字节的随机串（JWT 签名密钥），没有就起不来（刻意如此）
@@ -22,7 +24,7 @@
 #
 #  ── 验
 #     curl -fsS http://127.0.0.1:8080/actuator/health   # status=UP，且 components.ocr / components.db
-#     打开 http://127.0.0.1:8080  （应用自带前端静态产物）
+#     打开 http://127.0.0.1:8080  （前端容器 web；它把 /api 反代给 app，见 #384）
 #
 #  ★ 为什么 `JWT_SECRET` 用 `:?` 而不是给默认值：application.yml 里那个默认值是
 #    **开发用**的（注释写着 dev-only），交付形态里静默沿用它 = 所有部署共用一把钥匙。
@@ -95,8 +97,23 @@ services:
       JWT_SECRET: ${JWT_SECRET:?必须设置 JWT_SECRET（≥32 字节随机串）。见文件头"起"那一节}
       # 演示数据：交付默认关；做 POC 演示时置 true（见 docs/ROADMAP §11.10.28）
       SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-false}
+    # ★ 不对外暴露（#384）：对外端口在 `web` 上，由它把 /api 反代到 `app:8080`。
+    #   需要直连后端排查时临时加 `ports: ["18088:8080"]`，别把这条留在交付件里。
+    expose:
+      - "8080"
+
+  # ★ 前端容器（#384）：nginx + `frontend/dist`，对外就是交付入口。
+  #   镜像构建见文件头 —— 它依赖先跑 `npm run build`，所以**不在 compose 里 build**
+  #   （否则 `docker compose up` 会在没有 dist 的机器上直接失败，报错还很难懂）。
+  web:
+    image: ai-knowledge-platform-web:dev
+    container_name: aip-deliver-web
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${APP_PORT:-8080}:80"
 
 volumes:
   aip-pgdata:
