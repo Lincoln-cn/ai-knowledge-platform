@@ -23,7 +23,10 @@ _archive/
 *.iml
 
 # 前端：应用镜像里没有前端（前端是静态产物，由 nginx 另行托管）
-frontend/
+# ★ 但 web 镜像（deploy/web/Dockerfile）要 COPY frontend/dist（#384）⇒ 放行 dist。
+#   规则细节：父目录整体排除后子路径无法再放行，所以这里排 `frontend/*` 而不是 `frontend/`。
+frontend/*
+!frontend/dist
 
 # ★ 构建产物：先全部排除，再只放行 boot jar
 backend/target/*
