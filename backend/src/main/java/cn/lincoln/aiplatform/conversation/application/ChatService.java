@@ -221,6 +221,9 @@ public class ChatService {
 
   private ToolRegistry toolRegistry;
 
+  /** 工具调用留痕（S5）。{@code required = false}：单元测试直接 new，不接容器时保持 null。 */
+  private ToolInvocationPort toolInvocations;
+
   /**
    * @param chatPort 工具循环用来调模型的非流式端口（可空 = 未装配 ⇒ 不启用工具循环）
    */
@@ -235,6 +238,15 @@ public class ChatService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setToolRegistry(ToolRegistry toolRegistry) {
     this.toolRegistry = toolRegistry;
+  }
+
+  /**
+   * 注入工具调用留痕（S5）。{@code required = false} 的理由与工具注册表相同： 单元测试直接 `new ChatService(...)`，没有这个 setter
+   * 调用时工具照跑，只是不落读数。
+   */
+  @Autowired(required = false)
+  void setToolInvocation(ToolInvocationPort port) {
+    this.toolInvocations = port;
   }
 
   /**
@@ -1280,11 +1292,19 @@ public class ChatService {
       Run run) {
     cn.lincoln.aiplatform.toolkit.ToolLoop loop =
         new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry);
+    // ★ callId → 记录主键：发起时拿一个，终态时按同一个 callId 收口。
+    //   不按"列表顺序"配对 —— 工具可能乱序返回，顺序配对会记错人。
+    java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
     cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
         new cn.lincoln.aiplatform.toolkit.ToolLoop.Listener() {
           @Override
           public void onCall(String callId, String toolName, String args, int seq) {
             run.assembler.toolCall(new StreamEvent.ToolCallEvent(callId, toolName, args, seq));
+            if (toolInvocations != null) {
+              invocationIds.put(
+                  callId,
+                  toolInvocations.start(callId, turn.conversationId(), toolName, args, actor));
+            }
             run.pump();
           }
 
@@ -1298,6 +1318,11 @@ public class ChatService {
                     step.content(),
                     step.truncated(),
                     step.durationMs()));
+            UUID invocationId = invocationIds.remove(step.callId());
+            if (invocationId != null) {
+              toolInvocations.finish(
+                  invocationId, step.status(), step.content(), null, step.durationMs(), actor);
+            }
             run.pump();
           }
         };

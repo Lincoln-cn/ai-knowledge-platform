@@ -99,7 +99,18 @@ public enum AuditAction {
    * <p>★ 明细里只有"分类 / 类型 / 规则 id / 归一化内容哈希前 8 位"，**没有用户原话也没有命中的词**： 前者是用户内容，后者是词表。留哈希前 8
    * 位只为把"同一条规则在一段时间内拦了多少次"聚起来。
    */
-  GUARD_BLOCK("guard.block");
+  GUARD_BLOCK("guard.block"),
+
+  /**
+   * 一次工具调用到达终态（{@code 0.10.x} · S5）。
+   *
+   * <p>★ 只记终态、不记"发起"：{@code tk_tool_invocation} 是状态机（有 RUNNING），而审计表是只追加的不可改记录。 两段都写会让同一个 {@code
+   * callId} 在审计里出现两次，且"发起"那一条永远无法回答"结果如何"。
+   *
+   * <p>★ 明细里带 {@code status / durationMs / errorCode}，<strong>不带</strong>工具参数与结果正文：
+   * 参数里可能有用户的业务数据（例如要处理的表格片段），审计不是内容仓库 —— 要复现请按 {@code tk_tool_invocation.args} 取原文。
+   */
+  TOOL_INVOKE("tool.invoke");
 
   private final String code;
 

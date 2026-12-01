@@ -30,7 +30,7 @@ public class DevToolRegistry implements ToolRegistry {
   private static final Logger log = LoggerFactory.getLogger(DevToolRegistry.class);
 
   private final List<ToolExecutor> executors =
-      List.of(new EchoToolExecutor(), new SlowToolExecutor());
+      List.of(new EchoToolExecutor(), new SlowToolExecutor(), new PythonToolExecutor());
 
   /** 装配时留一条读数：`app.toolkit.dev-tools.enabled=true` 到底有没有生效，看这一行。 */
   public DevToolRegistry() {
