@@ -50,6 +50,26 @@ export type ChatMessageEx = ChatMessage & {
    *   历史接口暂时不回传）——这条"没做"写在这里，而不是留给读者从缺口里猜。
    */
   refsStages?: RetrievalStage[] | null
+
+  /**
+   * 工具调用的过程态（`0.10.x` · S4）。
+   *
+   * ★ 只活在本次流式的内存里：`tool_call/tool_result` 两条事件不落库，
+   *   刷新之后这里必然是空的 —— 别把它当成"历史里也能看到"。
+   */
+  toolProgress?: ToolStep[]
+}
+
+/** 一次工具调用的展示态：`CALLING` 是"已经请求、结果还没回" */
+export interface ToolStep {
+  callId: string
+  toolName: string
+  status: 'CALLING' | 'SUCCEEDED' | 'FAILED' | 'DENIED' | 'TIMEOUT' | 'CANCELLED'
+  /** 参数原文（可能被后端截断） */
+  args: string
+  /** 结果摘要（成功时是内容前若干字；失败时是原因） */
+  summary: string
+  durationMs?: number
 }
 
 /** 契约 SourceRef 已带 segmentId/documentId/kbId —— 这里保留别名，兼容既有引用 */
@@ -543,6 +563,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       assistant.failHint = null
     }
     assistant.status = 'GENERATING'
+    // ★ 新一轮从零开始：上一轮的工具过程态不能跟着走（它是"这一轮发生过什么"）
+    assistant.toolProgress = []
 
     handle = streamApi.chatStream({
       appId: options.appId,
@@ -581,6 +603,27 @@ export function useChatSession(options: ChatSessionOptions = {}) {
         if (artifact.type === 'suggestions') {
           assistant.suggestions = artifact.items
         }
+      },
+      // ★ 工具过程态（0.10.x · S4）：一次调用一行，结果回来时原地更新那一行。
+      //   同名的两次调用是两条（callId 不同）—— 模型重试不该被合并掉。
+      onToolCall: (call) => {
+        assistant.toolProgress = [
+          ...(assistant.toolProgress ?? []),
+          {
+            callId: call.callId,
+            toolName: call.toolName,
+            status: 'CALLING',
+            args: call.args,
+            summary: ''
+          }
+        ]
+      },
+      onToolResult: (result) => {
+        const step = (assistant.toolProgress ?? []).find((s) => s.callId === result.callId)
+        if (!step) return
+        step.status = result.status as ToolStep['status']
+        step.summary = (result.content || '').slice(0, 120)
+        step.durationMs = result.durationMs
       },
       onError: (reason, hint) => {
         // 失败必须说话：原因 + 下一步。

@@ -123,6 +123,20 @@ public final class ChatStreamWriter {
         }
       }
       case StreamEvent.Delta delta -> payload.put("text", delta.text());
+      case StreamEvent.ToolCallEvent call -> {
+        payload.put("callId", call.callId());
+        payload.put("toolName", call.toolName());
+        payload.put("args", call.args());
+        payload.put("seq", call.seq());
+      }
+      case StreamEvent.ToolResultEvent result -> {
+        payload.put("callId", result.callId());
+        payload.put("toolName", result.toolName());
+        payload.put("status", result.status());
+        payload.put("content", result.content());
+        payload.put("truncated", result.truncated());
+        payload.put("durationMs", result.durationMs());
+      }
       case StreamEvent.StreamDoneEvent done -> {
         payload.put("status", done.status().name());
         payload.put("messageId", done.messageId());

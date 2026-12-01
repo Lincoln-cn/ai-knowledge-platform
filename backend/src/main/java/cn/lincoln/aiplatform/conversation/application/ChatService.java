@@ -12,6 +12,7 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.guard.GuardCallContext;
 import cn.lincoln.aiplatform.platform.knowledge.ConversationAttachmentPort;
+import cn.lincoln.aiplatform.platform.model.ChatPort;
 import cn.lincoln.aiplatform.platform.model.ChatStreamPort;
 import cn.lincoln.aiplatform.platform.model.EmbeddingPort;
 import cn.lincoln.aiplatform.platform.model.ModelEgressPort;
@@ -29,6 +30,7 @@ import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort.Ranked;
 import cn.lincoln.aiplatform.platform.retrieval.SegmentRetrievalPort.Spec;
 import cn.lincoln.aiplatform.platform.retrieval.SegmentSearchPort;
 import cn.lincoln.aiplatform.platform.retrieval.SourceLabels;
+import cn.lincoln.aiplatform.toolkit.ToolRegistry;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -204,6 +206,35 @@ public class ChatService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setEmbeddingPort(EmbeddingPort embeddingPort) {
     this.embeddingPort = embeddingPort;
+  }
+
+  /**
+   * 工具调用的两件依赖（{@code 0.10.x} · S4）。
+   *
+   * <p>★ 两个都<strong>可选</strong>，与 {@link #setEmbeddingPort} 同一形状：本类构造器被大量测试直接调用，
+   * 加必选参数会改穿所有用例；而"没有工具"在测试环境里是<strong>正常的默认</strong>。
+   *
+   * <p>★ 判据是「<strong>工具表为空 ⇒ 走原来的流式路</strong>」：{@code NoopToolRegistry} 恒返回空，
+   * 所以未启用工具时，这一批代码对既有问答链路<strong>零影响</strong>（字节形状也不变）。
+   */
+  private ChatPort chatPort;
+
+  private ToolRegistry toolRegistry;
+
+  /**
+   * @param chatPort 工具循环用来调模型的非流式端口（可空 = 未装配 ⇒ 不启用工具循环）
+   */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setChatPort(ChatPort chatPort) {
+    this.chatPort = chatPort;
+  }
+
+  /**
+   * @param toolRegistry 工具注册表（可空 = 未装配 ⇒ 不启用工具循环）
+   */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setToolRegistry(ToolRegistry toolRegistry) {
+    this.toolRegistry = toolRegistry;
   }
 
   /**
@@ -1108,6 +1139,15 @@ public class ChatService {
       java.util.Map<UUID, List<String>> neighborTexts,
       String continueFrom,
       Run run) {
+    // ★ 0.10.x · S4：工具表、可见范围与发起人都必须在**调用方线程**取好 ——
+    //   模型线程上没有 SecurityContext / 访问范围，在那里取永远是空表或匿名范围，
+    //   而"工具表为空"恰好会让工具调用静默不生效（本项目头号病的形状）。
+    final UUID toolActor = currentActorId();
+    final cn.lincoln.aiplatform.platform.access.ScopeFilter toolScope = accessScope.currentScope();
+    final List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools =
+        (chatPort == null || toolRegistry == null)
+            ? List.of()
+            : toolRegistry.visibleTools(turn.modelId(), toolScope);
     // ★★ `#168`：历史在**本方法（调用方线程）**里读好再传进去。
     //   理由与同文件检索那条注释逐字相同：访问范围是 ThreadLocal，新建的模型线程上它是空的。
     //   读历史本身只按 conversationId 取（归属在 prepare 阶段已经判过），不依赖范围。
@@ -1159,12 +1199,22 @@ public class ChatService {
     //   调用方线程之外逐帧回调），而拦截点在 advisor 链上——它手上只有 Prompt。
     //   GuardCallContext 用 InheritableThreadLocal，new Thread() 那一刻把值复制给子线程。
     //   ★ set 必须在 new Thread() 之前，remove 在 start() 之后（父线程不再需要）。
+    // ★ 工具循环要的是"完整对话（含本轮问题）"：多轮路径的 messages 末尾已经是本轮，
+    //   单轮路径要把 promptOf 的结果包成一条 user 消息（引用与提示词都在它里面）。
+    final List<cn.lincoln.aiplatform.platform.model.ChatMessage> toolConversation =
+        messages.isEmpty()
+            ? List.of(
+                cn.lincoln.aiplatform.platform.model.ChatMessage.user(
+                    promptOf(question, refs, systemPromptOrNull(turn), neighborTexts, memoryBlock)))
+            : messages;
     GuardCallContext.set(currentActorId(), turn.conversationId());
     Thread thread =
         new Thread(
             () -> {
               try {
-                if (messages.isEmpty()) {
+                if (!tools.isEmpty()) {
+                  runToolLoop(turn, toolConversation, tools, toolScope, toolActor, run);
+                } else if (messages.isEmpty()) {
                   chatStream.stream(
                       turn.modelId(),
                       promptOf(
@@ -1208,6 +1258,86 @@ public class ChatService {
     thread.start();
     GuardCallContext.remove();
     return thread;
+  }
+
+  /**
+   * 走工具循环（{@code 0.10.x} · S4）。
+   *
+   * <p>★ <strong>非流式</strong>：模型必须看到工具结果才能继续，而工具执行是同步的 （{@code ToolExecutor#invoke}
+   * 的契约就是"同步、不抛"）。过程可见性靠两条事件 （{@code tool_call} / {@code tool_result}），正文在循环结束后一次性给出。
+   *
+   * <p>★ 工具失败<strong>不</strong>让这一轮失败：失败本身是一条结果（前端能看到、模型能据此调整）， 只有"循环本身跑不动"（上游挂了 / 连接断了）才按 FAILED 收
+   * —— 与流式那条路的失败口径同一套。
+   *
+   * @param conversation 完整对话（末尾是本轮用户消息）
+   */
+  private void runToolLoop(
+      ChatTurnWriter.PreparedTurn turn,
+      List<cn.lincoln.aiplatform.platform.model.ChatMessage> conversation,
+      List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools,
+      cn.lincoln.aiplatform.platform.access.ScopeFilter scope,
+      UUID actor,
+      Run run) {
+    cn.lincoln.aiplatform.toolkit.ToolLoop loop =
+        new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry);
+    cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
+        new cn.lincoln.aiplatform.toolkit.ToolLoop.Listener() {
+          @Override
+          public void onCall(String callId, String toolName, String args, int seq) {
+            run.assembler.toolCall(new StreamEvent.ToolCallEvent(callId, toolName, args, seq));
+            run.pump();
+          }
+
+          @Override
+          public void onResult(cn.lincoln.aiplatform.toolkit.ToolLoop.Step step) {
+            run.assembler.toolResult(
+                new StreamEvent.ToolResultEvent(
+                    step.callId(),
+                    step.toolName(),
+                    step.status(),
+                    step.content(),
+                    step.truncated(),
+                    step.durationMs()));
+            run.pump();
+          }
+        };
+    try {
+      cn.lincoln.aiplatform.toolkit.ToolLoop.Result result =
+          loop.run(
+              turn.modelId(),
+              conversation,
+              tools,
+              scope,
+              actor,
+              scope.maxClassification(),
+              turn.conversationId(),
+              Duration.ofMillis(properties.idleTimeoutMs()),
+              listener);
+      if (!result.text().isEmpty()) {
+        run.assembler.delta(result.text());
+      }
+      // ★ 工具路径是非流式调用，没有 onUsage 回调 —— 用量必须从这里补回装配器，
+      //   否则 done.tokens 恒为 0：界面上看起来"没花 token"，库里也是 0，且不报任何错。
+      if (result.usage() != null) {
+        run.assembler.addUsage(
+            new TokenUsage(result.usage().promptTokens(), result.usage().completionTokens()));
+      }
+      if (result.truncated()) {
+        // ★ 让用户知道答案是"被截断的"：工具次数用尽是产品口径，不是异常，但也不能装成模型讲完了
+        run.assembler.delta("\n\n（这一轮工具调用次数到了上限，以上是已完成的回答。）");
+      }
+      run.pump();
+    } catch (StopUpstream cancel) {
+      log.debug("工具循环被停止信号打断（终态由收尾线程按标志决定）");
+    } catch (UncheckedIOException disconnected) {
+      run.disconnected = true;
+      run.upstream.set(ChatStreamPort.End.FAILED);
+      log.info("工具循环写事件失败（连接已断）：{}", disconnected.getMessage());
+    } catch (RuntimeException unexpected) {
+      run.upstream.set(ChatStreamPort.End.FAILED);
+      run.lastFailReason = unexpected.getMessage();
+      log.warn("工具循环异常（按上游失败收尾）", unexpected);
+    }
   }
 
   /**

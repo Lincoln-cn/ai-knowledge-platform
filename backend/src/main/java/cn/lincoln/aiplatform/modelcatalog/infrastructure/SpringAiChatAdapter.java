@@ -26,8 +26,6 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.converter.BeanOutputConverter;
-import org.springframework.ai.model.tool.DefaultToolCallingChatOptions;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -147,14 +145,14 @@ public class SpringAiChatAdapter {
       String reasoningEffort,
       Duration timeout) {
     NativeSpringAiChatModel model = modelOf(target, baseModel, timeout, reasoningEffort);
-    ToolCallingChatOptions options =
-        DefaultToolCallingChatOptions.builder().toolCallbacks(declarations(tools)).build();
+    // ★★ 工具声明走 ThreadLocal 交给 NativeSpringAiChatModel：Spring AI 2.1.0 的 ChatClient
+    //   会把请求级工具表合并成 DefaultChatOptions，自研 ChatModel 从 options 上读不到
+    //   （实测 2026-12-01：上游收到 0 个工具声明，模型回答「没有可用的工具」）。
+    //   advisors 仍经过 ChatClient，安全闸门不受影响。
+    NativeSpringAiChatModel.useTools(declarations(tools));
     try {
       ChatResponse response =
-          clientOf(model)
-              .prompt(new Prompt(springMessages(messages), options))
-              .call()
-              .chatResponse();
+          clientOf(model).prompt(new Prompt(springMessages(messages))).call().chatResponse();
       Generation generation =
           response == null || response.getResults().isEmpty() ? null : response.getResults().get(0);
       AssistantMessage output = generation == null ? null : generation.getOutput();
@@ -179,6 +177,8 @@ public class SpringAiChatAdapter {
           ErrorCode.UPSTREAM_UNAVAILABLE,
           "调用对话模型失败：" + e.getMessage(),
           "请确认对话模型服务可用（地址与密钥）；检索会退回原始问题继续，不会因此失败");
+    } finally {
+      NativeSpringAiChatModel.clearTools();
     }
   }
 
@@ -383,9 +383,26 @@ public class SpringAiChatAdapter {
       result.add(
           switch (message.role()) {
             case USER -> new UserMessage(message.content());
-            case ASSISTANT -> new AssistantMessage(message.content());
             // ★ tool 消息只在带工具的那一轮出现（`0.10.x` 半步 1）：Spring AI 要求用
             //   ToolResponseMessage 表达，否则上游收到的是一条普通文本、模型无法把它与调用配对。
+            //
+            // ★ 发起调用的 assistant 消息必须把 toolCalls 原样带出去 —— 上游按
+            //   「role=tool 是否紧跟在带 tool_calls 的 assistant 之后」校验，漏了这个字段就是
+            //   HTTP 400「Messages with role 'tool' must be a response to a preceding message
+            //   with 'tool_calls'」。单测里没有真的发 HTTP，所以只有在真栈上才会暴露。
+            case ASSISTANT ->
+                AssistantMessage.builder()
+                    .content(message.content() == null ? "" : message.content())
+                    .toolCalls(
+                        message.toolCalls() == null
+                            ? List.of()
+                            : message.toolCalls().stream()
+                                .map(
+                                    call ->
+                                        new AssistantMessage.ToolCall(
+                                            call.id(), "function", call.name(), call.arguments()))
+                                .toList())
+                    .build();
             case TOOL ->
                 ToolResponseMessage.builder()
                     .responses(

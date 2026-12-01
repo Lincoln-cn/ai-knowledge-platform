@@ -17,6 +17,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.Message;
@@ -58,6 +60,19 @@ import tools.jackson.databind.ObjectMapper;
  * toIterable()} 迭代，首帧在消费线程上读，块与块之间不攒。
  */
 final class NativeSpringAiChatModel implements ChatModel {
+
+  private static final Logger log = LoggerFactory.getLogger(NativeSpringAiChatModel.class);
+
+  /** 适配器在调用 ChatClient 之前把本次工具表交给它（理由见 {@link #toolCallbacks}）。 */
+  private static final ThreadLocal<List<ToolCallback>> PENDING_TOOLS = new ThreadLocal<>();
+
+  static void useTools(List<ToolCallback> tools) {
+    PENDING_TOOLS.set(tools);
+  }
+
+  static void clearTools() {
+    PENDING_TOOLS.remove();
+  }
 
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -261,6 +276,10 @@ final class NativeSpringAiChatModel implements ChatModel {
     body.put("model", baseModel);
     body.put("messages", messages);
     List<ToolCallback> toolCallbacks = toolCallbacks(prompt);
+    log.info(
+        "上游请求工具声明 {} 个（options={}）",
+        toolCallbacks.size(),
+        prompt.getOptions() == null ? "null" : prompt.getOptions().getClass().getSimpleName());
     if (!toolCallbacks.isEmpty()) {
       body.put("tools", toolCallbacks.stream().map(this::wireTool).toList());
       // ★ 只声明 auto：本仓没有"必须调某个工具"的场景，写死 auto 免得以后再猜该传什么
@@ -332,6 +351,15 @@ final class NativeSpringAiChatModel implements ChatModel {
 
   /** 本次调用的工具表：来自 {@code ChatClient} 放进的 {@link ToolCallingChatOptions}，没有就是空表。 */
   private static List<ToolCallback> toolCallbacks(Prompt prompt) {
+    // ★★ Spring AI 2.1.0 的 `ChatClient` 在 `call()` 里把请求级工具表合并成
+    //   `DefaultChatOptions`（实测 options=DefaultChatOptions），而它不实现
+    //   `ToolCallingChatOptions` ⇒ 自研 ChatModel 从 options 上永远读不到工具。
+    //   适配器于是用 ThreadLocal 显式交过来（同步调用、同一线程），这是"工具声明能被写进
+    //   请求体"的唯一通路；官方实现（OpenAiChatModel）内部走 ToolCallingManager，不存在这个问题。
+    List<ToolCallback> pending = PENDING_TOOLS.get();
+    if (pending != null) {
+      return pending;
+    }
     if (prompt.getOptions() instanceof ToolCallingChatOptions toolOptions) {
       List<ToolCallback> callbacks = toolOptions.getToolCallbacks();
       return callbacks == null ? List.of() : callbacks;

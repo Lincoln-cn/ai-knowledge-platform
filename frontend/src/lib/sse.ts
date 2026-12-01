@@ -8,7 +8,9 @@ import type {
   SourceRef,
   StreamDone,
   StreamHandle,
-  StreamMeta
+  StreamMeta,
+  ToolCallProgress,
+  ToolResultProgress
 } from '@/api/stream-types'
 import { HEARTBEAT_PREFIX, IDLE_TIMEOUT_MS } from '@/api/stream-types'
 
@@ -106,6 +108,13 @@ function emit(
       break
     case 'artifact':
       options.onArtifact?.(payload as unknown as Artifact)
+      break
+    case 'tool_call':
+      // `0.10.x` · S2：模型请求执行工具。过程态，不参与终态判定。
+      options.onToolCall?.(payload as unknown as ToolCallProgress)
+      break
+    case 'tool_result':
+      options.onToolResult?.(payload as unknown as ToolResultProgress)
       break
     case 'done':
       hooks.onServerDone(payload as unknown as StreamDone)

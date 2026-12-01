@@ -110,6 +110,21 @@
           </div>
 
           <!--
+            工具调用过程（`0.10.x` · S4）：只让「这一步在发生」可见，不挡正文。
+            ★ 过程态不落库，刷新后消失 —— 它不是"历史记录"，这里不做持久化承诺。
+          -->
+          <div v-if="stepsOf(msg).length" class="tool-steps">
+            <div v-for="step in stepsOf(msg)" :key="step.callId" class="tool-step">
+              <span class="tool-name">{{ step.toolName }}</span>
+              <span class="tool-status" :class="step.status.toLowerCase()">
+                {{ STEP_LABELS[step.status] }}
+              </span>
+              <span v-if="step.durationMs != null" class="num faint">{{ step.durationMs }}ms</span>
+              <span v-if="step.summary" class="tool-summary ellipsis">{{ step.summary }}</span>
+            </div>
+          </div>
+
+          <!--
             引用来源：空应用 / 无引用时不显示。
             ★ 开场白不显示引用区（#286）：它没经过检索，`refs` 恒为 null —— 这一条是显式的，
               不靠"refs 恰好为空"，否则以后有人给开场白塞引用就会静默渲染出一个来源块。
@@ -238,7 +253,7 @@ import { nextTick, ref, watch } from 'vue'
 import type { ChatAttachment, ChatMessage } from '@/api/conversations'
 import AnswerBody from './AnswerBody.vue'
 import EmptyArt from '@/components/EmptyArt.vue'
-import { formatBytes, isEmptyAnswer } from '../composables/useChatSession'
+import { formatBytes, isEmptyAnswer, type ToolStep } from '../composables/useChatSession'
 
 const props = defineProps<{
   messages: ChatMessage[]
@@ -287,6 +302,20 @@ const attsOf = (msg: ChatMessage): ChatAttachment[] =>
  */
 const noticeOf = (msg: ChatMessage): string | null =>
   (msg as ChatMessage & { refsNotice?: string | null }).refsNotice ?? null
+
+/** 工具调用过程态（`0.10.x` · S4）：同为本地扩展字段，契约里没有 */
+const stepsOf = (msg: ChatMessage): ToolStep[] =>
+  (msg as ChatMessage & { toolProgress?: ToolStep[] }).toolProgress ?? []
+
+/** 五态的人话；`CALLING` 是"已经请求、结果还没回" */
+const STEP_LABELS: Record<ToolStep['status'], string> = {
+  CALLING: '执行中',
+  SUCCEEDED: '已返回',
+  FAILED: '失败',
+  DENIED: '被拦下',
+  TIMEOUT: '超时',
+  CANCELLED: '已取消'
+}
 
 const isLast = (msg: ChatMessage) => msg.id === props.messages[props.messages.length - 1]?.id
 
@@ -590,6 +619,45 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   flex-direction: column;
   gap: var(--space-xs);
   max-width: var(--empty-copy-measure);
+}
+
+/* 工具调用过程（0.10.x）：一行一次调用；状态用文字，不靠颜色区分（色弱也读得懂） */
+.tool-steps {
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
+  border-left: 2px solid var(--line);
+  font-size: var(--text-2xs);
+}
+
+.tool-step {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.tool-name {
+  font-weight: 600;
+  color: var(--fg-2);
+}
+
+.tool-status {
+  color: var(--fg-3);
+}
+
+.tool-status.failed,
+.tool-status.denied,
+.tool-status.timeout,
+.tool-status.cancelled {
+  color: var(--danger);
+}
+
+.tool-summary {
+  color: var(--fg-3);
+  min-width: 0;
 }
 
 /* 引用角标条 */

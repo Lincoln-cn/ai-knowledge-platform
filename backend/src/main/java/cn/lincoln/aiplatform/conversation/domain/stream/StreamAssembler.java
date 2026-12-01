@@ -232,6 +232,23 @@ public final class StreamAssembler {
    *
    * @param chunk 增量文本（非空；空增量见 {@link StreamEvent.Delta}）
    */
+  /**
+   * 模型发起了一次工具调用（{@code 0.10.x} · S4）—— 产出 {@code tool_call}。
+   *
+   * <p>★ 配对判据：每个 {@code tool_call} 之后必须有一条同 {@code callId} 的 {@link #toolResult}。 由 {@code
+   * ToolLoop} 保证（包括"工具不存在""超时""被取消"也要有结果）， 测试见 {@code StreamAssemblerToolEventsTest}。
+   */
+  public synchronized void toolCall(StreamEvent.ToolCallEvent event) {
+    requireNotSettled("toolCall");
+    emitted.add(event);
+  }
+
+  /** 工具执行结果（与 {@link #toolCall} 同 {@code callId} 配对）。 */
+  public synchronized void toolResult(StreamEvent.ToolResultEvent event) {
+    requireNotSettled("toolResult");
+    emitted.add(event);
+  }
+
   public synchronized void delta(String chunk) {
     requireNotSettled("delta");
     // ★ 首字时刻只记一次（V113）：B4 量的就是"从提问到第一个字"，
