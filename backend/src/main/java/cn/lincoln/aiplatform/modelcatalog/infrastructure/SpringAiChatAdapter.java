@@ -16,6 +16,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -276,6 +277,15 @@ public class SpringAiChatAdapter {
           switch (message.role()) {
             case USER -> new UserMessage(message.content());
             case ASSISTANT -> new AssistantMessage(message.content());
+            // ★ tool 消息只在带工具的那一轮出现（`0.10.x` 半步 1）：Spring AI 要求用
+            //   ToolResponseMessage 表达，否则上游收到的是一条普通文本、模型无法把它与调用配对。
+            case TOOL ->
+                ToolResponseMessage.builder()
+                    .responses(
+                        List.of(
+                            new ToolResponseMessage.ToolResponse(
+                                message.toolCallId(), "tool", message.content())))
+                    .build();
           });
     }
     return result;

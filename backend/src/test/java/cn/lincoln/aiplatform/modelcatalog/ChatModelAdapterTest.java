@@ -17,7 +17,9 @@ import cn.lincoln.aiplatform.modelcatalog.infrastructure.ChatModelAdapter;
 import cn.lincoln.aiplatform.modelcatalog.infrastructure.ModelUpstreamResolver;
 import cn.lincoln.aiplatform.modelcatalog.infrastructure.UpstreamGateway;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
+import cn.lincoln.aiplatform.platform.model.ChatMessage;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
+import cn.lincoln.aiplatform.platform.model.ToolProvider;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -181,6 +183,27 @@ class ChatModelAdapterTest {
    * <p>第 2 个参数（{@code ApiKeyCipher}）传 {@code null}：夹具模型没有存 key， {@code decryptKey} 在 {@code
    * apiKeyCipher == null} 时直接返回 null，压根不会用到它。
    */
+  /**
+   * `0.10.x` 半步 1 · S2：带工具时兜底路径必须<strong>明确拒绝</strong>。
+   *
+   * <p>★ 静默退回无工具是这个项目最怕的形状：应用里配了工具，模型却看不见，而每一层都返回成功 —— 用户只会觉得"这个 Agent 不灵"，查不出原因。
+   */
+  @Test
+  void toolsOnFallbackPathAreRejectedExplicitly() {
+    Model model = chatModel(UUID.randomUUID());
+    ChatModelAdapter adapter = adapter(model);
+
+    assertThatThrownBy(
+            () ->
+                adapter.complete(
+                    model.id(),
+                    List.of(ChatMessage.user("算一下 17*23")),
+                    List.of(new ToolProvider.ToolSpec("calc", "算数", java.util.Map.of())),
+                    Duration.ofSeconds(5)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining("不支持工具调用");
+  }
+
   private ChatModelAdapter adapter(Model model) {
     when(upstream.resolve(model))
         .thenReturn(ResolvedUpstream.legacy(model.apiBase(), null, ProviderEgress.LOCAL));
