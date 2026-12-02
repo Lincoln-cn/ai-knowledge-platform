@@ -9,6 +9,8 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.model.ChatMessage;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
+import cn.lincoln.aiplatform.platform.model.LoopReply;
+import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -201,6 +203,34 @@ public class ChatModelAdapter implements ChatPort {
           "调用对话模型失败：" + e.getMessage(),
           "请确认对话模型服务可用（地址与密钥）；检索会退回原始问题继续，不会因此失败");
     }
+  }
+
+  /**
+   * 带工具声明的一次补全（`0.10.x` 半步 1 · S2）。
+   *
+   * <p>★ <strong>无工具时必须走老路径</strong>：直接委托 {@link #completeConversationWithUsage}，不在这里拼任何请求体 ——
+   * {@code NoToolCallingTest} 断言的是"真正上网的字节里不含 {@code tools}"，多绕一层就有机会把这条金丝雀弄红。
+   *
+   * <p>★ <strong>带工具时明确拒绝兜底路径</strong>：{@code UpstreamGateway} 的签名里根本没有 {@code tools} 参数，
+   * 静默退回等于"应用配了工具、模型却看不见"，而且每一层都返回成功 —— 这正是要防的静默失败。
+   */
+  @Override
+  public LoopReply complete(
+      UUID modelId, List<ChatMessage> messages, List<ToolSpec> tools, Duration timeout) {
+    Model model = requireChatModel(modelId);
+    if (tools == null || tools.isEmpty()) {
+      return LoopReply.text(completeConversationWithUsage(modelId, messages, timeout));
+    }
+    if (!springAi.enabled()) {
+      throw new BusinessException(
+          ErrorCode.UNSUPPORTED_FEATURE,
+          "兜底路径（advisor 链已关闭）不支持工具调用",
+          "请启用 app.chat.advisors.enabled=true 后重试；或关闭应用的 Agent 模式");
+    }
+    // ★ 带工具只走 ChatClient：工具声明要经过 advisor 链（安全闸门也得看见这次请求），
+    //   兜底网关没有 tools 参数，上面已经明确拒绝。
+    return springAi.completeWithTools(
+        upstream.resolve(model), model.baseModel(), messages, tools, null, timeout);
   }
 
   /**

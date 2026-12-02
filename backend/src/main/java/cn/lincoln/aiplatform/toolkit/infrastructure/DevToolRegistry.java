@@ -1,0 +1,103 @@
+package cn.lincoln.aiplatform.toolkit.infrastructure;
+
+import cn.lincoln.aiplatform.platform.access.ScopeFilter;
+import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
+import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
+import cn.lincoln.aiplatform.toolkit.ToolExecutor;
+import cn.lincoln.aiplatform.toolkit.ToolRegistry;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Component;
+
+/**
+ * 开发用的工具注册表（{@code 0.10.x} · S4，{@code 0.10.x} · 工具绑定后按登记表过滤）。
+ *
+ * <p>★ <strong>为什么用开关而不是"直接替换 Noop"</strong>：默认部署里"没有工具"必须是可读的读数 （`NoopToolRegistry`
+ * 的存在理由）；这个实现给每个会话挂 {@link EchoToolExecutor}、{@link SlowToolExecutor} 与 {@link
+ * PythonToolExecutor}，装上它等于"所有问答都允许模型调工具"。把它做成 <b>@Primary + 条件装配</b>，
+ * 好处是"开"与"关"只差一个配置，而"关"时的行为与今天逐字相同。
+ *
+ * <p>★ <strong>登记表与执行器是两层</strong>：执行器是代码里的实现，{@code tk_tool} 是"允许被放出"的名单。 这里按名单过滤 ——
+ * 管理端停用一个工具后，模型下一轮就看不到它，而不是"看得见但点了报错"。 名单**读不到**（旧库还没跑迁移）时按"全部放行"处理并留一条 warn：宁可保持旧行为，也不让问答悄悄失去工具。
+ *
+ * <p>★ <strong>权限维度今天仍恒放行</strong>：三个内置工具不碰业务数据；按应用绑定属于 {@code as_assistant_tool}（{@code
+ * ChatService} 在调用方线程过滤），真正的数据级过滤在接真工具时补。
+ */
+@Component
+@Primary
+@ConditionalOnProperty(name = "app.toolkit.dev-tools.enabled", havingValue = "true")
+public class DevToolRegistry implements ToolRegistry {
+
+  private static final Logger log = LoggerFactory.getLogger(DevToolRegistry.class);
+
+  private final List<ToolExecutor> executors =
+      List.of(new EchoToolExecutor(), new SlowToolExecutor(), new PythonToolExecutor());
+
+  private ToolCatalogPort catalog;
+
+  /** 装配时留一条读数：`app.toolkit.dev-tools.enabled=true` 到底有没有生效，看这一行。 */
+  public DevToolRegistry() {
+    log.info(
+        "开发工具注册表已装配：{}（开关 app.toolkit.dev-tools.enabled=true）",
+        executors.stream().map(ToolExecutor::name).toList());
+  }
+
+  /**
+   * 工具登记表（可空：单测与旧部署里没有它）。
+   *
+   * @param catalog 登记表
+   */
+  @Autowired(required = false)
+  public void setCatalog(ToolCatalogPort catalog) {
+    this.catalog = catalog;
+  }
+
+  @Override
+  public List<ToolSpec> visibleTools(UUID modelId, ScopeFilter scope) {
+    Set<String> enabled = enabledCodes();
+    if (enabled == null) {
+      return executors.stream().map(ToolExecutor::spec).toList();
+    }
+    return executors.stream()
+        .filter(e -> enabled.contains(e.name()))
+        .map(ToolExecutor::spec)
+        .toList();
+  }
+
+  @Override
+  public ToolExecutor resolve(String name, ScopeFilter scope) {
+    Set<String> enabled = enabledCodes();
+    if (enabled != null && !enabled.contains(name)) {
+      return null;
+    }
+    return executors.stream().filter(e -> e.name().equals(name)).findFirst().orElse(null);
+  }
+
+  /**
+   * 允许被放出的工具 code；{@code null} = 登记表读不到 ⇒ 调用方按"全部放行"。
+   *
+   * <p>★ 空集合与 null 的差别是语义：空集合 = 全部停用（谁也别想用），null = 不知道（保持旧行为）。
+   */
+  private Set<String> enabledCodes() {
+    if (catalog == null) {
+      return null;
+    }
+    try {
+      return catalog.entries().stream()
+          .filter(ToolCatalogPort.ToolEntry::enabled)
+          .map(ToolCatalogPort.ToolEntry::code)
+          .collect(Collectors.toSet());
+    } catch (DataAccessException e) {
+      log.warn("工具登记表不可读，按「全部放行」处理（迁移没跑？）：{}", e.getMessage());
+      return null;
+    }
+  }
+}

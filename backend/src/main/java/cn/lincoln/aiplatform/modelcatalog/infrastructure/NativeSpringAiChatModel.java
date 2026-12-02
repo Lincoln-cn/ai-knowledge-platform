@@ -17,13 +17,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -52,6 +60,19 @@ import tools.jackson.databind.ObjectMapper;
  * toIterable()} 迭代，首帧在消费线程上读，块与块之间不攒。
  */
 final class NativeSpringAiChatModel implements ChatModel {
+
+  private static final Logger log = LoggerFactory.getLogger(NativeSpringAiChatModel.class);
+
+  /** 适配器在调用 ChatClient 之前把本次工具表交给它（理由见 {@link #toolCallbacks}）。 */
+  private static final ThreadLocal<List<ToolCallback>> PENDING_TOOLS = new ThreadLocal<>();
+
+  static void useTools(List<ToolCallback> tools) {
+    PENDING_TOOLS.set(tools);
+  }
+
+  static void clearTools() {
+    PENDING_TOOLS.remove();
+  }
 
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -143,8 +164,14 @@ final class NativeSpringAiChatModel implements ChatModel {
     }
 
     JsonNode root = json.readTree(response.body());
-    JsonNode content = root.path("choices").path(0).path("message").path("content");
-    if (content.isMissingNode() || content.isNull() || content.asString().isEmpty()) {
+    JsonNode choice = root.path("choices").path(0);
+    JsonNode message = choice.path("message");
+    String finishReason = textOrNull(choice.path("finish_reason"));
+    String content = textOrNull(message.path("content"));
+    List<ToolCall> toolCalls = parseToolCalls(message.path("tool_calls"));
+    // ★ 只有"既没有正文、也没有工具调用、又不是被上游拦下"才算上游坏了。content_filter /
+    //   refusal 的空正文是上游给出的结论（S3 判据⑤），当错误抛会把"被拦"读成"连接失败"。
+    if (content.isEmpty() && toolCalls.isEmpty() && !endsWithoutContent(finishReason)) {
       throw new UpstreamGateway.UpstreamUnreachableException(
           "上游没有返回正文：" + abbreviate(response.body()));
     }
@@ -153,7 +180,8 @@ final class NativeSpringAiChatModel implements ChatModel {
       promptTokens = usage.path("prompt_tokens").asInt();
       completionTokens = usage.path("completion_tokens").asInt();
     }
-    return new ChatResponse(List.of(new Generation(new AssistantMessage(content.asString()))));
+    return new ChatResponse(
+        List.of(new Generation(assistant(content, toolCalls), generationMetadata(finishReason))));
   }
 
   /**
@@ -240,13 +268,23 @@ final class NativeSpringAiChatModel implements ChatModel {
    * NONE} 都不发 —— 把 {@code none} 发给一个始终思考的模型只会得到一个被忽略的字段，却让日志看起来"已经关了"。
    */
   private Map<String, Object> payload(Prompt prompt, boolean stream) {
-    List<Map<String, String>> messages = new ArrayList<>();
+    List<Map<String, Object>> messages = new ArrayList<>();
     for (Message message : prompt.getInstructions()) {
-      messages.add(Map.of("role", roleOf(message.getMessageType()), "content", message.getText()));
+      messages.add(wireMessage(message));
     }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("model", baseModel);
     body.put("messages", messages);
+    List<ToolCallback> toolCallbacks = toolCallbacks(prompt);
+    log.info(
+        "上游请求工具声明 {} 个（options={}）",
+        toolCallbacks.size(),
+        prompt.getOptions() == null ? "null" : prompt.getOptions().getClass().getSimpleName());
+    if (!toolCallbacks.isEmpty()) {
+      body.put("tools", toolCallbacks.stream().map(this::wireTool).toList());
+      // ★ 只声明 auto：本仓没有"必须调某个工具"的场景，写死 auto 免得以后再猜该传什么
+      body.put("tool_choice", "auto");
+    }
     body.put("stream", stream);
     if (stream) {
       // ★ 只有显式要求，OpenAI 兼容上游才在流末尾回 usage（#142）；不带这个字段时用量会恒为 0
@@ -266,6 +304,151 @@ final class NativeSpringAiChatModel implements ChatModel {
       body.put("reasoning_effort", reasoningEffort);
     }
     return body;
+  }
+
+  /**
+   * 一条消息在 OpenAI 兼容协议里的形状。
+   *
+   * <p>★ 工具调用涉及两种"不是普通文本"的消息，各自有一个必填字段，漏了上游会 400 或静默当普通文本：
+   *
+   * <ul>
+   *   <li>{@code role=tool} 的回复必须带 {@code tool_call_id}（配对请求里那次调用的 id）；
+   *   <li>发起调用的 assistant 消息必须带 {@code tool_calls}，其中 {@code arguments} 是 JSON 字符串。
+   * </ul>
+   */
+  private Map<String, Object> wireMessage(Message message) {
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put("role", roleOf(message.getMessageType()));
+    if (message instanceof ToolResponseMessage toolResponseMessage) {
+      ToolResponseMessage.ToolResponse response =
+          toolResponseMessage.getResponses().isEmpty()
+              ? new ToolResponseMessage.ToolResponse("", "", "")
+              : toolResponseMessage.getResponses().get(0);
+      wire.put("tool_call_id", response.id());
+      wire.put("content", response.responseData());
+      return wire;
+    }
+    wire.put("content", message.getText() == null ? "" : message.getText());
+    if (message instanceof AssistantMessage assistantMessage && assistantMessage.hasToolCalls()) {
+      wire.put(
+          "tool_calls",
+          assistantMessage.getToolCalls().stream()
+              .map(
+                  call -> {
+                    Map<String, Object> function = new LinkedHashMap<>();
+                    function.put("name", call.name());
+                    function.put("arguments", call.arguments());
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", call.id());
+                    item.put("type", call.type() == null ? "function" : call.type());
+                    item.put("function", function);
+                    return item;
+                  })
+              .toList());
+    }
+    return wire;
+  }
+
+  /** 本次调用的工具表：来自 {@code ChatClient} 放进的 {@link ToolCallingChatOptions}，没有就是空表。 */
+  private static List<ToolCallback> toolCallbacks(Prompt prompt) {
+    // ★★ Spring AI 2.1.0 的 `ChatClient` 在 `call()` 里把请求级工具表合并成
+    //   `DefaultChatOptions`（实测 options=DefaultChatOptions），而它不实现
+    //   `ToolCallingChatOptions` ⇒ 自研 ChatModel 从 options 上永远读不到工具。
+    //   适配器于是用 ThreadLocal 显式交过来（同步调用、同一线程），这是"工具声明能被写进
+    //   请求体"的唯一通路；官方实现（OpenAiChatModel）内部走 ToolCallingManager，不存在这个问题。
+    List<ToolCallback> pending = PENDING_TOOLS.get();
+    if (pending != null) {
+      return pending;
+    }
+    if (prompt.getOptions() instanceof ToolCallingChatOptions toolOptions) {
+      List<ToolCallback> callbacks = toolOptions.getToolCallbacks();
+      return callbacks == null ? List.of() : callbacks;
+    }
+    return List.of();
+  }
+
+  /** 一个工具的声明。{@code inputSchema} 是 JSON 字符串，直接解析成节点塞进去（不二次编码）。 */
+  private Map<String, Object> wireTool(ToolCallback callback) {
+    ToolDefinition definition = callback.getToolDefinition();
+    Map<String, Object> function = new LinkedHashMap<>();
+    function.put("name", definition.name());
+    function.put("description", definition.description() == null ? "" : definition.description());
+    function.put("parameters", parseSchema(definition.inputSchema()));
+    Map<String, Object> tool = new LinkedHashMap<>();
+    tool.put("type", "function");
+    tool.put("function", function);
+    return tool;
+  }
+
+  private JsonNode parseSchema(String schema) {
+    if (schema == null || schema.isBlank()) {
+      return json.getNodeFactory().objectNode().put("type", "object");
+    }
+    try {
+      return json.readTree(schema);
+    } catch (RuntimeException e) {
+      // 声明坏掉不该把整次调用打挂：给一个空对象参数表，上游会按"没有参数"处理
+      return json.getNodeFactory().objectNode().put("type", "object");
+    }
+  }
+
+  /**
+   * 解析协议里的 {@code tool_calls} 数组（非流式的完整数组、流式的增量数组走的是同一个形状）。
+   *
+   * <p>★ 流式增量里 {@code id}/{@code name} 通常只出现在第一帧，{@code arguments} 是分片 —— 这里原样带出， 由 {@code
+   * ChatClient} 的聚合器拼，不在这里做合并（合并规则属于 Spring AI，不属于传输层）。
+   */
+  private static List<ToolCall> parseToolCalls(JsonNode array) {
+    if (!array.isArray() || array.isEmpty()) {
+      return List.of();
+    }
+    List<ToolCall> calls = new ArrayList<>();
+    for (JsonNode node : array) {
+      JsonNode function = node.path("function");
+      String arguments =
+          function.path("arguments").isString()
+              ? function.path("arguments").asString()
+              : function.path("arguments").toString();
+      calls.add(
+          new ToolCall(
+              textOrNull(node.path("id")),
+              textOrNull(node.path("type")).isEmpty() ? "function" : textOrNull(node.path("type")),
+              textOrNull(function.path("name")),
+              arguments));
+    }
+    return calls;
+  }
+
+  private static AssistantMessage assistant(String content, List<ToolCall> toolCalls) {
+    return AssistantMessage.builder()
+        .content(content == null ? "" : content)
+        .toolCalls(toolCalls)
+        .build();
+  }
+
+  /** {@code finish_reason} 原值进 metadata：上层（ChatClient / 应用）靠它判断"答完了还是被拦了"。 */
+  private static ChatGenerationMetadata generationMetadata(String finishReason) {
+    ChatGenerationMetadata.Builder builder = ChatGenerationMetadata.builder();
+    if (finishReason != null && !finishReason.isBlank()) {
+      builder.finishReason(finishReason);
+    }
+    return builder.build();
+  }
+
+  /**
+   * 上游"没有正文但这是结论"的几种收尾：被内容过滤拦下、模型拒答、交出工具调用。
+   *
+   * <p>★ 其余情况（{@code stop} / {@code length} 且没有正文）仍然是上游异常 —— 保持 0.8.3 那条判据， 免得把真的空响应读成正常。
+   */
+  private static boolean endsWithoutContent(String finishReason) {
+    return "content_filter".equals(finishReason)
+        || "refusal".equals(finishReason)
+        || "tool_calls".equals(finishReason)
+        || "function_call".equals(finishReason);
+  }
+
+  private static String textOrNull(JsonNode node) {
+    return node != null && node.isString() ? node.asString() : "";
   }
 
   /**
@@ -344,10 +527,23 @@ final class NativeSpringAiChatModel implements ChatModel {
               completionTokens = completion.asInt();
             }
           }
-          JsonNode content = chunk.path("choices").path(0).path("delta").path("content");
-          if (content.isString() && !content.asString().isEmpty()) {
+          JsonNode choice = chunk.path("choices").path(0);
+          JsonNode delta = choice.path("delta");
+          String finishReason = textOrNull(choice.path("finish_reason"));
+          String content = textOrNull(delta.path("content"));
+          List<ToolCall> toolCalls = parseToolCalls(delta.path("tool_calls"));
+          if (!content.isEmpty() || !toolCalls.isEmpty()) {
             return new ChatResponse(
-                List.of(new Generation(new AssistantMessage(content.asString()))));
+                List.of(
+                    new Generation(
+                        assistant(content, toolCalls), generationMetadata(finishReason))));
+          }
+          if (finishReason != null && !finishReason.isBlank()) {
+            // ★ 收尾帧也要交出去：finish_reason（例如 content_filter）只在帧上出现一次，
+            //   吞掉它等于让上层永远看不到"被拦了"
+            return new ChatResponse(
+                List.of(
+                    new Generation(assistant("", List.of()), generationMetadata(finishReason))));
           }
         }
         close();

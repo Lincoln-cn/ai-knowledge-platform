@@ -49,8 +49,8 @@ class ModuleBoundaryTest {
    * {@code @ApplicationModule}， 那个包会从模块视图里消失，{@code verify()} 反而更容易通过。 这条断言把"12 个模块一个都不少"摆到明面上。
    */
   @Test
-  void 十二个模块必须全部被识别() {
-    assertThat(MODULES.stream()).as("模块数不对 ⇒ 有 package-info 没被识别成模块，此时 verify() 的绿是假绿").hasSize(12);
+  void 十三个模块必须全部被识别() {
+    assertThat(MODULES.stream()).as("模块数不对 ⇒ 有 package-info 没被识别成模块，此时 verify() 的绿是假绿").hasSize(13);
 
     List.of(
             "platform",
@@ -62,6 +62,7 @@ class ModuleBoundaryTest {
             "retrieval",
             "assistant",
             "conversation",
+            "toolkit",
             "feedback",
             "analytics",
             "workflow")
@@ -85,6 +86,26 @@ class ModuleBoundaryTest {
   }
 
   /**
+   * 工具执行（toolkit）不得依赖三条业务模块：问答 / 助手 / 模型目录。
+   *
+   * <p>★ 方向来自 {@code 01 §三.1}：{@code toolkit} 是"被问答调用"的一侧（{@code conversation → toolkit}），
+   * 反向依赖意味着分层塌了。它与 {@code modelcatalog} 之间也必须单向 —— 转换器在 {@code modelcatalog}， 它只依赖 {@code platform}
+   * 的 {@code ToolSpec}，不需要反过来让 {@code toolkit} 看见模型目录的内部类型。
+   */
+  @Test
+  void 闸门_工具执行不得依赖问答或助手() {
+    toolkitMustNotDependOnBusinessModules("cn.lincoln.aiplatform").check(APP_CLASSES);
+  }
+
+  @Test
+  void 金丝雀_工具闸门必须抓到故意越界的样本() {
+    assertThatThrownBy(
+            () -> toolkitMustNotDependOnBusinessModules("canaryfixture").check(CANARY_CLASSES))
+        .as("坏样本没被拦下 ⇒ 工具侧闸门已失效。这时 toolkit 的绿说明不了任何事")
+        .isInstanceOf(AssertionError.class);
+  }
+
+  /**
    * L3（检索）不得依赖 L4（问答）。方向来自 {@code 01 §三.1} 的分层图， 被依赖的是"调用者"—— 反向依赖意味着分层塌了。
    *
    * @param basePackage 命名空间前缀。同一个规则跑在两个空间上：应用代码必须过，样本必须不过。
@@ -96,5 +117,22 @@ class ModuleBoundaryTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(basePackage + ".conversation..");
+  }
+
+  /**
+   * 工具执行（toolkit）不得依赖业务模块。三条边一起钉：问答（调用者）、助手（应用定义）、模型目录（上游实现）。
+   *
+   * @param basePackage 命名空间前缀。同一个规则跑在两个空间上：应用代码必须过，样本必须不过。
+   */
+  private static ArchRule toolkitMustNotDependOnBusinessModules(String basePackage) {
+    return noClasses()
+        .that()
+        .resideInAPackage(basePackage + ".toolkit..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            basePackage + ".conversation..",
+            basePackage + ".assistant..",
+            basePackage + ".modelcatalog..");
   }
 }

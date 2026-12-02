@@ -28,6 +28,12 @@ public enum EventKind {
   /** 逐字增量。 */
   DELTA("delta"),
 
+  /** 一次工具调用（执行中）：模型发起的 {@code tool_calls} 里的每一条。 */
+  TOOL_CALL("tool_call"),
+
+  /** 一次工具的执行结果（每个调用一条；正文过长时截断并带 {@code truncated}）。 */
+  TOOL_RESULT("tool_result"),
+
   /** 结构化产物（当前为 suggestions）—— 契约里有，本批不产出（V1.1）。 */
   ARTIFACT("artifact"),
 

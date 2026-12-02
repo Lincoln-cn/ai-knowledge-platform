@@ -64,7 +64,10 @@ class AuditActionSurfaceTest {
           //   把它并进 rule.change 就等于"最危险的那次改动只能从一堆规则变更里翻出来"。
           "guard.rule.change",
           "guard.settings.change",
-          "guard.block");
+          "guard.block",
+          // ★ 2026-12-02（0.10.x · S5）：工具调用只写终态一条。与 `tk_tool_invocation` 的分工是
+          //   "状态机记过程、审计记结论" —— 两段都进审计会让同一个 callId 出现两次。
+          "tool.invoke");
 
   /** 读侧实现类：它们一旦依赖 `AuditLogPort`，就说明读侧审计已经接了，而 §7.4 说的是没接。 */
   private static final List<String> READ_SIDE_CLASSES =

@@ -141,6 +141,85 @@ public sealed interface StreamEvent {
   }
 
   /**
+   * 一次工具调用（{@code 0.10.x} · S4 的工具循环）。
+   *
+   * <p>★ 它在 wire 上<strong>先于</strong>这次的 {@link ToolResultEvent}，且每个 {@code callId} 恰好出现一次 ——
+   * 前端靠这个顺序把"执行中"的格子换到"结果"格子里。执行很久的工具靠 {@code tool_progress} 心跳维活，
+   * 那是传输层的事，<strong>不进</strong>事件序列（计划里"重放仍能看到它们"指的就是这两种事件本身）。
+   *
+   * @param callId 模型给的调用 id（与 {@code toolResult} 配对，也与审计、产物三处共用）
+   * @param toolName 工具名（与 {@code ToolProvider.ToolSpec#name()} 逐字相同）
+   * @param args 模型给的实参（原始 JSON 字符串，超长时由写出层截断）
+   * @param seq 本轮内的序号（从 0 起；同一条流里便于前端对齐）
+   */
+  record ToolCallEvent(String callId, String toolName, String args, int seq)
+      implements StreamEvent {
+
+    public ToolCallEvent {
+      if (callId == null || callId.isBlank()) {
+        throw new IllegalArgumentException("tool_call 的 callId 不能为空 —— 结果帧要靠它配对");
+      }
+      if (toolName == null || toolName.isBlank()) {
+        throw new IllegalArgumentException("tool_call 的 toolName 不能为空");
+      }
+      args = args == null ? "" : args;
+      if (seq < 0) {
+        throw new IllegalArgumentException("tool_call 的 seq 不能为负：" + seq);
+      }
+    }
+
+    @Override
+    public EventKind kind() {
+      return EventKind.TOOL_CALL;
+    }
+  }
+
+  /**
+   * 一次工具的执行结果。
+   *
+   * <p>★ <strong>每个 {@code tool_call} 都必须有一条结果帧</strong>，包括"工具不存在""超时""被取消"——
+   * 少一条就是前端那个格子永远停在"执行中"，而这正是本项目头号病（静默失败）的形状。
+   *
+   * @param callId 与 {@link ToolCallEvent#callId()} 相同的调用 id
+   * @param toolName 工具名
+   * @param status 终态（{@code SUCCEEDED} / {@code FAILED} / {@code TIMEOUT} / {@code CANCELLED} /
+   *     {@code LAUNCH_FAILED} / {@code NOT_FOUND}）
+   * @param content 给模型看的结果文本（失败时是可读原因）
+   * @param truncated 结果文本是否被截断（前端据此提示"只显示了前 N 字"）
+   * @param durationMs 真实耗时（超时也是真实耗时）
+   */
+  record ToolResultEvent(
+      String callId,
+      String toolName,
+      String status,
+      String content,
+      boolean truncated,
+      long durationMs)
+      implements StreamEvent {
+
+    public ToolResultEvent {
+      if (callId == null || callId.isBlank()) {
+        throw new IllegalArgumentException("tool_result 的 callId 不能为空");
+      }
+      if (toolName == null || toolName.isBlank()) {
+        throw new IllegalArgumentException("tool_result 的 toolName 不能为空");
+      }
+      if (status == null || status.isBlank()) {
+        throw new IllegalArgumentException("tool_result 的 status 不能为空 —— 前端靠它决定格子颜色");
+      }
+      content = content == null ? "" : content;
+      if (durationMs < 0) {
+        throw new IllegalArgumentException("tool_result 的 durationMs 不能为负：" + durationMs);
+      }
+    }
+
+    @Override
+    public EventKind kind() {
+      return EventKind.TOOL_RESULT;
+    }
+  }
+
+  /**
    * 终态收尾（契约的 {@code done} 事件）—— 字段与 {@code StreamDone} <strong>逐字一致</strong>。
    *
    * <p>★ 一条流里<strong>恰好一条</strong> {@code done}。它的唯一出口是 {@link StreamAssembler#finish}。

@@ -80,6 +80,11 @@ export const ErrorCode = {
    * 混进 400 会让人去改一个根本没错的入参。
    */
   UPSTREAM_UNAVAILABLE: 2002,
+  /**
+   * 当前部署形态不支持这个能力（0.10.x 半步 1 引入）。
+   * ★ 与 400 分开：请求本身是对的，用户不该改它 —— 换一条路径（启用 advisor 链）或换应用模式就能用。
+   */
+  UNSUPPORTED_FEATURE: 2003,
   /** 知识库已有向量化内容，向量模型被锁定（KB-I4） */
   EMBEDDING_LOCKED: 3001,
   /** 分段超长（SEG-I1） */

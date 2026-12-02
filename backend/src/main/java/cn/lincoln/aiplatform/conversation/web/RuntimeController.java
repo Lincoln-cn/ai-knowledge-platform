@@ -1,0 +1,60 @@
+package cn.lincoln.aiplatform.conversation.web;
+
+import cn.lincoln.aiplatform.platform.web.ApiResponse;
+import cn.lincoln.aiplatform.toolkit.ToolRuntimeQueryPort;
+import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 运行时状态读数（{@code 0.10.x} · S6）。
+ *
+ * <p>★ 它是只读的，且与业务链路<strong>没有执行关系</strong>：工具跑在问答链路里，这里只回答"跑过什么"。
+ * 因此它单独一个端点、单独一个权限点（运营看板），用户即使没有工具权限也能看到「有过几次调用」—— 但看不到正文与产物内容（正文带工具输出，产物下载另走归属校验）。
+ *
+ * <p>权限：{@code dashboard:view}。与运营看板同权：它是运营读数，不是业务操作。
+ */
+@RestController
+@RequestMapping("/api/v1/ops/runtime")
+public class RuntimeController {
+
+  private final ToolRuntimeQueryPort runtime;
+
+  public RuntimeController(ToolRuntimeQueryPort runtime) {
+    this.runtime = runtime;
+  }
+
+  /**
+   * 一次读全：汇总 + 最近调用 + 最近产物。
+   *
+   * <p>分页不做：状态页是"看最近发生了什么"，条数上限 200 足够；真需要翻历史时再按会话维度做。
+   *
+   * @param limit 最近多少条（夹到 1–200）
+   * @return 汇总、调用列表、产物列表
+   */
+  @GetMapping
+  @PreAuthorize("hasAuthority('dashboard:view')")
+  public ApiResponse<RuntimeView> load(@RequestParam(defaultValue = "50") int limit) {
+    int safeLimit = Math.max(1, Math.min(200, limit));
+    return ApiResponse.ok(
+        new RuntimeView(
+            runtime.summary(),
+            runtime.recentInvocations(safeLimit),
+            runtime.recentArtifacts(safeLimit)));
+  }
+
+  /**
+   * 状态页的返回体。
+   *
+   * @param summary 汇总
+   * @param invocations 最近的工具调用
+   * @param artifacts 最近的产物
+   */
+  public record RuntimeView(
+      ToolRuntimeQueryPort.Summary summary,
+      List<ToolRuntimeQueryPort.ToolInvocationRow> invocations,
+      List<ToolRuntimeQueryPort.ArtifactRow> artifacts) {}
+}

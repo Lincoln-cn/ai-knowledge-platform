@@ -1,6 +1,7 @@
 package cn.lincoln.aiplatform.platform.model;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -131,6 +132,26 @@ public interface ChatPort {
     }
     throw new IllegalStateException(
         "这个 ChatPort 实现不支持采样参数：这次调用带了 " + params.keySet() + "，但它只实现了三参 complete");
+  }
+
+  /**
+   * 带工具声明的一次补全（`0.10.x` 半步 1 · S2）。
+   *
+   * <p>★ 为什么另开一个重载、而不是把 {@code tools} 塞进 {@link #completeConversation}：后者的返回类型 （{@code String} /
+   * {@link Completion}）装不下 {@code tool_calls} —— 模型只发起调用时正文为空， 字符串返回值会把"它要调工具"表达成"它没说话"。
+   *
+   * <p>★ <strong>默认实现明确抛，不静默退回无工具</strong>：静默退回的后果是"应用里配了工具、模型却看不见"， 而且每一层都返回成功 —— 那正是 {@code
+   * silent-failure} 的形状。生产实现（{@code ChatModelAdapter}）覆盖本方法。
+   *
+   * @param tools 这次允许模型声明的工具；空表 = 不启用工具（调用方应改走 {@link #completeConversationWithUsage}）
+   * @return 正文、工具调用、结束原因与用量
+   */
+  default LoopReply complete(
+      UUID modelId,
+      List<ChatMessage> messages,
+      List<ToolProvider.ToolSpec> tools,
+      Duration timeout) {
+    throw new IllegalStateException("这个 ChatPort 实现不支持工具调用：它只实现了三参 complete");
   }
 
   /**

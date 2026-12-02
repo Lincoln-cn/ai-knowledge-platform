@@ -1,0 +1,90 @@
+package cn.lincoln.aiplatform.toolkit;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 工具运行读数（{@code 0.10.x} · S6 的只读侧）。
+ *
+ * <p>★ 为什么单独一个端口、而不是让页面层直接注入 {@code JdbcTemplate}：读的人只想问「最近跑了什么、 成功几笔、产物在哪」，而表结构（{@code
+ * tk_tool_invocation} / {@code tk_artifact}）是 toolkit 模块的 内部形状 —— 调用方依赖接口，表怎么改都只影响这个实现。
+ *
+ * <p>本端口只读：运行读数属于观测，不该反向成为写路径。
+ */
+public interface ToolRuntimeQueryPort {
+
+  /**
+   * 汇总读数。
+   *
+   * @return 总数、成功、失败（含超时/取消/起不来）、执行中、产物数
+   */
+  Summary summary();
+
+  /**
+   * 最近的工具调用。
+   *
+   * @param limit 条数（调用方负责夹到 1–200）
+   * @return 时间倒序
+   */
+  List<ToolInvocationRow> recentInvocations(int limit);
+
+  /**
+   * 最近的产物。
+   *
+   * @param limit 条数（调用方负责夹到 1–200）
+   * @return 时间倒序
+   */
+  List<ArtifactRow> recentArtifacts(int limit);
+
+  /**
+   * 汇总。
+   *
+   * @param total 总调用数
+   * @param succeeded 成功
+   * @param failed 失败（FAILED / TIMEOUT / CANCELLED / LAUNCH_FAILED）
+   * @param running 执行中
+   * @param artifacts 产物数
+   */
+  record Summary(long total, long succeeded, long failed, long running, long artifacts) {}
+
+  /**
+   * 一条工具调用。
+   *
+   * @param id 调用主键
+   * @param conversationId 所属会话
+   * @param toolName 工具名
+   * @param status 六态之一
+   * @param resultText 结果正文（失败时是错误说明）
+   * @param errorCode 失败码（成功为空）
+   * @param durationMs 耗时（执行中为空）
+   * @param startedAt 发起时间
+   */
+  record ToolInvocationRow(
+      UUID id,
+      UUID conversationId,
+      String toolName,
+      String status,
+      String resultText,
+      String errorCode,
+      Long durationMs,
+      Instant startedAt) {}
+
+  /**
+   * 一个产物。
+   *
+   * @param id 产物主键
+   * @param conversationId 所属会话（下载时按它校验归属）
+   * @param name 文件名
+   * @param mediaType 媒体类型
+   * @param sizeBytes 字节数
+   * @param createdAt 落库时间
+   */
+  record ArtifactRow(
+      UUID id,
+      UUID conversationId,
+      String name,
+      String mediaType,
+      long sizeBytes,
+      Instant createdAt) {}
+}

@@ -1,0 +1,118 @@
+package cn.lincoln.aiplatform.assistant.application;
+
+import cn.lincoln.aiplatform.platform.domain.BusinessException;
+import cn.lincoln.aiplatform.platform.domain.ErrorCode;
+import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 应用的工具绑定（{@code 0.10.x} · S7）。
+ *
+ * <p>★ 读写在两张表上：{@code tk_tool}（平台登记了哪些工具）与 {@code as_assistant_tool} （这个应用允许哪几件）。语义只有一句：<strong>有行
+ * = 只允许这些；无行 = 不挂工具</strong>。 所以"保存空列表"是合法且明确的 —— 它意味着这个应用不再给模型任何工具，而不是"回到默认"。
+ *
+ * <p>★ 校验放在这里而不是库里：{@code tool_code} 是字符串而不是外键（工具登记是平台级、可能先于应用存在， 反过来也允许应用绑定一个"稍后才会被重新启用"的工具 ——
+ * 但今天所有 code 必须已在 {@code tk_tool} 里）， 因此写之前必须逐个核对存在性与 {@code enabled}。
+ */
+@Service
+public class AssistantToolService {
+
+  private final JdbcTemplate jdbc;
+  private final ToolCatalogPort catalog;
+
+  public AssistantToolService(JdbcTemplate jdbc, ToolCatalogPort catalog) {
+    this.jdbc = jdbc;
+    this.catalog = catalog;
+  }
+
+  /** 平台有哪些工具（含停用的），以及这个应用绑了哪些。 */
+  public View view(UUID assistantId) {
+    requireAssistant(assistantId);
+    Set<String> bound = bound(assistantId);
+    List<Available> available =
+        catalog.entries().stream()
+            .map(
+                e ->
+                    new Available(
+                        e.code(), e.name(), e.description(), e.enabled(), bound.contains(e.code())))
+            .toList();
+    return new View(available, bound);
+  }
+
+  /**
+   * 全量替换绑定（空列表 = 一件都不给）。
+   *
+   * @param assistantId 应用 id
+   * @param codes 工具 code 列表（去重；null 视为空）
+   * @return 保存后的绑定
+   */
+  @Transactional
+  public Set<String> bind(UUID assistantId, List<String> codes) {
+    requireAssistant(assistantId);
+    List<String> wanted =
+        codes == null
+            ? List.of()
+            : codes.stream().filter(c -> c != null && !c.isBlank()).distinct().toList();
+    Set<String> known =
+        catalog.entries().stream()
+            .filter(ToolCatalogPort.ToolEntry::enabled)
+            .map(ToolCatalogPort.ToolEntry::code)
+            .collect(java.util.stream.Collectors.toSet());
+    List<String> unknown = wanted.stream().filter(c -> !known.contains(c)).toList();
+    if (!unknown.isEmpty()) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST, "这些工具不存在或已停用：" + String.join("、", unknown), "刷新工具列表后重试");
+    }
+    jdbc.update("delete from as_assistant_tool where assistant_id = ?", assistantId);
+    for (String code : wanted) {
+      jdbc.update(
+          "insert into as_assistant_tool (assistant_id, tool_code) values (?, ?)",
+          assistantId,
+          code);
+    }
+    return Set.copyOf(wanted);
+  }
+
+  /** 已绑定的 code。 */
+  public Set<String> bound(UUID assistantId) {
+    return Set.copyOf(
+        jdbc.queryForList(
+            "select tool_code from as_assistant_tool where assistant_id = ? and enabled",
+            String.class,
+            assistantId));
+  }
+
+  private void requireAssistant(UUID assistantId) {
+    Integer count =
+        jdbc.queryForObject(
+            "select count(*) from as_assistant where id = ?", Integer.class, assistantId);
+    if (count == null || count == 0) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, "应用不存在", "确认应用是否已删除");
+    }
+  }
+
+  /**
+   * 工具视图。
+   *
+   * @param available 平台工具（带"这个应用绑没绑"）
+   * @param bound 这个应用绑定的 code
+   */
+  public record View(List<Available> available, Set<String> bound) {}
+
+  /**
+   * 一件可用工具。
+   *
+   * @param code 稳定标识
+   * @param name 显示名
+   * @param description 说明
+   * @param enabled 平台是否启用
+   * @param bound 这个应用是否绑定
+   */
+  public record Available(
+      String code, String name, String description, boolean enabled, boolean bound) {}
+}

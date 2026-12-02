@@ -249,7 +249,20 @@ class ContractDriftTest {
           //      并在 api/** 里写成 url 字面量），或者前端改成"先取元数据、再走独立字节通道"，
           //      **这一条必须从这里删掉** —— 那时两侧都能对账，留着它就是给这条路径开一个
           //      "永远不必再对账"的后门。
-          "/complaints/attachments/{*}");
+          "/complaints/attachments/{*}",
+          // ★ 工具产物下载（0.10.x · S5）—— 后端有、api/** 的 url 字面量里没有，而它只能这样。
+          //
+          //   ① 为什么是例外：返回的是**原始字节**（blob），与投诉附件下载同一形态 ——
+          //      契约层的 request<T>() 是 axios JSON 封装，把字节塞进去会被当 JSON 解析，
+          //      下载到 0 字节文件且不报错。前端走 fetch 直取（S6 的产物列表会给它入口）。
+          //
+          //   ② 真源在哪：conversation/web/ArtifactController 的
+          //      @GetMapping("/{conversationId}/artifacts/{artifactId}")（类级 /api/v1/conversations）；
+          //      服务 = ArtifactService#load（会话本人 + 产物归属双校验，看不见一律 404）。
+          //
+          //   ③ ★ 触发条件（防黑洞）：一旦 `request()` 长出能取字节的通道（responseType: 'blob'
+          //      并在 api/** 里写成 url 字面量），**这一条必须从这里删掉**。
+          "/conversations/{*}/artifacts/{*}");
 
   /**
    * {@code request({ method: 'GET', url: '/x' })} 的选项对象起始 —— 锚定左花括号。

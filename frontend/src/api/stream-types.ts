@@ -254,10 +254,44 @@ export interface ChatStreamOptions {
   onDone?: (result: StreamDone) => void
   onError?: (reason: string, hint?: string) => void
   /**
+   * 模型请求执行一个工具（`0.10.x` · S2 事件 `tool_call`）。
+   *
+   * ★ 执行是后端同步做的，前端只负责「让人看见这一步在发生」—— 它不是授权，
+   *   真正的权限闸门在注册表的可见集与 executor 那一侧（`ToolLoop` 的判据）。
+   */
+  onToolCall?: (call: ToolCallProgress) => void
+  /**
+   * 工具执行结束（`0.10.x` · S2 事件 `tool_result`）。
+   *
+   * ★ 失败不是异常：`status` 除了 SUCCEEDED 之外的值都是"这条工具没成"，界面据此显示原因，
+   *   而这一轮对话本身仍然可以正常收尾（`ToolLoop` 的失败口径）。
+   */
+  onToolResult?: (result: ToolResultProgress) => void
+  /**
    * 传输层心跳（`: keep-alive` 注释帧）。收到即回调；业务层通常忽略。
    * 有它才谈得上「心跳帧被真的发出」可被观测/断言（见 mock/stream.ts）。
    */
   onHeartbeat?: () => void
+}
+
+/** 工具调用的过程态：只活在本次流式过程中，不落库（历史回读看不到它） */
+export interface ToolCallProgress {
+  callId: string
+  toolName: string
+  /** 参数 JSON 原文；界面上用它说清"它打算做什么" */
+  args: string
+  seq: number
+}
+
+/** 工具结果的过程态 */
+export interface ToolResultProgress {
+  callId: string
+  toolName: string
+  /** `SUCCEEDED` / `FAILED` / `DENIED` / `TIMEOUT` / `CANCELLED`（后端五态原样透传） */
+  status: string
+  content: string
+  truncated: boolean
+  durationMs: number
 }
 
 export interface StreamHandle {
