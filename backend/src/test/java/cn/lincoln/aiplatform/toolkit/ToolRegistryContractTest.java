@@ -24,15 +24,21 @@ class ToolRegistryContractTest {
 
   private final ToolRegistry registry = new NoopToolRegistry();
 
+  /**
+   * 骨架阶段没有可见工具：空表才意味着上游请求体里不会出现 tools 键（不是空数组）。
+   *
+   * <p>★ 方法名必须是 ASCII（{@code TestNamingConventionTest}）：中文的「为什么」写进本 javadoc。
+   */
   @Test
-  void 今天没有任何可见工具() {
+  void noVisibleToolsToday() {
     assertThat(registry.visibleTools(UUID.randomUUID(), scopeOf(ClassificationLevel.CONFIDENTIAL)))
         .as("骨架阶段必须是空表：空表才意味着上游请求体里不会出现 tools 键（不是空数组）")
         .isEmpty();
   }
 
+  /** 看不见的工具名解析不到 ⇒ null（上层映射 404，不是 403）。 */
   @Test
-  void 今天任何工具名都解析不到() {
+  void noToolNameResolvesToday() {
     assertThat(registry.resolve("calc", scopeOf(ClassificationLevel.CONFIDENTIAL)))
         .as("看不见 ⇒ null（上层映射 404，不是 403）")
         .isNull();
