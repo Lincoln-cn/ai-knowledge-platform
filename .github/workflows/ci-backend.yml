@@ -216,6 +216,11 @@ jobs:
         #   ★ 这是「三方地址不一致」的第五处：桩起的端口 / 探活的端口 / **被测代码连的端口**。
         env:
           AI_BASE_URL: http://localhost:11999/v1
+          # ★ 整包 1990 例、123 个测试类各起一个 PG 容器；runner 上出现过「容器刚起端口就 refused」
+          #   （2026-12-03：EntityDictionaryWebConfigTest 上下文加载 41 秒后失败）。
+          #   PostgresImage.container() 已 withReuse(true)，这里开启复用开关才生效 —— 同配置容器在
+          #   一轮 verify 内只起一次，起停竞态随之消失。不开启时该行是空操作，不会共享数据。
+          TESTCONTAINERS_REUSE_ENABLE: 'true'
         run: mvn -B verify
 
       # ★ 零用例闸门：`Tests run: 0` 与「没有 `Tests run:` 行」一律按失败处理（Issue #53 / #50）。

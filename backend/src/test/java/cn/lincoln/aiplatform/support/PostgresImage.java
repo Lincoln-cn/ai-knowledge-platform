@@ -61,8 +61,15 @@ public final class PostgresImage {
     // ★ 用裸类型：本版 Testcontainers（1.21.3）的 `org.testcontainers.postgresql.PostgreSQLContainer`
     //   不接受类型参数（`PostgreSQLContainer<?>` 会编译不过）；而原有 19 处调用点声明的也是裸类型，
     //   保持一致、改动最小。
+    // ★★ `withReuse(true)`（2026-12-03）：整包 1990 例里 123 个类各 new 一个容器，CI runner 上出现过
+    //   「容器刚起、端口就 refused」的偶发（`EntityDictionaryWebConfigTest` 的上下文加载 41 秒后失败，
+    //   日志是 `Connection to localhost:32807 refused`）。同一配置的容器在 JVM 内复用后，这类
+    //   "起停竞态"降到一次。CI 必须在 job 里设 `TESTCONTAINERS_REUSE_ENABLE=true`，否则本行无效
+    //   （Testcontainers 只在显式开启时复用，不会悄悄共享数据）。
+    //   ★ 复用不改变隔离责任：每个测试类自己的清理仍在 `@BeforeEach` 里，Flyway 迁移本身幂等。
     return new PostgreSQLContainer(
-        DockerImageName.parse(NAME).asCompatibleSubstituteFor("postgres"));
+            DockerImageName.parse(NAME).asCompatibleSubstituteFor("postgres"))
+        .withReuse(true);
   }
 
   private PostgresImage() {}
