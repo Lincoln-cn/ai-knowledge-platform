@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.conversation.application;
 import cn.lincoln.aiplatform.conversation.domain.ConversationRepository;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
+import cn.lincoln.aiplatform.platform.domain.FileStorePort;
 import java.util.UUID;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,10 +30,13 @@ public class ArtifactService {
 
   private final ConversationRepository conversations;
   private final JdbcTemplate jdbc;
+  private final FileStorePort files;
 
-  public ArtifactService(ConversationRepository conversations, JdbcTemplate jdbc) {
+  public ArtifactService(
+      ConversationRepository conversations, JdbcTemplate jdbc, FileStorePort files) {
     this.conversations = conversations;
     this.jdbc = jdbc;
+    this.files = files;
   }
 
   /**
@@ -49,19 +53,28 @@ public class ArtifactService {
         .filter(found -> found.userId().equals(userId))
         .orElseThrow(() -> notFound());
     try {
-      ArtifactContent content =
-          jdbc.queryForObject(
-              "select name, media_type, content from tk_artifact where id = ? and conversation_id ="
-                  + " ?",
-              (rs, rowNum) ->
-                  new ArtifactContent(
-                      rs.getString("name"), rs.getString("media_type"), rs.getBytes("content")),
-              artifactId,
-              conversationId);
-      if (content == null) {
-        throw notFound();
-      }
-      return content;
+      // ★ 0.12 · D：有键读键、没键读列（滚动升级期间两份数据都要能读）。
+      return jdbc.queryForObject(
+          "select name, media_type, content, storage_key from tk_artifact where id = ? and"
+              + " conversation_id = ?",
+          (rs, rowNum) -> {
+            String key = rs.getString("storage_key");
+            byte[] bytes;
+            if (key != null && !key.isBlank()) {
+              try {
+                bytes = files.read(key);
+              } catch (IllegalStateException gone) {
+                // 存储里的文件不在了：对调用方是"产物不存在"，但要留一条日志 —— 否则它看起来像
+                // "这条产物本来就没有"（两种故障，不能共用一个读数）。
+                throw new BusinessException(ErrorCode.NOT_FOUND, "产物不存在", "它可能不属于这个会话，或者已被清理");
+              }
+            } else {
+              bytes = rs.getBytes("content");
+            }
+            return new ArtifactContent(rs.getString("name"), rs.getString("media_type"), bytes);
+          },
+          artifactId,
+          conversationId);
     } catch (EmptyResultDataAccessException notThere) {
       throw notFound();
     }

@@ -85,6 +85,9 @@
               </span>
             </template>
           </el-table-column>
+          <el-table-column label="工具调用" width="100" align="right">
+            <template #default="{ row }">{{ row.toolCalls }}</template>
+          </el-table-column>
           <el-table-column label="进度" width="120" align="right">
             <template #default="{ row }">
               {{ row.planSteps > 0 ? `${row.stepCount}/${row.planSteps}` : `${row.stepCount} 步` }}
@@ -92,7 +95,7 @@
           </el-table-column>
         </el-table>
         <p class="footnote">
-          步数是「已执行的工具调用数」除以「计划步数」；计划没拿到时为 0，任务按最小步骤推进。
+          进度是「已走步数 / 计划步数」（一步可调多次工具，所以工具调用数单独一列）；计划没拿到时只显示步数。
           任务终态与对话里那张任务卡片是同一个取值（`tk_task`）。
         </p>
       </el-tab-pane>

@@ -95,6 +95,7 @@ public interface ToolRuntimeQueryPort {
       String goal,
       String status,
       int stepCount,
+      int toolCalls,
       int planSteps,
       Instant createdAt) {}
 

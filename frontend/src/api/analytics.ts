@@ -25,6 +25,8 @@ export interface OverviewMetrics {
   tokenCount: number
   /** 满意度百分比；无数据时为 null，界面显示「—」而不是 0 */
   satisfaction: number | null
+  /** 工具调用条数（同一时间窗、同一 source 口径；0 表示这段时间没有调用，不是接口没返回） */
+  toolCallCount: number
 }
 
 export interface TrendPoint {
@@ -142,7 +144,14 @@ export const getOverview = (range: AnalyticsRange, source: AnalyticsSource = 'AL
       url: '/analytics/overview',
       query: { ...range, source }
     }),
-    { questionCount: 0, activeUserCount: 0, newUserCount: 0, tokenCount: 0, satisfaction: null },
+    {
+      questionCount: 0,
+      activeUserCount: 0,
+      newUserCount: 0,
+      tokenCount: 0,
+      satisfaction: null,
+      toolCallCount: 0
+    },
     'GET /analytics/overview'
   )
 

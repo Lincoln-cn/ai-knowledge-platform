@@ -79,7 +79,7 @@ public class JdbcToolRuntimeQuery implements ToolRuntimeQueryPort {
   @Override
   public List<TaskRow> recentTasks(int limit) {
     return jdbc.query(
-        "select id, conversation_id, goal, status, step_count,"
+        "select id, conversation_id, goal, status, step_count, tool_calls,"
             + " case when plan_text is null or plan_text = '' then 0"
             + " else array_length(string_to_array(plan_text, E'\\n'), 1) end as plan_steps,"
             + " created_at from tk_task order by created_at desc limit ?",
@@ -90,6 +90,7 @@ public class JdbcToolRuntimeQuery implements ToolRuntimeQueryPort {
                 rs.getString("goal"),
                 rs.getString("status"),
                 rs.getInt("step_count"),
+                rs.getInt("tool_calls"),
                 rs.getInt("plan_steps"),
                 rs.getTimestamp("created_at").toInstant()),
         limit);

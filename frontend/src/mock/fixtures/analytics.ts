@@ -59,7 +59,15 @@ export function overviewBetween(from: string, to: string): OverviewMetrics {
   const tokenCount = questionCount * 860 + 12000
   // 区间太短且几乎没提问时满意度无意义 → null，界面显示「—」
   const satisfaction = questionCount < 50 ? null : 91.5
-  return { questionCount, activeUserCount, newUserCount, tokenCount, satisfaction }
+  // 工具调用是 0.12 新增的读数：mock 里给一个与提问数同量级的占位值，便于前端看清空态之外的样子
+  return {
+    questionCount,
+    activeUserCount,
+    newUserCount,
+    tokenCount,
+    satisfaction,
+    toolCallCount: Math.round(questionCount * 0.6)
+  }
 }
 
 /**

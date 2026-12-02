@@ -5,6 +5,7 @@ import cn.lincoln.aiplatform.platform.domain.AuditAction;
 import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -56,16 +57,23 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
 
   @Override
   public void finish(
-      UUID taskId, String status, String resultText, String errorCode, int stepCount, String plan) {
+      UUID taskId,
+      String status,
+      String resultText,
+      String errorCode,
+      int stepCount,
+      int toolCalls,
+      String plan) {
     try {
       Timestamp now = Timestamp.from(Instant.now());
       jdbc.update(
           "update tk_task set status = ?, result_text = ?, error_code = ?, step_count = ?,"
-              + " plan_text = ?, finished_at = ?, updated_at = ? where id = ?",
+              + " tool_calls = ?, plan_text = ?, finished_at = ?, updated_at = ? where id = ?",
           status,
           resultText == null ? "" : resultText,
           errorCode == null ? "" : errorCode,
           stepCount,
+          toolCalls,
           plan == null ? "" : plan,
           now,
           now,
@@ -88,10 +96,26 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
   }
 
   @Override
+  public java.util.Optional<UUID> latestPaused(UUID conversationId) {
+    try {
+      List<UUID> ids =
+          jdbc.query(
+              "select id from tk_task where conversation_id = ? and status = 'PAUSED'"
+                  + " order by created_at desc limit 1",
+              (rs, rowNum) -> rs.getObject("id", UUID.class),
+              conversationId);
+      return ids.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(ids.get(0));
+    } catch (RuntimeException exception) {
+      log.warn("读取待续跑任务失败（按没有可续任务处理）：{}", exception.getMessage());
+      return java.util.Optional.empty();
+    }
+  }
+
+  @Override
   public Resumable load(UUID taskId, UUID conversationId) {
     try {
       return jdbc.query(
-          "select id, conversation_id, goal, plan_text, step_count, status from tk_task"
+          "select id, conversation_id, goal, plan_text, step_count, tool_calls, status from tk_task"
               + " where id = ? and conversation_id = ?",
           rs -> {
             if (!rs.next()) {
@@ -103,6 +127,7 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
                 rs.getString("goal"),
                 rs.getString("plan_text"),
                 rs.getInt("step_count"),
+                rs.getInt("tool_calls"),
                 rs.getString("status"));
           },
           taskId,

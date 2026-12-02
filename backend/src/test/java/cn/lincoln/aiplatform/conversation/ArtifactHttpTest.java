@@ -104,6 +104,59 @@ class ArtifactHttpTest {
     assertThat(noConversation.statusCode()).isEqualTo(404);
   }
 
+  /**
+   * 0.12 · A：公开分享不开放产物下载。
+   *
+   * <p>分享链接是"会话文本的受限只读凭证"，不是"产物的下载权"——产物是文件，内容比正文更容易被整段搬走。 这条断言钉住"门控没有被分享悄悄放宽"（放宽比收紧难发现）。
+   */
+  @Test
+  void sharingTheConversationStillDoesNotOpenItsArtifacts() throws Exception {
+    UUID adminId =
+        jdbc.queryForObject("select id from iam_user where username = 'admin'", UUID.class);
+    UUID conversationId = UUID.randomUUID();
+    UUID invocationId = UUID.randomUUID();
+    UUID artifactId = UUID.randomUUID();
+    byte[] content = "分享不等于交出产物".getBytes(StandardCharsets.UTF_8);
+
+    jdbc.update(
+        "insert into cv_conversation (id, user_id, title, created_at, updated_at)"
+            + " values (?, ?, ?, now(), now())",
+        conversationId,
+        adminId,
+        "产物门控测试会话");
+    jdbc.update(
+        "insert into tk_tool_invocation (id, call_id, conversation_id, tool_name, status,"
+            + " subject_id) values (?, ?, ?, 'python', 'SUCCEEDED', ?)",
+        invocationId,
+        "call-artifact-share",
+        conversationId,
+        adminId);
+    jdbc.update(
+        "insert into tk_artifact (id, invocation_id, conversation_id, name, media_type, size_bytes,"
+            + " content) values (?, ?, ?, '共享测试.txt', 'text/plain', ?, ?)",
+        artifactId,
+        invocationId,
+        conversationId,
+        content.length,
+        content);
+
+    String admin = login("admin", "admin");
+    HttpResponse<String> share =
+        post(
+            admin,
+            "/api/v1/conversations/" + conversationId + "/shares",
+            "{\"scope\":\"CONVERSATION\"}");
+    assertThat(share.statusCode()).as("分享必须能建：%s", share.body()).isEqualTo(200);
+
+    String stranger = login("zhangyun", "123456");
+    assertThat(get(stranger, conversationId, artifactId).statusCode())
+        .as("被分享者不是产物所有者，仍应 404")
+        .isEqualTo(404);
+    assertThat(get(admin, conversationId, artifactId).statusCode())
+        .as("所有者自己的下载不受分享影响")
+        .isEqualTo(200);
+  }
+
   private HttpResponse<byte[]> get(String token, UUID conversationId, UUID artifactId)
       throws Exception {
     HttpRequest request =
@@ -120,6 +173,17 @@ class ArtifactHttpTest {
             .GET()
             .build();
     return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  private HttpResponse<String> post(String token, String path, String body) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Authorization", "Bearer " + token)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .build();
+    return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
   }
 
   private String login(String username, String password) throws Exception {

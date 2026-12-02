@@ -517,6 +517,8 @@ const instrumentRows = computed<InstrumentRow[]>(() => {
     { label: '满意度', value: fmtPct(o.satisfaction), hint: `赞 ${q.upCount} / 踩 ${q.downCount}` },
     { label: '平均引用数', value: q.avgRefCount.toFixed(1), hint: '每条回答平均引用几段资料' },
     { label: 'Token 用量', value: o.tokenCount.toLocaleString() },
+    // ★ 工具调用是「多步预算」的观测面（0.12 · B）：它涨得比对话数快，说明智能体/工具在干活。
+    { label: '工具调用', value: o.toolCallCount.toLocaleString(), hint: '近 7 天' },
     { label: '新增用户', value: o.newUserCount.toLocaleString() }
   ]
 })

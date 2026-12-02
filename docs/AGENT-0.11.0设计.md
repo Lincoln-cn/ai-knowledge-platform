@@ -188,3 +188,19 @@ AgentLoop.run(goal, budget)
 | 2 | 多步循环把 token 成本放大 | 单任务成本不可控 | 预算硬上限（步数/工具数/超时）+ 任务表记 `token` 合计 |
 | 3 | 暂停语义与容器执行边界 | 暂停时正在跑的工具无法"半途暂停" | 暂停只发生在步骤之间，文档与界面都写清 |
 | 4 | `as_assistant.type` check 迁移 | 存量应用不受影响，但回滚需 drop 约束 | 迁移只放宽不收紧 |
+
+---
+
+## 十、0.12.x 落地记录（2026-12-03）
+
+按用户列出的四项推进，逐项写"现在是什么形状、判据是什么"。
+
+| # | 项 | 做法 | 判据 |
+|---|---|---|---|
+| A | 产物门控 | 下载只认会话本人；公开分享（`cv_share`）**不开放产物** —— 分享链接是"会话文本的受限只读凭证"，产物是文件，内容更容易被整段搬走 | `ArtifactHttpTest#sharingTheConversationStillDoesNotOpenItsArtifacts`：建分享后陌生人仍 404、所有者仍 200 |
+| B | 多步预算读数 | `tk_task.tool_calls`（V135，累计、含失败）；运行时「任务」tab 加一列；首页加「工具调用」统计（与提问数同窗口、同 source 口径） | 迁移号唯一；`TaskRow.toolCalls` 有读数；首页 `Overview.toolCallCount` |
+| C | 跨轮目标 | 新消息进来时，若本会话有 `PAUSED` 任务就自动续跑（显式 `resumeTaskId` 优先）；会话本身就是话题边界 | `AgentTaskPort.latestPaused` + 日志「自动续跑上一轮未完成的任务」 |
+| D | 真文件系统 | `tk_artifact.storage_key`（V136），字节走 `FileStorePort`（`LocalFileStore` 落盘到 `app.files.root`）；会话级配额 `app.toolkit.artifact-quota-bytes`（默认 100MB），超限整批不落；读侧"有键读键、无键回退 `content`" | 存量行（只有 `content`）仍可下载；新产物表里只有键 |
+
+**仍未做（明确记账）**：定向共享（`cv_share` 只有 token，没有"共享给某个登录用户"），所以"共享会话的人能下载产物"今天没有对象；
+产物跨任务复用与配额回收（按任务/按时间的清理）留到 0.13.x。

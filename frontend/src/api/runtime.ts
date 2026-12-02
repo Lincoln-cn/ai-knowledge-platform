@@ -42,6 +42,8 @@ export interface RuntimeTask {
   goal: string
   status: string
   stepCount: number
+  /** 这一任务累计的工具调用条数（一步可调多次；与 stepCount 不是一回事）。 */
+  toolCalls: number
   planSteps: number
   createdAt: string
 }

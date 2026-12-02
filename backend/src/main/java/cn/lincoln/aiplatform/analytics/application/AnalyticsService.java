@@ -137,7 +137,16 @@ public class AnalyticsService {
                 + " and m.feedback is not null"
                 + " and m.created_at >= ? and m.created_at < ?",
             range);
-    return new Overview(questions, activeUsers, newUsers, tokens, satisfaction);
+    // ★ 工具调用（0.12 · B 的「首页统计」）：与提问数同一个时间窗、同一条 source 口径。
+    //   按会话 join 而不是按 subject_id 过滤，是为了让「只看我的」与其它指标用同一套判定。
+    long toolCalls =
+        number(
+            "select count(*) from tk_tool_invocation t join cv_conversation c on c.id ="
+                + " t.conversation_id where c.deleted_at is null"
+                + source
+                + " and t.started_at >= ? and t.started_at < ?",
+            range);
+    return new Overview(questions, activeUsers, newUsers, tokens, satisfaction, toolCalls);
   }
 
   /** 按天趋势；没有数据的天补 0，前端折线不缺齿。 */
@@ -517,12 +526,18 @@ public class AnalyticsService {
     }
   }
 
+  /**
+   * 首页的区间统计。
+   *
+   * @param toolCallCount 工具调用条数（{@code tk_tool_invocation}；与提问数同窗口、同 source 口径）
+   */
   public record Overview(
       long questionCount,
       long activeUserCount,
       long newUserCount,
       long tokenCount,
-      Double satisfaction) {}
+      Double satisfaction,
+      long toolCallCount) {}
 
   public record TrendPoint(String day, long questions, long users) {}
 

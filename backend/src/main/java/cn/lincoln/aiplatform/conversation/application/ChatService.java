@@ -1529,20 +1529,33 @@ public class ChatService {
     // ★ 续跑（0.11.0 · A6）：只认"属于本会话、且当前 PAUSED"的任务。
     //   其它情况（没传 / 不属于本会话 / 状态不是 PAUSED）一律按新任务跑 —— 但要记一条日志，
     //   否则"点了继续却重新规划"在界面上看不出区别（本项目头号病的形状）。
+    // ★ 跨轮目标（0.12 · C）：上一轮没走完的任务，在新一轮里自动带回来。
+    //   判定只按"本会话最近一条 PAUSED"——会话是话题边界（换话题会新建会话）；
+    //   显式 resumeTaskId（用户点了「继续」）优先于它。
+    UUID effectiveResumeId = resumeTaskId;
+    if (effectiveResumeId == null) {
+      effectiveResumeId = agentTasks.latestPaused(turn.conversationId()).orElse(null);
+      if (effectiveResumeId != null) {
+        log.info("自动续跑上一轮未完成的任务：{}", effectiveResumeId);
+      }
+    }
     AgentTaskPort.Resumable resume = null;
-    if (resumeTaskId != null) {
-      resume = agentTasks.load(resumeTaskId, turn.conversationId());
+    if (effectiveResumeId != null) {
+      resume = agentTasks.load(effectiveResumeId, turn.conversationId());
       if (resume == null || !"PAUSED".equals(resume.status())) {
         log.info(
             "续跑请求被忽略（{}），本轮按新任务执行：{}",
             resume == null ? "任务不存在或不属于本会话" : "任务状态是 " + resume.status(),
-            resumeTaskId);
+            effectiveResumeId);
         resume = null;
       } else {
         agentTasks.resume(resume.taskId());
       }
     }
     int resumeSteps = resume == null ? 0 : resume.stepCount();
+    // ★ 工具调用是"预算读数"（0.12 · B）：一步可能调多次工具，所以它不能由步数推出来。
+    //   续跑时从上一轮的累计值接着数，否则"这个任务到底调了多少次工具"每次续跑都被清零。
+    int resumeToolCalls = resume == null ? 0 : resume.toolCalls();
     // ★ 续跑时目标取任务表里那个 goal（"继续"本身不是目标）；空串退回本轮问题。
     String goal =
         resume == null || resume.goal() == null || resume.goal().isBlank()
@@ -1560,6 +1573,7 @@ public class ChatService {
     String plan = resume == null ? "" : resume.plan();
     String text = "";
     int steps = resumeSteps;
+    int toolCalls = resumeToolCalls;
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
           resume == null
@@ -1591,6 +1605,7 @@ public class ChatService {
                   () -> stopSignal.isRequested(run.messageId));
       plan = result.plan();
       steps = resumeSteps + result.loop().steps().size();
+      toolCalls = resumeToolCalls + result.loop().steps().size();
       text = result.loop().text();
       if (!text.isEmpty()) {
         run.assembler.delta(text);
@@ -1630,7 +1645,7 @@ public class ChatService {
       } catch (RuntimeException broken) {
         log.debug("任务终态帧写不出去（连接已断）：{}", broken.getMessage());
       }
-      agentTasks.finish(taskId, status, text, error, steps, plan);
+      agentTasks.finish(taskId, status, text, error, steps, toolCalls, plan);
     }
   }
 

@@ -27,7 +27,13 @@ public interface AgentTaskPort {
    * @param plan 计划全文（模型拆出来的步骤；空串表示没拿到计划）
    */
   void finish(
-      UUID taskId, String status, String resultText, String errorCode, int stepCount, String plan);
+      UUID taskId,
+      String status,
+      String resultText,
+      String errorCode,
+      int stepCount,
+      int toolCalls,
+      String plan);
 
   /**
    * 可续跑任务的读数（{@code 0.11.0 · A6}）。
@@ -36,7 +42,23 @@ public interface AgentTaskPort {
    * status} 一起带出来，是为了在服务层判断"这个任务现在能不能续"—— 只有 {@code PAUSED} 能续。
    */
   record Resumable(
-      UUID taskId, UUID conversationId, String goal, String plan, int stepCount, String status) {}
+      UUID taskId,
+      UUID conversationId,
+      String goal,
+      String plan,
+      int stepCount,
+      int toolCalls,
+      String status) {}
+
+  /**
+   * 本会话最近一条 {@code PAUSED} 任务（0.12 · C 的「跨轮目标」）。
+   *
+   * <p>★ 只按会话判定：会话本身就是话题边界 —— 用户换话题会新建会话，所以"同一会话里还有没走完的 任务"是"接着上一轮"的可靠信号。显式传入的 {@code
+   * resumeTaskId}（用户点了「继续」）优先于它。
+   *
+   * <p>查不到返回 {@link java.util.Optional#empty()}（不是抛错）：没有可续的任务是正常状态。
+   */
+  java.util.Optional<UUID> latestPaused(UUID conversationId);
 
   /**
    * 读回一个任务（续跑用）。
