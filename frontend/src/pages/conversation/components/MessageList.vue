@@ -114,6 +114,7 @@
             再看「为了它调用了什么」。★ 过程态，刷新后消失；落库的是 `tk_task` 那一行。
           -->
           <div v-if="taskOf(msg)" class="task-card" :class="taskOf(msg)?.status.toLowerCase()">
+            <span class="task-dot" aria-hidden="true" />
             <span class="task-badge">{{ TASK_LABELS[taskOf(msg)?.status ?? ''] ?? taskOf(msg)?.status }}</span>
             <span class="task-title">智能体任务</span>
             <span v-if="(taskOf(msg)?.totalSteps ?? 0) > 0" class="task-step">
@@ -678,23 +679,32 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   gap: var(--space-xs);
   padding: var(--space-2xs) var(--space-xs);
   border: 1px solid var(--color-rule);
-  border-left: 3px solid var(--color-primary);
   border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--color-primary) 4%, var(--color-surface));
+  background: var(--color-surface);
   font-size: var(--text-2xs);
 }
 
-.task-card.succeeded {
-  border-left-color: var(--color-ok);
+/* ★ 状态靠一个 8px 圆点表达，不用彩色左粗条：3px 左条在列表里会与「工具步骤」的竖线
+   混成同一种视觉，而设计规范也把"彩色左/右粗条"列为禁用形状（check_design.py）。 */
+.task-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-primary);
 }
 
-.task-card.paused {
-  border-left-color: var(--color-warn);
+.task-card.succeeded .task-dot {
+  background: var(--color-ok);
 }
 
-.task-card.failed,
-.task-card.cancelled {
-  border-left-color: var(--color-danger);
+.task-card.paused .task-dot {
+  background: var(--color-warn);
+}
+
+.task-card.failed .task-dot,
+.task-card.cancelled .task-dot {
+  background: var(--color-danger);
 }
 
 .task-badge {

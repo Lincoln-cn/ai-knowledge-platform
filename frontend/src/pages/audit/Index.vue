@@ -229,6 +229,9 @@ const RESOURCES = [
   { value: 'GUARD_SETTINGS', label: '围栏开关' },
   { value: 'TOOL_INVOCATION', label: '工具调用' },
   { value: 'AGENT_TASK', label: '智能体任务' },
+  // ★ 产物下载（0.12.x）：对象是"哪个文件被下走了"，与"工具跑过什么"是两条线 ——
+  //   一个任务可以跑十次工具只产出一个文件，也可以把一个文件被不同人下五次。
+  { value: 'ARTIFACT', label: '产物' },
 ]
 
 const session = useSessionStore()
