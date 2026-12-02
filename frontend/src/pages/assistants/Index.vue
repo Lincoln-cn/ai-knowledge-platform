@@ -21,8 +21,8 @@
       其余（概览里有什么、发布前会校验）让入口自己的名字去承担。
     -->
     <div class="notice info">
-      应用分<b>简单</b>（用提示词约束）与<b>编排</b>（画流程图）两种，<b>建好之后类型不能改</b>。
-      简单应用点「配置」，编排应用点「编排」—— 想先看看效果就点「演示」。
+      应用分<b>简单</b>（用提示词约束）、<b>智能体</b>（自己拆步骤、多步推进）与<b>编排</b>（画流程图）三种，
+      <b>建好之后类型不能改</b>。简单与智能体点「配置」，编排点「编排」—— 想先看看效果就点「演示」。
     </div>
 
     <div class="filters panel">
@@ -65,8 +65,9 @@
         @change="onFilterChange"
       >
         <el-option label="全部类型" value="" />
-        <el-option label="简单" value="simple" />
-        <el-option label="编排" value="workflow" />
+        <el-option label="简单" value="SIMPLE" />
+        <el-option label="智能体" value="AGENT" />
+        <el-option label="编排" value="WORKFLOW" />
       </el-select>
       <span class="micro muted">共 {{ total }} 个</span>
     </div>
@@ -96,7 +97,7 @@
               <span class="h3 ac-name">{{ a.name }}</span>
               <span class="ac-tags">
                 <el-tag size="small" effect="plain" class="ac-type-tag">
-                  {{ a.type === 'WORKFLOW' ? '编排' : '简单' }}
+                  {{ ASSISTANT_TYPE_LABELS[a.type] }}
                 </el-tag>
                 <!--
                   来源徽标三态（§六 2 / #8）：官方 / 由 X 分享 / 我的。
@@ -244,6 +245,7 @@ import { assistantsApi } from '@/api'
 import { ApiError } from '@/api/types'
 import type { Assistant, AssistantOrigin, AssistantType } from '@/api/assistants'
 import { PERM } from '@/constants/permissions'
+import { ASSISTANT_TYPE_LABELS } from '@/constants/labels'
 import { useSessionStore } from '@/stores/session'
 import PageHeader from '@/components/PageHeader.vue'
 import AssistantCreateDialog from './components/AssistantCreateDialog.vue'

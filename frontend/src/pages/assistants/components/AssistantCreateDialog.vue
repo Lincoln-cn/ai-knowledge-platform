@@ -247,6 +247,9 @@ defineExpose({ open })
 }
 
 .type-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 104px;
   text-align: left;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--color-rule);
@@ -264,6 +267,7 @@ defineExpose({ open })
 .type-card.on {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
 .type-card:disabled {
@@ -283,6 +287,7 @@ defineExpose({ open })
 }
 
 .tc-desc {
+  flex: 1;
   font-size: var(--text-2xs);
   color: var(--color-muted);
   line-height: var(--leading-body);

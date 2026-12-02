@@ -663,11 +663,32 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
 .task-card {
   max-width: 860px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-xs);
   padding: var(--space-2xs) var(--space-xs);
-  border-left: 2px solid var(--color-rule);
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--color-primary) 4%, var(--color-surface));
   font-size: var(--text-2xs);
+}
+
+.task-card.succeeded {
+  border-left-color: var(--color-ok);
+}
+
+.task-card.paused {
+  border-left-color: var(--color-warn);
+}
+
+.task-card.failed,
+.task-card.cancelled {
+  border-left-color: var(--color-danger);
+}
+
+.task-badge {
+  font-weight: 600;
+  color: var(--color-ink);
 }
 
 .task-title {
@@ -675,10 +696,11 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   color: var(--fg-2);
 }
 
-.task-badge,
 .task-step {
   color: var(--fg-3);
 }
+
+/* 不做进度条：「第 x/y 步」已表达同一件事，1/5 时的窄条反而像一个空槽 */
 
 .task-badge.failed,
 .task-badge.cancelled {

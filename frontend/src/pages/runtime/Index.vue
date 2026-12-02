@@ -51,11 +51,9 @@
           <el-table-column label="耗时" width="90" align="right">
             <template #default="{ row }">{{ row.durationMs == null ? '—' : `${row.durationMs}ms` }}</template>
           </el-table-column>
-          <el-table-column label="结果" min-width="260">
+          <el-table-column label="结果" min-width="260" show-overflow-tooltip>
             <template #default="{ row }">
-              <el-tooltip :content="row.resultText || row.errorCode || '—'" placement="top">
-                <span class="ellipsis">{{ row.resultText || row.errorCode || '—' }}</span>
-              </el-tooltip>
+              <span class="ellipsis">{{ row.resultText || row.errorCode || '—' }}</span>
             </template>
           </el-table-column>
         </el-table>
