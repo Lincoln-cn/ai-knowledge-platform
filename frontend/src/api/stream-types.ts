@@ -268,6 +268,12 @@ export interface ChatStreamOptions {
    */
   onToolResult?: (result: ToolResultProgress) => void
   /**
+   * 智能体任务进度（`0.11.0` · A5 事件 `task`）。
+   *
+   * ★ 同一个 `taskId` 会有多条（开始、推进、终态），前端按最新一条覆盖即可 —— 它不是"一次性事件"。
+   */
+  onTask?: (task: TaskProgress) => void
+  /**
    * 传输层心跳（`: keep-alive` 注释帧）。收到即回调；业务层通常忽略。
    * 有它才谈得上「心跳帧被真的发出」可被观测/断言（见 mock/stream.ts）。
    */
@@ -292,6 +298,22 @@ export interface ToolResultProgress {
   content: string
   truncated: boolean
   durationMs: number
+}
+
+/**
+ * 智能体任务的进度（`0.11.0` · A5 事件 `task`）。
+ *
+ * ★ 与 `tool_call/tool_result` 是两层：任务说"这一轮在完成什么"，工具说"为了完成它调用了什么"。
+ *   进度不进正文 —— 它是过程，正文是结果；前端把它渲染成卡片。
+ *
+ * ★ `step` 是**已完成**步数，`totalSteps` 是计划步数（`0` = 没拿到计划，按最小步骤推进）。
+ */
+export interface TaskProgress {
+  taskId: string
+  /** `RUNNING` / `PAUSED` / `SUCCEEDED` / `FAILED` / `CANCELLED`（后端原样透传） */
+  status: string
+  step: number
+  totalSteps: number
 }
 
 export interface StreamHandle {

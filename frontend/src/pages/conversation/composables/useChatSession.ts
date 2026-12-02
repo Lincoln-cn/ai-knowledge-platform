@@ -6,7 +6,13 @@ import type {
   Conversation,
   MessageStatus
 } from '@/api/conversations'
-import type { ChatMode, RetrievalStage, SourceRef, StreamHandle } from '@/api/stream-types'
+import type {
+  ChatMode,
+  RetrievalStage,
+  SourceRef,
+  StreamHandle,
+  TaskProgress
+} from '@/api/stream-types'
 import { ApiError } from '@/api/types'
 
 /* ── 本模块展示用扩展类型（契约字段之外的可选补充） ── */
@@ -58,6 +64,14 @@ export type ChatMessageEx = ChatMessage & {
    *   刷新之后这里必然是空的 —— 别把它当成"历史里也能看到"。
    */
   toolProgress?: ToolStep[]
+
+  /**
+   * 智能体任务的进度（`0.11.0` · A5）。
+   *
+   * ★ 与 `toolProgress` 同生命周期：只活在本次流式里；历史回读没有它（`task` 事件不落库，
+   *   落库的是 `tk_task` 那一行，运行时页能查到）。
+   */
+  task?: TaskProgress
 }
 
 /** 一次工具调用的展示态：`CALLING` 是"已经请求、结果还没回" */
@@ -624,6 +638,10 @@ export function useChatSession(options: ChatSessionOptions = {}) {
         step.status = result.status as ToolStep['status']
         step.summary = (result.content || '').slice(0, 120)
         step.durationMs = result.durationMs
+      },
+      // ★ 任务进度（0.11.0 · A5）：同一个 taskId 多条，按最新一条覆盖 —— 进度天然是多次上报的。
+      onTask: (task) => {
+        assistant.task = { ...task }
       },
       onError: (reason, hint) => {
         // 失败必须说话：原因 + 下一步。

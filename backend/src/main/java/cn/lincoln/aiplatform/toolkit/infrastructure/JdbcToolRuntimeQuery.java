@@ -75,4 +75,23 @@ public class JdbcToolRuntimeQuery implements ToolRuntimeQueryPort {
     Long value = jdbc.queryForObject(sql, Long.class);
     return value == null ? 0 : value;
   }
+
+  @Override
+  public List<TaskRow> recentTasks(int limit) {
+    return jdbc.query(
+        "select id, conversation_id, goal, status, step_count,"
+            + " case when plan_text is null or plan_text = '' then 0"
+            + " else array_length(string_to_array(plan_text, E'\\n'), 1) end as plan_steps,"
+            + " created_at from tk_task order by created_at desc limit ?",
+        (rs, rowNum) ->
+            new TaskRow(
+                rs.getObject("id", java.util.UUID.class),
+                rs.getObject("conversation_id", java.util.UUID.class),
+                rs.getString("goal"),
+                rs.getString("status"),
+                rs.getInt("step_count"),
+                rs.getInt("plan_steps"),
+                rs.getTimestamp("created_at").toInstant()),
+        limit);
+  }
 }

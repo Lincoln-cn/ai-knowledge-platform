@@ -249,6 +249,18 @@ public final class StreamAssembler {
     emitted.add(event);
   }
 
+  /**
+   * 智能体任务的进度（{@code 0.11.0} · A5）—— 产出 {@code task}。
+   *
+   * <p>★ 允许<strong>多条</strong>（同一 {@code taskId} 的 step 递增），与 {@code tool_call} 的"每个 callId
+   * 恰好一次"不同： 进度天然是多次上报的，前端按最新一条覆盖即可。★ 但收尾之后不许再发（{@code requireNotSettled}）， 否则 {@code done}
+   * 后面会跟一条"任务还在跑"的帧 —— 那是这一批最想避免的静默不一致。
+   */
+  public synchronized void task(StreamEvent.TaskEvent event) {
+    requireNotSettled("task");
+    emitted.add(event);
+  }
+
   public synchronized void delta(String chunk) {
     requireNotSettled("delta");
     // ★ 首字时刻只记一次（V113）：B4 量的就是"从提问到第一个字"，

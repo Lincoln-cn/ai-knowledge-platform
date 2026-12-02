@@ -65,6 +65,40 @@
         </p>
       </el-tab-pane>
 
+      <el-tab-pane :label="`任务 ${view?.tasks.length ?? 0}`" name="tasks">
+        <el-table v-loading="loading" :data="view?.tasks ?? []" size="small" row-key="id">
+          <template #empty>
+            <div class="empty-hint">
+              还没有智能体任务 —— 应用类型是「智能体」且这一轮真的跑过计划与工具时，这里才会有一行。
+            </div>
+          </template>
+          <el-table-column label="时间" width="180">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="目标" min-width="260">
+            <template #default="{ row }">
+              <span class="ellipsis" :title="row.goal">{{ row.goal }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <span :class="{ 'text-danger': row.status === 'FAILED' || row.status === 'CANCELLED' }">
+                {{ TASK_LABELS[row.status] ?? row.status }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="进度" width="120" align="right">
+            <template #default="{ row }">
+              {{ row.planSteps > 0 ? `${row.stepCount}/${row.planSteps}` : `${row.stepCount} 步` }}
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="footnote">
+          步数是「已执行的工具调用数」除以「计划步数」；计划没拿到时为 0，任务按最小步骤推进。
+          任务终态与对话里那张任务卡片是同一个取值（`tk_task`）。
+        </p>
+      </el-tab-pane>
+
       <el-tab-pane :label="`产物 ${view?.artifacts.length ?? 0}`" name="artifacts">
         <el-table
           v-loading="loading"
@@ -116,7 +150,7 @@ import { downloadArtifact, loadRuntime, type ArtifactRow, type RuntimeView } fro
 const view = ref<RuntimeView | null>(null)
 const loading = ref(false)
 const error = ref('')
-const tab = ref<'calls' | 'artifacts'>('calls')
+const tab = ref<'calls' | 'artifacts' | 'tasks'>('calls')
 const downloading = ref('')
 
 const stats = computed(() => {
@@ -188,6 +222,14 @@ function statusType(status: string): 'success' | 'warning' | 'danger' | 'primary
     default:
       return 'info'
   }
+}
+
+const TASK_LABELS: Record<string, string> = {
+  RUNNING: '进行中',
+  PAUSED: '已暂停',
+  SUCCEEDED: '已完成',
+  FAILED: '失败',
+  CANCELLED: '已取消'
 }
 
 const formatTime = (iso: string) => new Date(iso).toLocaleString('zh-CN', { hour12: false })

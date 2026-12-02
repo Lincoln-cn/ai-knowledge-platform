@@ -33,6 +33,14 @@ public enum EventKind {
 
   /** 一次工具的执行结果（每个调用一条；正文过长时截断并带 {@code truncated}）。 */
   TOOL_RESULT("tool_result"),
+  /**
+   * 智能体任务的进度（{@code 0.11.0} · A5）：任务开始、每完成一步、任务结束各一条。
+   *
+   * <p>★ 它与 {@code tool_call}/{@code tool_result} 是<strong>两层</strong>：任务是"这一轮在完成什么"，
+   * 工具是"为了完成它调用了什么"。把任务进度塞进 {@code delta}（例如"（3/8）"写进正文）会让答案里混进 过程噪音，也会让"用户可见的回答"与"执行轨迹"绑死 ——
+   * 前者要干净，后者要在卡片里看。
+   */
+  TASK("task"),
 
   /** 结构化产物（当前为 suggestions）—— 契约里有，本批不产出（V1.1）。 */
   ARTIFACT("artifact"),

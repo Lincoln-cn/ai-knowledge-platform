@@ -1481,6 +1481,9 @@ public class ChatService {
             ? List.of()
             : List.copyOf(conversation.subList(0, conversation.size() - 1));
     UUID taskId = agentTasks.start(turn.conversationId(), turn.appId(), goal, actor);
+    // ★ 任务卡片的第一帧：拿到 taskId 就发，前端立刻能显示"任务进行中"。
+    //   totalSteps 此时还不知道（计划还没拆），发 0 表示"步数待定"，计划出来后的终态帧会带上真实步数。
+    run.assembler.task(new StreamEvent.TaskEvent(taskId.toString(), "RUNNING", 0, 0));
     String status = "FAILED";
     String error = null;
     String plan = "";
@@ -1531,6 +1534,14 @@ public class ChatService {
       error = unexpected.getMessage();
       log.warn("智能体循环异常（按上游失败收尾）", unexpected);
     } finally {
+      int totalSteps = plan.isBlank() ? 0 : plan.split("\n").length;
+      // ★ 终态帧先发、再落库：前端卡片与 tk_task 用同一组取值，方便用户拿 taskId 去查审计。
+      //   发不出去只说明连接断了 —— 任务终态仍要落库，否则库里会留下一条永远 RUNNING 的任务。
+      try {
+        run.assembler.task(new StreamEvent.TaskEvent(taskId.toString(), status, steps, totalSteps));
+      } catch (RuntimeException broken) {
+        log.debug("任务终态帧写不出去（连接已断）：{}", broken.getMessage());
+      }
       agentTasks.finish(taskId, status, text, error, steps, plan);
     }
   }

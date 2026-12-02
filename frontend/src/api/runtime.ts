@@ -36,13 +36,25 @@ export interface ArtifactRow {
   createdAt: string
 }
 
+export interface RuntimeTask {
+  id: string
+  conversationId: string
+  goal: string
+  status: string
+  stepCount: number
+  planSteps: number
+  createdAt: string
+}
+
 export interface RuntimeView {
   summary: ToolRuntimeSummary
   invocations: ToolInvocationRow[]
   artifacts: ArtifactRow[]
+  /** 智能体任务（0.11.0 · A5）：它说"这一轮在完成什么"，工具说"为了它调用了什么" */
+  tasks: RuntimeTask[]
 }
 
-/** 汇总 + 最近调用 + 最近产物（一次读全，`limit` 由后端夹到 1–200）。 */
+/** 汇总 + 最近调用 + 最近产物 + 最近任务（一次读全，`limit` 由后端夹到 1–200）。 */
 export const loadRuntime = (limit = 50) =>
   request<RuntimeView>({ method: 'GET', url: '/ops/runtime', query: { limit } })
 

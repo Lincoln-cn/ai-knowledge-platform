@@ -9,6 +9,7 @@ import type {
   StreamDone,
   StreamHandle,
   StreamMeta,
+  TaskProgress,
   ToolCallProgress,
   ToolResultProgress
 } from '@/api/stream-types'
@@ -115,6 +116,10 @@ function emit(
       break
     case 'tool_result':
       options.onToolResult?.(payload as unknown as ToolResultProgress)
+      break
+    case 'task':
+      // `0.11.0` · A5：智能体任务进度。过程态，不参与终态判定。
+      options.onTask?.(payload as unknown as TaskProgress)
       break
     case 'done':
       hooks.onServerDone(payload as unknown as StreamDone)

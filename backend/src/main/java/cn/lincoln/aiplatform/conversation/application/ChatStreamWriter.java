@@ -137,6 +137,12 @@ public final class ChatStreamWriter {
         payload.put("truncated", result.truncated());
         payload.put("durationMs", result.durationMs());
       }
+      case StreamEvent.TaskEvent task -> {
+        payload.put("taskId", task.taskId());
+        payload.put("status", task.status());
+        payload.put("step", task.step());
+        payload.put("totalSteps", task.totalSteps());
+      }
       case StreamEvent.StreamDoneEvent done -> {
         payload.put("status", done.status().name());
         payload.put("messageId", done.messageId());

@@ -33,7 +33,7 @@ public class RuntimeController {
    * <p>分页不做：状态页是"看最近发生了什么"，条数上限 200 足够；真需要翻历史时再按会话维度做。
    *
    * @param limit 最近多少条（夹到 1–200）
-   * @return 汇总、调用列表、产物列表
+   * @return 汇总、调用列表、产物列表、任务列表
    */
   @GetMapping
   @PreAuthorize("hasAuthority('dashboard:view')")
@@ -43,7 +43,8 @@ public class RuntimeController {
         new RuntimeView(
             runtime.summary(),
             runtime.recentInvocations(safeLimit),
-            runtime.recentArtifacts(safeLimit)));
+            runtime.recentArtifacts(safeLimit),
+            runtime.recentTasks(safeLimit)));
   }
 
   /**
@@ -52,9 +53,11 @@ public class RuntimeController {
    * @param summary 汇总
    * @param invocations 最近的工具调用
    * @param artifacts 最近的产物
+   * @param tasks 最近的智能体任务（{@code 0.11.0} · A5）
    */
   public record RuntimeView(
       ToolRuntimeQueryPort.Summary summary,
       List<ToolRuntimeQueryPort.ToolInvocationRow> invocations,
-      List<ToolRuntimeQueryPort.ArtifactRow> artifacts) {}
+      List<ToolRuntimeQueryPort.ArtifactRow> artifacts,
+      List<ToolRuntimeQueryPort.TaskRow> tasks) {}
 }

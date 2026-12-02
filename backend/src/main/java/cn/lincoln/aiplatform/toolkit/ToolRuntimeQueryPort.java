@@ -38,6 +38,14 @@ public interface ToolRuntimeQueryPort {
   List<ArtifactRow> recentArtifacts(int limit);
 
   /**
+   * 最近的智能体任务（{@code 0.11.0} · A5）。
+   *
+   * @param limit 条数（调用方负责夹到 1–200）
+   * @return 时间倒序
+   */
+  List<TaskRow> recentTasks(int limit);
+
+  /**
    * 汇总。
    *
    * @param total 总调用数
@@ -69,6 +77,26 @@ public interface ToolRuntimeQueryPort {
       String errorCode,
       Long durationMs,
       Instant startedAt) {}
+
+  /**
+   * 一条智能体任务。
+   *
+   * @param id 任务 id（与 SSE 的 {@code task.taskId} 同一个值，便于从对话跳到运维页）
+   * @param conversationId 所属会话
+   * @param goal 目标（用户原话）
+   * @param status 五态之一
+   * @param stepCount 已执行步数（工具调用条数）
+   * @param planSteps 计划步数（{@code plan_text} 的行数；没拿到计划为 0）
+   * @param createdAt 任务开始时间
+   */
+  record TaskRow(
+      UUID id,
+      UUID conversationId,
+      String goal,
+      String status,
+      int stepCount,
+      int planSteps,
+      Instant createdAt) {}
 
   /**
    * 一个产物。

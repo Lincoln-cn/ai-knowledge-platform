@@ -110,6 +110,19 @@
           </div>
 
           <!--
+            智能体任务（`0.11.0` · A5）：在工具之上 —— 用户先看「这一轮在完成什么」，
+            再看「为了它调用了什么」。★ 过程态，刷新后消失；落库的是 `tk_task` 那一行。
+          -->
+          <div v-if="taskOf(msg)" class="task-card" :class="taskOf(msg)?.status.toLowerCase()">
+            <span class="task-badge">{{ TASK_LABELS[taskOf(msg)?.status ?? ''] ?? taskOf(msg)?.status }}</span>
+            <span class="task-title">智能体任务</span>
+            <span v-if="(taskOf(msg)?.totalSteps ?? 0) > 0" class="task-step">
+              第 {{ taskOf(msg)?.step }}/{{ taskOf(msg)?.totalSteps }} 步
+            </span>
+            <span v-else-if="taskOf(msg)?.status === 'RUNNING'" class="task-step">规划中…</span>
+          </div>
+
+          <!--
             工具调用过程（`0.10.x` · S4）：只让「这一步在发生」可见，不挡正文。
             ★ 过程态不落库，刷新后消失 —— 它不是"历史记录"，这里不做持久化承诺。
           -->
@@ -254,6 +267,7 @@ import type { ChatAttachment, ChatMessage } from '@/api/conversations'
 import AnswerBody from './AnswerBody.vue'
 import EmptyArt from '@/components/EmptyArt.vue'
 import { formatBytes, isEmptyAnswer, type ToolStep } from '../composables/useChatSession'
+import type { TaskProgress } from '@/api/stream-types'
 
 const props = defineProps<{
   messages: ChatMessage[]
@@ -302,6 +316,19 @@ const attsOf = (msg: ChatMessage): ChatAttachment[] =>
  */
 const noticeOf = (msg: ChatMessage): string | null =>
   (msg as ChatMessage & { refsNotice?: string | null }).refsNotice ?? null
+
+/** 智能体任务进度（`0.11.0` · A5）：同为本地扩展字段，契约里没有 */
+const taskOf = (msg: ChatMessage): TaskProgress | null =>
+  (msg as ChatMessage & { task?: TaskProgress }).task ?? null
+
+/** 任务五态的人话（与 `tk_task.status` 同一套取值） */
+const TASK_LABELS: Record<string, string> = {
+  RUNNING: '进行中',
+  PAUSED: '已暂停',
+  SUCCEEDED: '已完成',
+  FAILED: '失败',
+  CANCELLED: '已取消'
+}
 
 /** 工具调用过程态（`0.10.x` · S4）：同为本地扩展字段，契约里没有 */
 const stepsOf = (msg: ChatMessage): ToolStep[] =>
@@ -619,6 +646,32 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   flex-direction: column;
   gap: var(--space-xs);
   max-width: var(--empty-copy-measure);
+}
+
+/* 智能体任务（0.11.0）：一行说清"在做什么、走到第几步"；状态用文字，不靠颜色区分 */
+.task-card {
+  max-width: 860px;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
+  border-left: 2px solid var(--color-rule);
+  font-size: var(--text-2xs);
+}
+
+.task-title {
+  font-weight: 600;
+  color: var(--fg-2);
+}
+
+.task-badge,
+.task-step {
+  color: var(--fg-3);
+}
+
+.task-badge.failed,
+.task-badge.cancelled {
+  color: var(--color-danger);
 }
 
 /* 工具调用过程（0.10.x）：一行一次调用；状态用文字，不靠颜色区分（色弱也读得懂） */

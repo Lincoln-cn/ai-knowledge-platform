@@ -220,6 +220,40 @@ public sealed interface StreamEvent {
   }
 
   /**
+   * 智能体任务的进度（{@code 0.11.0} · A5）。
+   *
+   * <p>★ 它<strong>不进正文</strong>：任务进度是"过程"，正文是"结果"。前端把它渲染成一张任务卡片 （目标、第几步/共几步、终态），用户不必从回答里猜"它到底做完没有"。
+   *
+   * <p>★ {@code status} 用 {@code tk_task} 的同一套取值（{@code RUNNING}/{@code PAUSED}/ {@code
+   * SUCCEEDED}/{@code FAILED}/{@code CANCELLED}）；运行中每前进一小步也可以再发一条 （{@code step} 递增），前端按最新一条覆盖。
+   *
+   * @param taskId 任务 id（与 {@code tk_task.id} 同一个值，便于拿它去查审计与产物）
+   * @param status 任务终态或运行态
+   * @param step 已完成步数（运行中为当前进度；结束时为总步数）
+   * @param totalSteps 计划步数（{@code 0} = 没拿到计划，按最小步骤推进）
+   */
+  record TaskEvent(String taskId, String status, int step, int totalSteps) implements StreamEvent {
+
+    public TaskEvent {
+      if (taskId == null || taskId.isBlank()) {
+        throw new IllegalArgumentException("task 的 taskId 不能为空 —— 前端要靠它关联产物与审计");
+      }
+      if (status == null || status.isBlank()) {
+        throw new IllegalArgumentException("task 的 status 不能为空");
+      }
+      if (step < 0 || totalSteps < 0) {
+        throw new IllegalArgumentException(
+            "task 的步数不能为负：step=" + step + " totalSteps=" + totalSteps);
+      }
+    }
+
+    @Override
+    public EventKind kind() {
+      return EventKind.TASK;
+    }
+  }
+
+  /**
    * 终态收尾（契约的 {@code done} 事件）—— 字段与 {@code StreamDone} <strong>逐字一致</strong>。
    *
    * <p>★ 一条流里<strong>恰好一条</strong> {@code done}。它的唯一出口是 {@link StreamAssembler#finish}。
