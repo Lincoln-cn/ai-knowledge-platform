@@ -190,6 +190,19 @@ final class CaliberShape {
           "knowledge/V123__kb_entity_anchor_allowed.sql",
           "knowledge/V124__kb_entity_dict_person_kinds.sql",
           "knowledge/V125__kb_entity_review_state.sql",
+          // ── 以下为 S5–0.12 期间新增、此前漏登记的迁移（2026-12-03 补，MigrationInventoryTest 报红）──
+          "assistant/V132__agent_type.sql",
+          "conversation/V127__cv_message_retrieval_stages.sql",
+          "conversation/V128__conversation_chat_settings_retrieval_mode.sql",
+          "conversation/V129__feedback_event.sql",
+          "conversation/V137__share_shared_with.sql",
+          "toolkit/V130__tool_execution.sql",
+          "toolkit/V131__tool_binding.sql",
+          "toolkit/V133__agent_task.sql",
+          "toolkit/V134__agent_task_resume.sql",
+          "toolkit/V135__agent_task_tool_calls.sql",
+          "toolkit/V136__artifact_storage_key.sql",
+          "toolkit/V138__agent_task_tokens.sql",
           "knowledge/V126__kb_entity_merge_dismiss.sql");
 
   private CaliberShape() {}
