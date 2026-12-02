@@ -1518,10 +1518,13 @@ public class ChatService {
       if (result.loop().truncated()) {
         run.assembler.delta("\n\n（这一轮工具调用次数到了上限，以上是已完成的回答。）");
       }
-      status = stopSignal.isRequested(run.messageId) ? "CANCELLED" : "SUCCEEDED";
+      // ★ 用户主动停止 ⇒ 任务记为"已暂停"而不是"已取消"：计划还留在 tk_task.plan_text 里，
+      // 后续可以从暂停处继续（A6）。取消是"这件事不做了"，暂停是"先停一下"——
+      // 两者对用户是两句话，落库也必须分开。
+      status = stopSignal.isRequested(run.messageId) ? "PAUSED" : "SUCCEEDED";
       run.pump();
     } catch (StopUpstream cancel) {
-      status = "CANCELLED";
+      status = "PAUSED";
       log.debug("智能体循环被停止信号打断（终态由收尾线程按标志决定）");
     } catch (UncheckedIOException disconnected) {
       run.disconnected = true;
