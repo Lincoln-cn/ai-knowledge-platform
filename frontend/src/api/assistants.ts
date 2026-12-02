@@ -265,6 +265,39 @@ export const setAssistantPublished = (id: string, published: boolean) =>
     body: { published }
   })
 
+/* ── 工具绑定（0.10.x · S7） ──
+ *
+ * 语义（与后端 `as_assistant_tool` 一致）：有行 = 这个应用只允许这几件；没有行 = 不挂工具。
+ * 所以保存空数组是合法且明确的 —— 它意味着"这个应用不再给模型任何工具"，不是"回到默认"。
+ */
+
+/** 一件平台工具，以及这个应用绑没绑。 */
+export interface AssistantToolItem {
+  code: string
+  name: string
+  description: string
+  enabled: boolean
+  bound: boolean
+}
+
+/** 工具视图：平台有哪些 + 这个应用绑了哪些。 */
+export interface AssistantToolsView {
+  available: AssistantToolItem[]
+  bound: string[]
+}
+
+export const getAssistantTools = (id: string) =>
+  request<AssistantToolsView>({ method: 'GET', url: '/assistants/:id/tools', path: { id } })
+
+/** 全量替换绑定（空数组 = 一件都不给）。 */
+export const setAssistantTools = (id: string, codes: string[]) =>
+  request<AssistantToolsView>({
+    method: 'PUT',
+    url: '/assistants/:id/tools',
+    path: { id },
+    body: { codes }
+  })
+
 /**
  * 设置 / 清除定时触发（`#295`，0.7.3）。
  *

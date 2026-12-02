@@ -9,7 +9,8 @@
  *
  * <p>依赖：{@code platform} · {@code identity} · {@code modelcatalog} · {@code knowledge}。
  */
-@ApplicationModule(allowedDependencies = {"platform", "identity", "modelcatalog", "knowledge"})
+@ApplicationModule(
+    allowedDependencies = {"platform", "identity", "modelcatalog", "knowledge", "toolkit"})
 package cn.lincoln.aiplatform.assistant;
 
 import org.springframework.modulith.ApplicationModule;

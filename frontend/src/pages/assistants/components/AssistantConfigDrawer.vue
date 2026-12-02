@@ -129,6 +129,23 @@
           </el-select>
         </el-form-item>
 
+        <!-- 工具（0.10.x · S7）：勾选 = 这个应用允许模型调用的工具集合。
+             ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。 -->
+        <el-form-item v-if="assistant?.type === 'SIMPLE'" label="工具">
+          <div class="tool-box">
+            <el-checkbox-group v-model="boundTools" :disabled="assistant?.builtin">
+              <el-checkbox v-for="t in availableTools" :key="t.code" :value="t.code">
+                {{ t.name }} <code class="micro muted">{{ t.code }}</code>
+                <span v-if="!t.enabled" class="micro muted">（平台已停用）</span>
+              </el-checkbox>
+            </el-checkbox-group>
+            <div class="hint micro">
+              勾选后模型在对话里可以调用它们；一件都不勾 = 这个应用不挂工具。
+              工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
+            </div>
+          </div>
+        </el-form-item>
+
         <!-- 检索模式：机器码（契约 RetrievalMode） -->
         <el-form-item label="检索模式">
           <el-radio-group v-model="form.retrieval.mode">
@@ -279,7 +296,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { assistantsApi, modelsApi, knowledgeApi, promptsApi } from '@/api'
 import { ApiError, ErrorCode } from '@/api/types'
-import type { Assistant, PublishCheckItem } from '@/api/assistants'
+import type { Assistant, AssistantToolItem, PublishCheckItem } from '@/api/assistants'
 import type { RetrievalMode, RetrievalParams } from '@/api/retrieval'
 import type { ModelInfo, ThinkingMode } from '@/api/models'
 import type { KnowledgeBase } from '@/api/knowledge'
@@ -300,6 +317,49 @@ const promptPickerRef = ref<InstanceType<typeof PromptPickerDialog>>()
 
 const chatModels = ref<ModelInfo[]>([])
 const allKbs = ref<KnowledgeBase[]>([])
+// ★ 工具（S7）：available = 平台登记的工具；bound = 这个应用勾选的。
+//   两者分开存，因为"平台停用了但应用还绑着"要能在界面里显示出来。
+const availableTools = ref<AssistantToolItem[]>([])
+const boundTools = ref<string[]>([])
+const toolsSnapshot = ref<string[]>([])
+const toolsDirty = computed(
+  () =>
+    JSON.stringify([...boundTools.value].sort()) !==
+    JSON.stringify([...toolsSnapshot.value].sort())
+)
+
+/**
+ * 拉这个应用的工具绑定。
+ *
+ * <p>失败不阻断配置编辑：工具区留在空态，保存时 `syncTools()` 看到没脏就不写它 ——
+ * 不会被一次读失败顺手清空用户已有的绑定。
+ */
+async function loadTools() {
+  if (!props.assistant?.id) {
+    availableTools.value = []
+    boundTools.value = []
+    toolsSnapshot.value = []
+    return
+  }
+  try {
+    const view = await assistantsApi.getAssistantTools(props.assistant.id)
+    availableTools.value = view.available
+    boundTools.value = [...view.bound]
+    toolsSnapshot.value = [...view.bound]
+  } catch {
+    availableTools.value = []
+    boundTools.value = []
+    toolsSnapshot.value = []
+  }
+}
+
+/** 绑定有改动才写（PUT 是全量替换；不 dirty 就不发请求）。 */
+async function syncTools() {
+  if (!props.assistant || !toolsDirty.value) return
+  const view = await assistantsApi.setAssistantTools(props.assistant.id, boundTools.value)
+  boundTools.value = [...view.bound]
+  toolsSnapshot.value = [...view.bound]
+}
 // ★ 角色指令目录（只在打开抽屉时拉一次，size 200 足够覆盖当前规模）。
 //   选中的名字**从目录里查**，不另存一份 —— 两份状态迟早对不上：
 //   原先 pickedPrompts 是独立的 ref，而 fillForm 只填了 form.promptIds，
@@ -497,6 +557,8 @@ const saveDraft = async () => {
   saving.value = true
   try {
     await assistantsApi.updateAssistant(props.assistant.id, toBody())
+    // ★ 工具是独立端点（全量替换）：只有勾选变化时才写，避免每次保存都重写一遍绑定。
+    await syncTools()
     snapshot.value = JSON.stringify(toBody())
     ElMessage.success('草稿已保存')
     emit('saved')
@@ -529,6 +591,7 @@ const publish = async () => {
   try {
     // 先存草稿再校验，避免用旧配置校验
     await assistantsApi.updateAssistant(props.assistant.id, toBody())
+    await syncTools()
     const check = await assistantsApi.checkAssistantBeforePublish(props.assistant.id)
     if (!check.passed) {
       publishWarnings.value = check.items
@@ -574,14 +637,17 @@ const open = async () => {
   try {
     await loadOptions()
     if (props.assistant) fillForm(props.assistant)
-    await loadPublishWarnings()
+    await Promise.all([loadPublishWarnings(), loadTools()])
   } finally {
     loading.value = false
   }
 }
 
 watch(() => props.assistant, () => {
-  if (visible.value && props.assistant) fillForm(props.assistant)
+  if (visible.value && props.assistant) {
+    fillForm(props.assistant)
+    void loadTools()
+  }
 })
 
 defineExpose({ open })
@@ -649,5 +715,11 @@ defineExpose({ open })
   padding: var(--space-md);
   position: sticky;
   top: 0;
+}
+
+.tool-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
 }
 </style>

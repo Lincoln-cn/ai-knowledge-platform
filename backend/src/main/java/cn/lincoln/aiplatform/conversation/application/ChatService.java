@@ -221,6 +221,9 @@ public class ChatService {
 
   private ToolRegistry toolRegistry;
 
+  /** 应用绑定的工具（S7 工具绑定）。{@code required = false}：单元测试不接容器时保持 null。 */
+  private AssistantToolPort assistantTools;
+
   /** 工具调用留痕（S5）。{@code required = false}：单元测试直接 new，不接容器时保持 null。 */
   private ToolInvocationPort toolInvocations;
 
@@ -238,6 +241,16 @@ public class ChatService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setToolRegistry(ToolRegistry toolRegistry) {
     this.toolRegistry = toolRegistry;
+  }
+
+  /**
+   * 注入"应用绑定了哪些工具"（S7）。空集合 = 应用没绑工具（不是"不知道"），见 {@link AssistantToolPort}。
+   *
+   * @param assistantTools 应用工具绑定（可空 = 未装配 ⇒ 不按应用收窄，与 0.10.x S4 之前的形状一致）
+   */
+  @Autowired(required = false)
+  void setAssistantTools(AssistantToolPort assistantTools) {
+    this.assistantTools = assistantTools;
   }
 
   /**
@@ -1131,6 +1144,33 @@ public class ChatService {
     return run.upstream.get() == ChatStreamPort.End.FAILED;
   }
 
+  /**
+   * 这一轮真正给模型的工具表（{@code 0.10.x} · S7 工具绑定）。
+   *
+   * <p>★ 判据：<strong>通用问答</strong>（{@code appId == null}）用注册表的可见工具（平台级开关控制）；
+   * <strong>挂了应用</strong>时只给它绑定的那些 —— 没绑就一件都不给。空集合**不回落**成"全部放行"：
+   * 否则"应用没绑工具"会被读成"应用能用所有工具"，而界面上又显示"没绑"，两边对不上。
+   *
+   * <p>调用方是 {@code startModelThread} 所在的**调用方线程**（不是模型线程）：这里读 JdbcTemplate 是安全的， 而模型线程上没有
+   * SecurityContext，也读不到访问范围。
+   *
+   * @param turn 这一轮的准备结果（用它拿 {@code appId}）
+   * @param visible 注册表按模型与范围过滤后的可见工具
+   * @return 这一轮允许被模型看见的工具
+   */
+  private List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> toolsForTurn(
+      ChatTurnWriter.PreparedTurn turn,
+      List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> visible) {
+    if (turn.appId() == null || assistantTools == null) {
+      return visible;
+    }
+    java.util.Set<String> bound = assistantTools.boundCodes(turn.appId());
+    if (bound.isEmpty()) {
+      return List.of();
+    }
+    return visible.stream().filter(t -> bound.contains(t.name())).toList();
+  }
+
   // ────────────────────────── 三条线程 ──────────────────────────
 
   /**
@@ -1156,10 +1196,12 @@ public class ChatService {
     //   而"工具表为空"恰好会让工具调用静默不生效（本项目头号病的形状）。
     final UUID toolActor = currentActorId();
     final cn.lincoln.aiplatform.platform.access.ScopeFilter toolScope = accessScope.currentScope();
-    final List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools =
+    final List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> visibleTools =
         (chatPort == null || toolRegistry == null)
             ? List.of()
             : toolRegistry.visibleTools(turn.modelId(), toolScope);
+    final List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools =
+        toolsForTurn(turn, visibleTools);
     // ★★ `#168`：历史在**本方法（调用方线程）**里读好再传进去。
     //   理由与同文件检索那条注释逐字相同：访问范围是 ThreadLocal，新建的模型线程上它是空的。
     //   读历史本身只按 conversationId 取（归属在 prepare 阶段已经判过），不依赖范围。
