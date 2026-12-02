@@ -1,6 +1,7 @@
 package cn.lincoln.aiplatform.toolkit.infrastructure;
 
 import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
+import cn.lincoln.aiplatform.toolkit.Artifact;
 import cn.lincoln.aiplatform.toolkit.InvocationRequest;
 import cn.lincoln.aiplatform.toolkit.InvocationResult;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -47,11 +49,23 @@ public class PythonToolExecutor implements ToolExecutor {
   /** 结果文本上限（与 {@link cn.lincoln.aiplatform.toolkit.ToolLoop#MAX_RESULT_CHARS} 同量级；超出让模型看摘要）。 */
   private static final int MAX_TEXT = 8_000;
 
+  /** 单个产物上限：超过的不进产物表（只留一句说明）。 */
+  private static final long MAX_ARTIFACT_BYTES = 2L * 1024 * 1024;
+
+  /** 一次调用的产物总量上限（防止模型写一个 200MB 的日志把库塞满）。 */
+  private static final long MAX_TOTAL_ARTIFACT_BYTES = 10L * 1024 * 1024;
+
+  /** 一次调用最多带回几个文件。 */
+  private static final int MAX_ARTIFACTS = 20;
+
   private final String image;
   private final Duration timeout;
 
   /** 正在跑的进程（按 invocationId），取消时用。 */
   private final Map<String, Process> running = new ConcurrentHashMap<>();
+
+  /** 被取消的调用：{@link #cancel} 置上，{@code invoke} 返回前把它翻成 {@code CANCELLED} 而不是"退出码非 0"。 */
+  private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
 
   public PythonToolExecutor() {
     this(System.getProperty("app.toolkit.python.image", "python:3.12-alpine"), DEFAULT_TIMEOUT);
@@ -124,27 +138,42 @@ public class PythonToolExecutor implements ToolExecutor {
 
       boolean finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
       long elapsed = System.currentTimeMillis() - startedAt;
+      boolean wasCancelled = cancelled.remove(request.invocationId());
       if (!finished) {
         process.destroyForcibly();
         return InvocationResult.failed(
             InvocationResult.Status.TIMEOUT,
             "执行超时（" + timeout.toSeconds() + " 秒），已终止",
             "TOOL_TIMEOUT",
-            elapsed);
+            elapsed,
+            collectArtifacts(out));
       }
 
       String stdout = readLimited(work.resolve("stdout.txt"));
       int exit = process.exitValue();
-      List<String> artifacts = listArtifacts(out);
+      List<Artifact> built = collectArtifacts(out);
       String text = stdout.isBlank() ? "（没有输出）" : stdout;
-      if (!artifacts.isEmpty()) {
-        text = text + "\n产物：" + String.join("、", artifacts);
+      if (!built.isEmpty()) {
+        text = text + "\n产物：" + String.join("、", built.stream().map(Artifact::name).toList());
+      }
+      if (wasCancelled) {
+        // ★ 停止按钮：进程被 destroy 后退出码非 0，但这是"我们不等了"，不是工具失败
+        return InvocationResult.failed(
+            InvocationResult.Status.CANCELLED,
+            "已停止；已产出的文件仍可下载。" + text,
+            "TOOL_CANCELLED",
+            elapsed,
+            built);
       }
       if (exit == 0) {
-        return InvocationResult.succeeded(text, elapsed);
+        return InvocationResult.succeeded(text, built, elapsed);
       }
       return InvocationResult.failed(
-          InvocationResult.Status.FAILED, "退出码 " + exit + "。" + text, "TOOL_EXIT_" + exit, elapsed);
+          InvocationResult.Status.FAILED,
+          "退出码 " + exit + "。" + text,
+          "TOOL_EXIT_" + exit,
+          elapsed,
+          built);
     } catch (IOException | InterruptedException exception) {
       long elapsed = System.currentTimeMillis() - startedAt;
       if (exception instanceof InterruptedException) {
@@ -164,6 +193,7 @@ public class PythonToolExecutor implements ToolExecutor {
 
   @Override
   public void cancel(String invocationId) {
+    cancelled.add(invocationId);
     Process process = running.remove(invocationId);
     if (process != null) {
       process.destroyForcibly();
@@ -178,10 +208,68 @@ public class PythonToolExecutor implements ToolExecutor {
     return text.length() <= MAX_TEXT ? text : text.substring(0, MAX_TEXT) + "\n…（输出已截断）";
   }
 
-  private static List<String> listArtifacts(Path out) throws IOException {
-    try (var stream = Files.list(out)) {
-      return stream.map(p -> p.getFileName().toString()).sorted().toList();
+  /**
+   * 把 {@code /work/out} 下的文件读成产物。
+   *
+   * <p>★ 上限在<strong>这里</strong>卡：单文件 2MB、总量 10MB、最多 20 个。超限的文件不进产物表 ——
+   * 产物表里不允许出现"大小未知"的行，下载时才发现太大就晚了。超限时在结果文本里留一句说明， 让模型知道"文件写了但带不回来"，而不是以为成功了。
+   */
+  private static List<Artifact> collectArtifacts(Path out) throws IOException {
+    if (!Files.isDirectory(out)) {
+      return List.of();
     }
+    List<Path> files;
+    try (var stream = Files.list(out)) {
+      files = stream.filter(Files::isRegularFile).sorted().toList();
+    }
+    List<Artifact> built = new ArrayList<>();
+    long total = 0;
+    for (Path file : files) {
+      if (built.size() >= MAX_ARTIFACTS) {
+        break;
+      }
+      long size = Files.size(file);
+      if (size > MAX_ARTIFACT_BYTES || total + size > MAX_TOTAL_ARTIFACT_BYTES) {
+        continue;
+      }
+      total += size;
+      built.add(
+          new Artifact(
+              file.getFileName().toString(),
+              mediaTypeOf(file.getFileName().toString()),
+              Files.readAllBytes(file)));
+    }
+    return built;
+  }
+
+  /** 按扩展名给一个保守的 MIME（拿不准就 octet-stream，不猜具体内容）。 */
+  private static String mediaTypeOf(String name) {
+    String lower = name.toLowerCase(java.util.Locale.ROOT);
+    if (lower.endsWith(".txt") || lower.endsWith(".log")) {
+      return "text/plain";
+    }
+    if (lower.endsWith(".md")) {
+      return "text/markdown";
+    }
+    if (lower.endsWith(".json")) {
+      return "application/json";
+    }
+    if (lower.endsWith(".csv")) {
+      return "text/csv";
+    }
+    if (lower.endsWith(".html")) {
+      return "text/html";
+    }
+    if (lower.endsWith(".png")) {
+      return "image/png";
+    }
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+      return "image/jpeg";
+    }
+    if (lower.endsWith(".pdf")) {
+      return "application/pdf";
+    }
+    return "application/octet-stream";
   }
 
   private static void deleteQuietly(Path directory) {

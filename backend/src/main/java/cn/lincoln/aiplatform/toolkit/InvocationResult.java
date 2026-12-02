@@ -1,5 +1,7 @@
 package cn.lincoln.aiplatform.toolkit;
 
+import java.util.List;
+
 /**
  * 一次工具调用的结果（只装"跑完是什么状态"，不装"它是谁"）。
  *
@@ -10,12 +12,17 @@ package cn.lincoln.aiplatform.toolkit;
  * <p>★ {@code text} 只放<strong>给模型看的那一小段</strong>（工具的标准输出摘要）。原始 stdout/stderr 不在这里 ——
  * 它们进审计摘要，不进会话历史（{@code D15}：产物只认挂载目录里的文件）。
  *
+ * <p>★ {@code artifacts} 是<strong>产物文件的内容</strong>（不是路径）：容器 {@code --rm}，工作目录在 {@code invoke}
+ * 返回时就被删了 —— 上一层拿到路径也读不到东西（见 {@link Artifact} 的注释）。
+ *
  * @param status 终态
  * @param text 可交给模型的结果文本（失败时为可读错误，可为空）
  * @param errorCode 机器可读的错误码（成功时为 {@code null}；失败时必须有，否则前端只能显示一句散文）
  * @param durationMs 从开始执行到出结果的毫秒数（超时也是真实耗时，不要填成 0）
+ * @param artifacts 这次调用产出的文件（没有就空列表，不是 {@code null}）
  */
-public record InvocationResult(Status status, String text, String errorCode, long durationMs) {
+public record InvocationResult(
+    Status status, String text, String errorCode, long durationMs, List<Artifact> artifacts) {
 
   /** 工具调用的终态。 */
   public enum Status {
@@ -31,6 +38,11 @@ public record InvocationResult(Status status, String text, String errorCode, lon
     LAUNCH_FAILED
   }
 
+  /** 兼容四参调用（没有产物）。 */
+  public InvocationResult(Status status, String text, String errorCode, long durationMs) {
+    this(status, text, errorCode, durationMs, List.of());
+  }
+
   public InvocationResult {
     if (status == null) {
       throw new IllegalArgumentException("status 不能为空 —— '不知道跑成什么样'不该被当成成功");
@@ -41,11 +53,17 @@ public record InvocationResult(Status status, String text, String errorCode, lon
     if (status != Status.SUCCEEDED && errorCode == null) {
       throw new IllegalArgumentException("失败路径必须有 errorCode —— 否则前端只能显示一句散文，用户没法区分'重试有用'与'重试没用'");
     }
+    artifacts = artifacts == null ? List.of() : List.copyOf(artifacts);
   }
 
-  /** 成功的最小形状。 */
+  /** 成功的最小形状（没有产物）。 */
   public static InvocationResult succeeded(String text, long durationMs) {
-    return new InvocationResult(Status.SUCCEEDED, text, null, durationMs);
+    return new InvocationResult(Status.SUCCEEDED, text, null, durationMs, List.of());
+  }
+
+  /** 成功且带产物。 */
+  public static InvocationResult succeeded(String text, List<Artifact> artifacts, long durationMs) {
+    return new InvocationResult(Status.SUCCEEDED, text, null, durationMs, artifacts);
   }
 
   /**
@@ -54,6 +72,12 @@ public record InvocationResult(Status status, String text, String errorCode, lon
    * @param errorCode 机器可读的码（如 {@code TOOL_TIMEOUT} / {@code CONTAINER_LAUNCH_FAILED}）
    */
   public static InvocationResult failed(Status status, String text, String errorCode, long ms) {
-    return new InvocationResult(status, text, errorCode, ms);
+    return new InvocationResult(status, text, errorCode, ms, List.of());
+  }
+
+  /** 失败且带已产出的产物（★ 停止/超时时，已经写进 /work/out 的文件仍然可下载）。 */
+  public static InvocationResult failed(
+      Status status, String text, String errorCode, long ms, List<Artifact> artifacts) {
+    return new InvocationResult(status, text, errorCode, ms, artifacts);
   }
 }

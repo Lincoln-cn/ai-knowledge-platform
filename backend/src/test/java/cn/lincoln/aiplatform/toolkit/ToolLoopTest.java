@@ -10,6 +10,7 @@ import cn.lincoln.aiplatform.platform.model.LoopReply;
 import cn.lincoln.aiplatform.platform.model.ToolCall;
 import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import cn.lincoln.aiplatform.toolkit.infrastructure.EchoToolExecutor;
+import cn.lincoln.aiplatform.toolkit.infrastructure.SlowToolExecutor;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -172,9 +173,143 @@ class ToolLoopTest {
     assertThat(chat.calls).hasSize(2);
   }
 
+  @Test
+  void stopBeforeFirstRoundReturnsStoppedWithoutCallingTheModel() {
+    FakeChat chat = new FakeChat();
+    ToolLoop loop = new ToolLoop(chat, new FakeRegistry());
+
+    ToolLoop.Result result =
+        loop.run(
+            MODEL,
+            List.of(ChatMessage.user("不用回答了")),
+            List.of(ECHO),
+            SCOPE,
+            USER,
+            ClassificationLevel.PUBLIC,
+            null,
+            Duration.ofSeconds(5),
+            ToolLoop.Listener.noop(),
+            () -> true);
+
+    // ★ 停止不是失败：给一句固定话，且一次模型调用都不该发生
+    assertThat(result.text()).isEqualTo("已停止。");
+    assertThat(result.steps()).isEmpty();
+    assertThat(chat.calls).isEmpty();
+  }
+
+  @Test
+  void stopBetweenCallsRecordsTheRestAsCancelledInsteadOfLeavingThemHanging() {
+    FakeChat chat = new FakeChat();
+    chat.replies.add(
+        new LoopReply(
+            "",
+            List.of(
+                new ToolCall("call-a", "echo", "{\"text\":\"一\"}"),
+                new ToolCall("call-b", "echo", "{\"text\":\"二\"}")),
+            "tool_calls",
+            ChatPort.Completion.withoutUsage("")));
+
+    java.util.concurrent.atomic.AtomicBoolean stopped =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    ToolLoop loop = new ToolLoop(chat, new FakeRegistry());
+    ToolLoop.Listener listener =
+        new ToolLoop.Listener() {
+          @Override
+          public void onCall(String callId, String toolName, String args, int seq) {}
+
+          @Override
+          public void onResult(ToolLoop.Step step) {
+            // 第一个工具一返回就按停止：第二个工具不该再执行
+            stopped.set(true);
+          }
+        };
+
+    ToolLoop.Result result =
+        loop.run(
+            MODEL,
+            List.of(ChatMessage.user("两个都要")),
+            List.of(ECHO),
+            SCOPE,
+            USER,
+            ClassificationLevel.PUBLIC,
+            null,
+            Duration.ofSeconds(5),
+            listener,
+            stopped::get);
+
+    // ★ 每个 tool_call 都必须有结果（否则前端那一格永远转圈）
+    assertThat(result.steps()).hasSize(2);
+    assertThat(result.steps().get(0).status()).isEqualTo("SUCCEEDED");
+    assertThat(result.steps().get(1).status()).isEqualTo("CANCELLED");
+    assertThat(result.text()).isEqualTo("已停止。");
+    assertThat(chat.calls).hasSize(1);
+  }
+
+  @Test
+  void stopWhileSlowToolRunsCancelsTheInvocation() throws Exception {
+    FakeChat chat = new FakeChat();
+    chat.replies.add(
+        new LoopReply(
+            "",
+            List.of(new ToolCall("call-slow", "slow", "{\"seconds\": 5}")),
+            "tool_calls",
+            ChatPort.Completion.withoutUsage("")));
+
+    SlowToolExecutor slow = new SlowToolExecutor();
+    ToolRegistry registry =
+        new ToolRegistry() {
+          @Override
+          public List<ToolSpec> visibleTools(UUID modelId, ScopeFilter scope) {
+            return List.of(slow.spec());
+          }
+
+          @Override
+          public ToolExecutor resolve(String name, ScopeFilter scope) {
+            return slow.name().equals(name) ? slow : null;
+          }
+        };
+
+    java.util.concurrent.atomic.AtomicBoolean stopped =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    Thread stopper =
+        new Thread(
+            () -> {
+              try {
+                Thread.sleep(400);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              stopped.set(true);
+            });
+    stopper.setDaemon(true);
+    stopper.start();
+
+    long startedAt = System.currentTimeMillis();
+    ToolLoop.Result result =
+        new ToolLoop(chat, registry)
+            .run(
+                MODEL,
+                List.of(ChatMessage.user("睡一会儿")),
+                List.of(slow.spec()),
+                SCOPE,
+                USER,
+                ClassificationLevel.PUBLIC,
+                null,
+                Duration.ofSeconds(10),
+                ToolLoop.Listener.noop(),
+                stopped::get);
+    long elapsedMs = System.currentTimeMillis() - startedAt;
+    stopper.join();
+
+    // ★ "停止"必须真的打断正在跑的工具：结果 CANCELLED，且 5 秒的 sleep 被提前收掉
+    assertThat(result.steps()).hasSize(1);
+    assertThat(result.steps().get(0).status()).isEqualTo("CANCELLED");
+    assertThat(result.text()).isEqualTo("已停止。");
+    assertThat(elapsedMs).isLessThan(3_000L);
+  }
+
   /** 按顺序吐出预设回复的假模型。 */
   private static final class FakeChat implements ChatPort {
-
     private final Deque<LoopReply> replies = new ArrayDeque<>();
     private final List<List<ChatMessage>> seen = new ArrayList<>();
     private final List<List<ToolSpec>> toolsSeen = new ArrayList<>();

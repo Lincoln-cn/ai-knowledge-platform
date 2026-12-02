@@ -3,8 +3,10 @@ package cn.lincoln.aiplatform.conversation.infrastructure;
 import cn.lincoln.aiplatform.conversation.application.ToolInvocationPort;
 import cn.lincoln.aiplatform.platform.domain.AuditAction;
 import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
+import cn.lincoln.aiplatform.toolkit.Artifact;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -50,6 +52,33 @@ public class JdbcToolInvocationRecorder implements ToolInvocationPort {
       log.warn("工具调用自检记录失败（不影响本次问答）：{}", exception.getMessage());
     }
     return id;
+  }
+
+  @Override
+  public void saveArtifacts(UUID invocationId, UUID conversationId, List<Artifact> artifacts) {
+    if (artifacts == null || artifacts.isEmpty()) {
+      return;
+    }
+    try {
+      jdbc.batchUpdate(
+          "insert into tk_artifact (id, invocation_id, conversation_id, name, media_type,"
+              + " size_bytes, content) values (?, ?, ?, ?, ?, ?, ?)",
+          artifacts.stream()
+              .map(
+                  artifact ->
+                      new Object[] {
+                        UUID.randomUUID(),
+                        invocationId,
+                        conversationId,
+                        artifact.name(),
+                        artifact.mediaType(),
+                        artifact.content().length,
+                        artifact.content()
+                      })
+              .toList());
+    } catch (RuntimeException exception) {
+      log.warn("工具产物写入失败（不影响本次问答）：{}", exception.getMessage());
+    }
   }
 
   @Override

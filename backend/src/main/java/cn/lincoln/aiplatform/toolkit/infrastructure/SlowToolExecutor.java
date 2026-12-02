@@ -6,6 +6,7 @@ import cn.lincoln.aiplatform.toolkit.InvocationResult;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 慢工具（{@code 0.10.x} · S4 的假工具）：睡 N 秒再返回，用来在真栈上观察"执行中"的格子与心跳。
@@ -25,6 +26,15 @@ public final class SlowToolExecutor implements ToolExecutor {
 
   /** 上限（秒）：防止模型写个 3600 把线程占住。 */
   public static final int MAX_SECONDS = 30;
+
+  /**
+   * 正在执行的调用（invocationId → 执行线程）。
+   *
+   * <p>★ 为什么要有它：模型发起的工具调用与用户点「停止」是两条线 —— 停止信号先到 {@link cn.lincoln.aiplatform.toolkit.ToolLoop}
+   * 的守护线程，再由它调 {@link #cancel(String)}。没有这张表， {@code cancel} 拿不到"该打断哪个线程"，停止就只能等 sleep 自己走完（S5
+   * 的判据里明确要求"停止后 这次调用是 CANCELLED，不是等它跑完"）。
+   */
+  private final Map<String, Thread> running = new ConcurrentHashMap<>();
 
   @Override
   public String name() {
@@ -46,6 +56,7 @@ public final class SlowToolExecutor implements ToolExecutor {
   public InvocationResult invoke(InvocationRequest request) {
     long startedAt = System.nanoTime();
     int seconds = seconds(request.arguments().get("seconds"));
+    running.put(request.invocationId(), Thread.currentThread());
     try {
       Thread.sleep(seconds * 1000L);
     } catch (InterruptedException e) {
@@ -55,6 +66,8 @@ public final class SlowToolExecutor implements ToolExecutor {
           "等待被中断",
           "TOOL_CANCELLED",
           EchoToolExecutor.elapsedMs(startedAt));
+    } finally {
+      running.remove(request.invocationId());
     }
     return InvocationResult.succeeded(
         "等了 " + seconds + " 秒。", EchoToolExecutor.elapsedMs(startedAt));
@@ -62,7 +75,12 @@ public final class SlowToolExecutor implements ToolExecutor {
 
   @Override
   public void cancel(String invocationId) {
-    // 线程中断由调用方负责；这里没有可取消的进程
+    Thread worker = running.get(invocationId);
+    if (worker != null) {
+      // 打断 sleep；invoke 的 catch 会把它翻译成 CANCELLED —— 不在 cancel 里直接编状态，
+      // 因为"被打断"与"跑完之后才发现已停止"必须给出同一种结果形状。
+      worker.interrupt();
+    }
   }
 
   private static int seconds(Object raw) {

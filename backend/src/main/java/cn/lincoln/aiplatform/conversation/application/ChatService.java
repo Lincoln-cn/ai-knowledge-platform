@@ -1320,6 +1320,8 @@ public class ChatService {
                     step.durationMs()));
             UUID invocationId = invocationIds.remove(step.callId());
             if (invocationId != null) {
+              // ★ 产物必须先落（外键挂在调用行上），再收终态
+              toolInvocations.saveArtifacts(invocationId, turn.conversationId(), step.artifacts());
               toolInvocations.finish(
                   invocationId, step.status(), step.content(), null, step.durationMs(), actor);
             }
@@ -1337,7 +1339,9 @@ public class ChatService {
               scope.maxClassification(),
               turn.conversationId(),
               Duration.ofMillis(properties.idleTimeoutMs()),
-              listener);
+              listener,
+              // ★ 停止按钮：工具执行期间也要能打断（ToolLoop 里每轮检查 + 执行中轮询取消）
+              () -> stopSignal.isRequested(run.messageId));
       if (!result.text().isEmpty()) {
         run.assembler.delta(result.text());
       }

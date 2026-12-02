@@ -1,5 +1,7 @@
 package cn.lincoln.aiplatform.conversation.application;
 
+import cn.lincoln.aiplatform.toolkit.Artifact;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,4 +30,13 @@ public interface ToolInvocationPort {
       String errorCode,
       long durationMs,
       UUID subjectId);
+
+  /**
+   * 保存这次调用产出的文件（{@code tk_artifact}）。
+   *
+   * <p>★ 必须在 {@code finish} 之前调 —— 产物归属这次调用，调用行不存在时外键会挡（这是好事： 没有调用记录的产物不可下载，因为没人知道它属于哪一轮）。
+   *
+   * <p>★ 失败只记日志：产物是"下载"能力，不是问答的必要条件。
+   */
+  void saveArtifacts(UUID invocationId, UUID conversationId, List<Artifact> artifacts);
 }

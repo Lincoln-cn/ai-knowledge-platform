@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -102,6 +103,39 @@ public final class ToolLoop {
       UUID conversationId,
       Duration timeout,
       Listener listener) {
+    return run(
+        modelId,
+        conversation,
+        tools,
+        scope,
+        subjectId,
+        clearance,
+        conversationId,
+        timeout,
+        listener,
+        () -> false);
+  }
+
+  /**
+   * 跑一次循环（带停止判定）。
+   *
+   * <p>★ <strong>停止要能打断正在跑的工具</strong>：只在轮与轮之间检查是不够的 —— 一个 Python 工具可能 跑满 45
+   * 秒，用户点了停止却要等它跑完，产物与事件都会晚到。所以执行期间起一个守护线程轮询 {@code stopRequested}，为真时调 {@link
+   * ToolExecutor#cancel}，让阻塞的 {@code invoke} 尽快返回 {@code CANCELLED}。
+   *
+   * @param stopRequested 每次调用前/执行中轮询（{@code true} = 用户已停止）
+   */
+  public Result run(
+      UUID modelId,
+      List<ChatMessage> conversation,
+      List<ToolSpec> tools,
+      ScopeFilter scope,
+      UUID subjectId,
+      ClassificationLevel clearance,
+      UUID conversationId,
+      Duration timeout,
+      Listener listener,
+      BooleanSupplier stopRequested) {
     if (tools == null || tools.isEmpty()) {
       throw new IllegalArgumentException("没有工具就不该进 ToolLoop（调用方应先走普通补全）");
     }
@@ -118,7 +152,13 @@ public final class ToolLoop {
     int promptTokens = 0;
     int completionTokens = 0;
     boolean usageReported = false;
+    boolean stopped = false;
     while (round < maxRounds) {
+      if (stopRequested.getAsBoolean()) {
+        // ★ 上一轮的每个 tool_call 都已有结果（执行完或补齐），这里只需停止后续轮次
+        stopped = true;
+        break;
+      }
       round++;
       LoopReply reply = chat.complete(modelId, messages, tools, timeout);
       lastText = reply.text();
@@ -156,14 +196,42 @@ public final class ToolLoop {
           seq++;
           continue;
         }
+        if (stopRequested.getAsBoolean()) {
+          Step cancelled =
+              new Step(call.id(), call.name(), "CANCELLED", "已停止，这个工具没有执行。", false, 0L);
+          steps.add(cancelled);
+          messages.add(ChatMessage.toolResult(call.id(), cancelled.content()));
+          listener.onResult(cancelled);
+          seq++;
+          continue;
+        }
         Step step =
-            execute(call, tools, scope, subjectId, clearance, conversationId, seq, listener);
+            execute(
+                call,
+                tools,
+                scope,
+                subjectId,
+                clearance,
+                conversationId,
+                seq,
+                listener,
+                stopRequested);
         steps.add(step);
         messages.add(ChatMessage.toolResult(call.id(), step.content()));
         seq++;
       }
     }
 
+    // ★ 停止：用最后一段正文收尾；还没有正文时给一句固定话（不是"模型讲完了"，用户知道是自己停的）
+    if (stopped) {
+      return new Result(
+          lastText == null || lastText.isBlank() ? "已停止。" : lastText,
+          steps,
+          finishReason,
+          false,
+          round,
+          usage(usageReported, promptTokens, completionTokens));
+    }
     // ★ 轮数用尽仍在要工具：不再执行，用最后一次正文收尾（没有正文时给固定兜底）
     return new Result(
         lastText == null || lastText.isBlank() ? TRUNCATED_TEXT : lastText,
@@ -188,7 +256,8 @@ public final class ToolLoop {
       ClassificationLevel clearance,
       UUID conversationId,
       int seq,
-      Listener listener) {
+      Listener listener,
+      BooleanSupplier stopRequested) {
     listener.onCall(call.id(), call.name(), call.arguments(), seq);
     long startedAt = System.nanoTime();
 
@@ -206,6 +275,7 @@ public final class ToolLoop {
         new InvocationRequest(
             call.id(), call.name(), arguments, subjectId, clearance, conversationId);
     InvocationResult result;
+    Thread watcher = startCancelWatcher(call.id(), executor, stopRequested);
     try {
       result = executor.invoke(request);
     } catch (RuntimeException e) {
@@ -216,6 +286,8 @@ public final class ToolLoop {
               "工具执行异常：" + e.getMessage(),
               "TOOL_EXECUTOR_ERROR",
               elapsedMs(startedAt));
+    } finally {
+      watcher.interrupt();
     }
     long ms = result.durationMs() > 0 ? result.durationMs() : elapsedMs(startedAt);
     String text = result.text() == null ? "" : result.text();
@@ -229,9 +301,46 @@ public final class ToolLoop {
               ? "（工具没有输出）"
               : "工具「" + call.name() + "」失败（" + result.errorCode() + "）";
     }
-    Step step = new Step(call.id(), call.name(), result.status().name(), text, truncated, ms);
+    Step step =
+        new Step(
+            call.id(),
+            call.name(),
+            result.status().name(),
+            text,
+            truncated,
+            ms,
+            result.artifacts());
     listener.onResult(step);
     return step;
+  }
+
+  /**
+   * 执行期间盯住停止信号：为真就取消这次调用。
+   *
+   * <p>★ 为什么需要它：{@code invoke} 是同步阻塞的（Python 可能跑满 45 秒）。只在轮与轮之间检查停止， 用户要等工具跑完才能停 ——
+   * 那时产物与事件都已经产生，停止就成了"事后按钮"。守护线程每 100ms 轮询一次， 命中后调 {@link ToolExecutor#cancel}（执行器据此终止进程/容器）。
+   *
+   * <p>★ 调用返回时 {@code interrupt()} 它：正常结束时不需要它继续跑（守护线程即使漏掉也只是空转 100ms，不会泄漏）。
+   */
+  private static Thread startCancelWatcher(
+      String callId, ToolExecutor executor, BooleanSupplier stopRequested) {
+    Thread watcher =
+        new Thread(
+            () -> {
+              try {
+                while (!stopRequested.getAsBoolean()) {
+                  Thread.sleep(100);
+                }
+              } catch (InterruptedException interrupted) {
+                // 正常路径：invoke 已返回，不需要再取消
+                return;
+              }
+              executor.cancel(callId);
+            },
+            "tool-cancel-watcher");
+    watcher.setDaemon(true);
+    watcher.start();
+    return watcher;
   }
 
   /**
@@ -284,7 +393,24 @@ public final class ToolLoop {
       String status,
       String content,
       boolean truncated,
-      long durationMs) {}
+      long durationMs,
+      List<Artifact> artifacts) {
+
+    public Step {
+      artifacts = artifacts == null ? List.of() : List.copyOf(artifacts);
+    }
+
+    /** 兼容旧调用（没有产物）。 */
+    public Step(
+        String callId,
+        String toolName,
+        String status,
+        String content,
+        boolean truncated,
+        long durationMs) {
+      this(callId, toolName, status, content, truncated, durationMs, List.of());
+    }
+  }
 
   /** 一次循环的终态。 */
   public record Result(
