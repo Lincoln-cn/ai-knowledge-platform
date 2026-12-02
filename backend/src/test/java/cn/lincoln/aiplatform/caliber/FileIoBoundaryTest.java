@@ -32,6 +32,21 @@ class FileIoBoundaryTest {
   private static final Set<String> WRITE_ADAPTERS =
       Set.of("platform/infrastructure/LocalFileStore.java");
 
+  /**
+   * 执行器可以造/删**目录**，但一个字都不许写进去（2026-12-03 加）。
+   *
+   * <p>★ 为什么这里必须开一道口子：Python 工具在容器里跑，容器要把宿主机的某个目录挂进去 —— 那个目录只能由执行器自己造（它不认识 `FileStorePort`
+   * 的键空间，也不需要认识：产物字节回到 `FileStorePort` 落盘，临时目录只承载"容器这一次的运行现场"）。
+   *
+   * <p>口子只开到 `createTempDirectory` / `createDirectories` / `deleteIfExists`：一旦有人在执行器里 `Files.write`
+   * 写内容，本测试仍然报红 —— 否则这条豁免会变成"执行器可以绕过 FileStorePort"。
+   */
+  private static final Set<String> EXECUTOR_WORKSPACES =
+      Set.of("toolkit/infrastructure/PythonToolExecutor.java");
+
+  private static final Pattern CONTENT_WRITE =
+      Pattern.compile("Files\\.(write|newOutputStream|newBufferedWriter|copy|move)\\s*\\(");
+
   private static final Pattern WRITE_CALL =
       Pattern.compile(
           "Files\\.(createDirectories|createTempDirectory|createTempFile|write|newOutputStream"
@@ -49,6 +64,13 @@ class FileIoBoundaryTest {
           continue;
         }
         String body = Files.readString(file, StandardCharsets.UTF_8);
+        if (EXECUTOR_WORKSPACES.contains(relative)) {
+          // 执行器只许造/删目录；写内容仍然算违规（否则这道口子就成了 FileStorePort 的后门）。
+          if (CONTENT_WRITE.matcher(body).find()) {
+            offenders.put(relative, List.of("执行器写了文件内容（只允许造/删目录）"));
+          }
+          continue;
+        }
         List<String> hits = new ArrayList<>();
         Matcher matcher = WRITE_CALL.matcher(body);
         while (matcher.find()) {
