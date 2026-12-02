@@ -210,6 +210,7 @@ const ACTIONS = [
   { value: 'guard.rule.change', label: '改围栏规则' },
   { value: 'guard.settings.change', label: '改围栏开关' },
   { value: 'guard.block', label: '围栏拦截问答' },
+  { value: 'tool.invoke', label: '工具调用' },
 ]
 
 const RESOURCES = [
@@ -224,6 +225,7 @@ const RESOURCES = [
   { value: 'GUARD_CATEGORY', label: '围栏分类' },
   { value: 'GUARD_RULE', label: '围栏规则' },
   { value: 'GUARD_SETTINGS', label: '围栏开关' },
+  { value: 'TOOL_INVOCATION', label: '工具调用' },
 ]
 
 const session = useSessionStore()

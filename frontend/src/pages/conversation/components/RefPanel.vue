@@ -64,7 +64,7 @@
         <div v-else-if="!isConversationDomain(ref)" class="full micro muted">
           （这一轮没有保存分段全文，可跳转到分段管理查看原文）
         </div>
-        <div v-else class="full micro muted">（会话附件不提供分段全文）</div>
+        <div v-else class="full micro muted">（这类引用不提供分段全文）</div>
         <div class="row-actions">
           <button type="button" class="jump" @click.stop="emit('back', ref.index)">
             回到原句

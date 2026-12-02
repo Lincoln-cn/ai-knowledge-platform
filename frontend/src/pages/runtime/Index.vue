@@ -29,8 +29,12 @@
           :data="view?.invocations ?? []"
           size="small"
           row-key="id"
-          empty-text="还没有工具调用 · 在对话里让模型用一次工具，这里就会出现；空白不等于系统出错"
         >
+          <template #empty>
+            <div class="empty-hint">
+              还没有工具调用 —— 在对话里让模型用一次工具，这里就会出现；空白不等于系统出错。
+            </div>
+          </template>
           <el-table-column label="时间" width="180">
             <template #default="{ row }">{{ formatTime(row.startedAt) }}</template>
           </el-table-column>
@@ -67,8 +71,12 @@
           :data="view?.artifacts ?? []"
           size="small"
           row-key="id"
-          empty-text="还没有产物 · 工具往 /work/out 写文件才会有；没有产物是正常结果，不是失败"
         >
+          <template #empty>
+            <div class="empty-hint">
+              还没有产物 —— 让工具往 /work/out 写文件才会有；没有产物是正常结果，不是失败。
+            </div>
+          </template>
           <el-table-column label="时间" width="180">
             <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
           </el-table-column>
@@ -266,5 +274,11 @@ onMounted(reload)
   font-size: 12px;
   color: var(--el-text-color-secondary);
   line-height: 1.6;
+}
+
+.empty-hint {
+  padding: 24px 16px;
+  color: var(--el-text-color-secondary);
+  font-size: var(--el-font-size-base);
 }
 </style>

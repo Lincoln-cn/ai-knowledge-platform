@@ -628,7 +628,7 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   flex-direction: column;
   gap: var(--space-2xs);
   padding: var(--space-2xs) var(--space-xs);
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--color-rule);
   font-size: var(--text-2xs);
 }
 
@@ -652,7 +652,7 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
 .tool-status.denied,
 .tool-status.timeout,
 .tool-status.cancelled {
-  color: var(--danger);
+  color: var(--color-danger);
 }
 
 .tool-summary {

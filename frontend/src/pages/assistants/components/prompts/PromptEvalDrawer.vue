@@ -951,7 +951,7 @@ defineExpose({ open })
 .pe-chevron {
   margin-left: auto;
   color: var(--color-muted);
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease-out;
 }
 
 .pe-chevron.up {
@@ -1006,7 +1006,7 @@ defineExpose({ open })
   display: block;
   height: 100%;
   background: var(--color-accent-line);
-  transition: width 0.2s ease;
+  transition: width 0.2s ease-out;
 }
 
 .pe-summary-bottom {

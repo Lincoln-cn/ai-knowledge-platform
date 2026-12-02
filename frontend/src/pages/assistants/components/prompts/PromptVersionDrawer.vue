@@ -631,7 +631,7 @@ defineExpose({ open })
 
 .vh-meta-row {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr) auto minmax(0, 1fr);
   gap: var(--space-2xs);
   align-items: baseline;
   font-size: var(--text-sm);
