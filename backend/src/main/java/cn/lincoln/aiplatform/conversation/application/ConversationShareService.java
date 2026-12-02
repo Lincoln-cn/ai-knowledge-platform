@@ -43,22 +43,45 @@ public class ConversationShareService {
   private final MessageRepository messages;
   private final ConversationShareRepository shares;
   private final AuditLogPort audit;
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
   public ConversationShareService(
       ConversationRepository conversations,
       MessageRepository messages,
       ConversationShareRepository shares,
-      AuditLogPort audit) {
+      AuditLogPort audit,
+      org.springframework.jdbc.core.JdbcTemplate jdbc) {
     this.conversations = conversations;
     this.messages = messages;
     this.shares = shares;
     this.audit = audit;
+    this.jdbc = jdbc;
   }
 
   @Transactional
   public ConversationShareView create(
-      UUID conversationId, String rawScope, UUID messageId, Instant expiresAt, UUID actorId) {
+      UUID conversationId,
+      String rawScope,
+      UUID messageId,
+      Instant expiresAt,
+      UUID sharedWith,
+      UUID actorId) {
     Conversation conversation = requireOwned(conversationId, actorId);
+    // ★ 定向共享（0.12 · A）：只给一个登录用户。校验目标存在、且不是自己 ——
+    //   外键会在插入时拒绝不存在的 id，但那是 500；这里先给 400 与可读文案。
+    if (sharedWith != null) {
+      if (sharedWith.equals(actorId)) {
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "不用共享给自己", "你自己本来就是这条会话的主人");
+      }
+      Boolean exists =
+          jdbc.queryForObject(
+              "select exists(select 1 from iam_user where id = ? and deleted_at is null)",
+              Boolean.class,
+              sharedWith);
+      if (!Boolean.TRUE.equals(exists)) {
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "共享对象不存在", "换一个人，或先确认账号是否已停用");
+      }
+    }
     String scope = parseScope(rawScope);
     if ("MESSAGE".equals(scope)) {
       if (messageId == null) {
@@ -95,6 +118,7 @@ public class ConversationShareService {
                 scope,
                 conversation.maxClassification(),
                 expiresAt,
+                sharedWith,
                 actorId,
                 now));
     // ★ 分享是最该留痕的一类动作：它把一份内部内容变成"有链接就能看"。
@@ -173,6 +197,10 @@ public class ConversationShareService {
             .orElseThrow(
                 () ->
                     new BusinessException(ErrorCode.NOT_FOUND, "分享链接不存在", "检查链接是否完整，或让分享者重新生成一条"));
+    if (share.sharedWith() != null) {
+      // ★ 定向共享不走公开面：一条"只给某人"的链接如果能被任何人打开，就是最危险的错配。
+      throw new BusinessException(ErrorCode.NOT_FOUND, "分享链接不存在", "检查链接是否完整，或让分享者重新生成一条");
+    }
     if (share.revokedAt() != null) {
       throw new BusinessException(ErrorCode.NOT_FOUND, "分享链接已撤销", "分享者收回了这条链接；需要的话请对方重新生成");
     }

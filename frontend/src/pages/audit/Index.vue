@@ -212,6 +212,7 @@ const ACTIONS = [
   { value: 'guard.block', label: '围栏拦截问答' },
   { value: 'tool.invoke', label: '工具调用' },
   { value: 'agent.task', label: '智能体任务' },
+  { value: 'artifact.download', label: '产物下载' },
 ]
 
 const RESOURCES = [

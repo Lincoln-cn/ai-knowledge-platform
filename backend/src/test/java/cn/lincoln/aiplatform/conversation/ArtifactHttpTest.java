@@ -157,6 +157,85 @@ class ArtifactHttpTest {
         .isEqualTo(200);
   }
 
+  /**
+   * 定向共享（0.12 · A 的另一半）：被指定的那个人能下产物，别人不能；撤销后连他也不能。
+   *
+   * <p>★ 这条与上一条是一对：上一条验"公开链接不交产物"，这一条验"定向共享才交"—— 少了任何一条， "产物门控"都只做了一半。
+   */
+  @Test
+  void directedSharingOpensArtifactsToThatUserOnly() throws Exception {
+    UUID adminId =
+        jdbc.queryForObject("select id from iam_user where username = 'admin'", UUID.class);
+    UUID zhangyunId =
+        jdbc.queryForObject("select id from iam_user where username = 'zhangyun'", UUID.class);
+    UUID conversationId = UUID.randomUUID();
+    UUID invocationId = UUID.randomUUID();
+    UUID artifactId = UUID.randomUUID();
+    byte[] content = "定向共享后可以下载".getBytes(StandardCharsets.UTF_8);
+
+    jdbc.update(
+        "insert into cv_conversation (id, user_id, title, created_at, updated_at)"
+            + " values (?, ?, ?, now(), now())",
+        conversationId,
+        adminId,
+        "定向共享产物测试");
+    jdbc.update(
+        "insert into tk_tool_invocation (id, call_id, conversation_id, tool_name, status,"
+            + " subject_id) values (?, ?, ?, 'python', 'SUCCEEDED', ?)",
+        invocationId,
+        "call-artifact-directed",
+        conversationId,
+        adminId);
+    jdbc.update(
+        "insert into tk_artifact (id, invocation_id, conversation_id, name, media_type, size_bytes,"
+            + " content) values (?, ?, ?, '定向测试.txt', 'text/plain', ?, ?)",
+        artifactId,
+        invocationId,
+        conversationId,
+        content.length,
+        content);
+
+    String admin = login("admin", "admin");
+    HttpResponse<String> share =
+        post(
+            admin,
+            "/api/v1/conversations/" + conversationId + "/shares",
+            "{\"scope\":\"CONVERSATION\",\"sharedWith\":\"" + zhangyunId + "\"}");
+    assertThat(share.statusCode()).as("定向分享必须能建：%s", share.body()).isEqualTo(200);
+    String token =
+        java.util.regex.Pattern.compile("\"token\":\"([^\"]+)\"")
+            .matcher(share.body())
+            .results()
+            .findFirst()
+            .orElseThrow()
+            .group(1);
+
+    String zhangyun = login("zhangyun", "123456");
+    assertThat(get(zhangyun, conversationId, artifactId).statusCode())
+        .as("被定向共享的人可以下产物")
+        .isEqualTo(200);
+
+    String liwei = login("liwei", "123456");
+    assertThat(get(liwei, conversationId, artifactId).statusCode())
+        .as("没被共享的人仍然 404")
+        .isEqualTo(404);
+
+    HttpResponse<String> revoked =
+        delete(admin, "/api/v1/conversations/" + conversationId + "/shares/" + token);
+    assertThat(revoked.statusCode()).as("撤销必须成功：%s", revoked.body()).isEqualTo(200);
+    assertThat(get(zhangyun, conversationId, artifactId).statusCode()).as("撤销后不能再下").isEqualTo(404);
+  }
+
+  private HttpResponse<String> delete(String token, String path) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Authorization", "Bearer " + token)
+            .DELETE()
+            .build();
+    return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+  }
+
   private HttpResponse<byte[]> get(String token, UUID conversationId, UUID artifactId)
       throws Exception {
     HttpRequest request =

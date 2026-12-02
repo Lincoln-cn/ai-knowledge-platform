@@ -51,7 +51,13 @@ class ConversationShareAuditTest {
 
   @BeforeEach
   void setUp() {
-    service = new ConversationShareService(conversations, messages, shares, audit);
+    service =
+        new ConversationShareService(
+            conversations,
+            messages,
+            shares,
+            audit,
+            mock(org.springframework.jdbc.core.JdbcTemplate.class));
     when(shares.save(any(ConversationShare.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
   }
@@ -59,7 +65,7 @@ class ConversationShareAuditTest {
   @Test
   void creatingAShareIsAuditedWithOnlyATokenPrefix() {
     stubOwnedConversation();
-    service.create(conversationId, "CONVERSATION", null, null, actorId);
+    service.create(conversationId, "CONVERSATION", null, null, null, actorId);
 
     assertThat(audit.records).as("★ 生成链接必须留痕 —— 它是「这份内容开始可以外发」的那一刻").hasSize(1);
     Recorded record = audit.records.get(0);
@@ -100,7 +106,8 @@ class ConversationShareAuditTest {
     // 不是自己的会话 ⇒ requireOwned 抛 404（403 会暴露「这个 id 存在」）
     when(conversations.findById(conversationId)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.create(conversationId, "CONVERSATION", null, null, actorId))
+    assertThatThrownBy(
+            () -> service.create(conversationId, "CONVERSATION", null, null, null, actorId))
         .isInstanceOf(BusinessException.class);
 
     assertThat(audit.records).as("★ 没发生的动作不许留痕：审计里的每一条都必须是「确实做过的事」，否则复盘会被假记录误导").isEmpty();
@@ -126,6 +133,7 @@ class ConversationShareAuditTest {
         null,
         scope,
         ClassificationLevel.INTERNAL,
+        null,
         null,
         actorId,
         Instant.now());

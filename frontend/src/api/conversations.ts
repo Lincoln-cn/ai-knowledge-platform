@@ -1,4 +1,6 @@
 import { request } from '@/lib/http'
+import { API_PREFIX, USE_MOCK } from '@/config/env'
+import { getToken } from '@/lib/token'
 import type { SourceRef } from './stream-types'
 import type { ClassificationLevel, Grant, PageQuery, PageResult, ResourceVisibility } from './types'
 
@@ -121,6 +123,8 @@ export interface ConversationShare {
    */
   maxClassification: ClassificationLevel
   expiresAt: string | null
+  /** 定向共享的对象；null / 缺省 = 公开链接（0.12 · A） */
+  sharedWith?: string | null
 }
 
 /** 分享范围：整应用 / 整会话 / 单条消息 */
@@ -131,6 +135,22 @@ export interface CreateShareBody {
   messageId?: string
   /** 时效；null 或不传表示长期有效 */
   expiresAt?: string | null
+  /**
+   * 定向共享给某个登录用户；不传 = 公开链接。
+   *
+   * ★ 定向之后该 token **不再对外可用**（服务端 `resolvePublic` 拒绝），
+   *   被共享者读产物走会话可见性判定（0.12 · A）。
+   */
+  sharedWith?: string | null
+}
+
+/** 会话产物（列表形态，不带字节；下载是另一条路径） */
+export interface ConversationArtifact {
+  id: string
+  name: string
+  mediaType: string
+  sizeBytes: number
+  createdAt: string
 }
 
 /* ────────────────────────── 接口 ────────────────────────── */
@@ -413,6 +433,43 @@ export const listConversationShares = (
     url: '/conversations/:id/shares',
     path: { id: conversationId }
   })
+
+/** 列出这条会话的产物（0.12 · 对话页产物入口） */
+export const listConversationArtifacts = (
+  conversationId: string
+): Promise<ConversationArtifact[]> =>
+  request<ConversationArtifact[]>({
+    method: 'GET',
+    url: '/conversations/:id/artifacts',
+    path: { id: conversationId }
+  })
+
+/**
+ * 下载一份产物。
+ *
+ * ★ 走 fetch 而不是 `<a href>`：下载要带 Authorization 头，浏览器直接导航拿不到令牌。
+ *   与 `api/runtime.ts#downloadArtifact` 同一条路径（那边是运维视角，这边是对话视角）。
+ */
+export async function downloadConversationArtifact(
+  conversationId: string,
+  artifactId: string,
+  fileName: string
+): Promise<Blob> {
+  if (USE_MOCK) {
+    return new Blob([`（mock 模式）产物「${fileName}」的字节只在真实后端里。`], {
+      type: 'text/plain;charset=utf-8'
+    })
+  }
+  const token = getToken()
+  const response = await fetch(
+    `${API_PREFIX}/conversations/${conversationId}/artifacts/${artifactId}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
+  )
+  if (!response.ok) {
+    throw new Error(`下载失败（${response.status}）：${response.statusText || '未知原因'}`)
+  }
+  return response.blob()
+}
 
 export const revokeConversationShare = (
   conversationId: string,

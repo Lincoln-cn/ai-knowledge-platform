@@ -202,5 +202,19 @@ AgentLoop.run(goal, budget)
 | C | 跨轮目标 | 新消息进来时，若本会话有 `PAUSED` 任务就自动续跑（显式 `resumeTaskId` 优先）；会话本身就是话题边界 | `AgentTaskPort.latestPaused` + 日志「自动续跑上一轮未完成的任务」 |
 | D | 真文件系统 | `tk_artifact.storage_key`（V136），字节走 `FileStorePort`（`LocalFileStore` 落盘到 `app.files.root`）；会话级配额 `app.toolkit.artifact-quota-bytes`（默认 100MB），超限整批不落；读侧"有键读键、无键回退 `content`" | 存量行（只有 `content`）仍可下载；新产物表里只有键 |
 
-**仍未做（明确记账）**：定向共享（`cv_share` 只有 token，没有"共享给某个登录用户"），所以"共享会话的人能下载产物"今天没有对象；
-产物跨任务复用与配额回收（按任务/按时间的清理）留到 0.13.x。
+**2026-12-03 补做（0.12 收尾批）**：
+
+- **定向共享**：`V137` 给 `cv_share` 加 `shared_with`（非空 = 只给这个登录用户）。定向之后该 token **不再走公开面**
+  （`resolvePublic` 直接 404）——一条"只给某人"的链接如果能被任何人打开，就是最危险的错配。产物门控据此接上另一半：
+  `ArtifactService.requireVisible` = 本人 **或** 该会话上一条未撤销、未过期的定向分享；公开链接（`shared_with` 为空）仍不开放产物。
+- **配额回收**：`ArtifactRetentionJob` 每天 03:30（`app.toolkit.artifact-retention-cron`）按保留期
+  （`app.toolkit.artifact-retention-days`，默认 30 天）分批删：**先删文件、再删行**；删文件失败跳过该行（避免"行没了、文件还在"）。
+- **产物跨任务复用**：新任务开始时读本会话上一轮 `SUCCEEDED` 任务的产物文件名（最多 10 个），拼在计划目标前
+  （"能复用就直接读，不要重写"）。`tk_task.goal` 仍存用户原话 —— 那是审计与回看要看的东西。
+- **任务 token 合计**：`V138` 给 `tk_task` 加 `prompt_tokens`/`completion_tokens`，`ChatService` 用装配后的用量落库。
+- **预算可配**：`app.toolkit.agent.max-steps`（默认 8）取代常量 `AGENT_MAX_STEPS`。
+- **产物下载审计**：`artifact.download` 进 `AuditAction` 闭集（明细只带 name/mediaType/sizeBytes，不带内容）。
+- **对话页产物入口**：`GET /conversations/{id}/artifacts`（列表，元信息）+ 下载仍走原端点；任务卡「产物」按钮打开列表。
+
+**仍留到后续**：产物按任务维度的保留策略（今天只按时间）、跨任务"显式挂载上一任务的产物"（今天只把它写进计划提示）、
+定向共享的**读取端点**与页面（今天只落了产物侧门控；被共享者读会话正文的入口还没做）。

@@ -33,7 +33,9 @@ public interface AgentTaskPort {
       String errorCode,
       int stepCount,
       int toolCalls,
-      String plan);
+      String plan,
+      int promptTokens,
+      int completionTokens);
 
   /**
    * 可续跑任务的读数（{@code 0.11.0 · A6}）。
@@ -67,6 +69,15 @@ public interface AgentTaskPort {
    * 的人读到别人的计划。查不到返回 {@code null}（调用方按"没有可续跑的任务"处理）。
    */
   Resumable load(UUID taskId, UUID conversationId);
+
+  /**
+   * 同一会话里已经写出的产物文件名（只取名字，不带字节；0.12 · 跨任务复用）。
+   *
+   * <p>★ 用途只有一个：新任务开始时告诉计划"上一轮已经产出了哪些文件"，让它优先复用而不是重写。 不返回内容 —— 内容可能很大，且计划模型不需要它。
+   *
+   * <p>读不到返回空列表（运行读数，不拖死问答）。
+   */
+  java.util.List<String> previousArtifactNames(UUID conversationId, int limit);
 
   /**
    * 把 {@code PAUSED} 的任务改回 {@code RUNNING}（{@code resume_count + 1}）。

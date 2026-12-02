@@ -17,16 +17,21 @@ import org.springframework.stereotype.Service;
  * <p>与 {@link ChatStopService}、{@link ChatTurnWriter} 同一条口径（{@code 07 §3.3} 纪律 2）：
  * "会话不存在"、"不是你的会话"、"产物不属于这个会话"三种情况<strong>同一段文案、同一个状态码</strong>。 分别报错等于告诉对方"这个 id 是存在的"——那是一次免费的探测。
  *
- * <h3>★ 已知边界（S5 不做，S6 再说）</h3>
+ * <h3>★ 谁能读（0.12 · A 之后的完整口径）</h3>
  *
- * <p>这里只认<strong>会话本人</strong>。会话被共享（{@code conversation:share}）时，被共享者今天 拿不到产物 —— 共享读的可见性判定在 {@code
- * ShareService} 那条链上，产物要接它属于 S6 的"产物列表"， 不在这一步悄悄放宽（放宽比收紧难发现）。
+ * <p>两种人：<strong>会话本人</strong>，以及<strong>被定向共享这条会话的人</strong>（{@code
+ * cv_share.shared_with}，未撤销、未过期）。 公开分享链接（{@code shared_with} 为空）<strong>不</strong>开放产物 ——
+ * 它是"会话文本的受限只读凭证"，而产物是文件， 整段搬走的风险更高；放宽这一格比收紧难发现，所以宁可不给。
  */
 @Service
 public class ArtifactService {
 
   /** 一份产物的内容（文件名 + MIME + 字节）。 */
   public record ArtifactContent(String name, String mediaType, byte[] content) {}
+
+  /** 列表里的一行（不带字节：列表页只要"有什么"，下载是另一条路径）。 */
+  public record ArtifactSummary(
+      UUID id, String name, String mediaType, long sizeBytes, java.time.Instant createdAt) {}
 
   private final ConversationRepository conversations;
   private final JdbcTemplate jdbc;
@@ -48,10 +53,7 @@ public class ArtifactService {
    * @throws BusinessException 会话看不见 / 产物不存在（{@code 404}）
    */
   public ArtifactContent load(UUID conversationId, UUID artifactId, UUID userId) {
-    conversations
-        .findById(conversationId)
-        .filter(found -> found.userId().equals(userId))
-        .orElseThrow(() -> notFound());
+    requireVisible(conversationId, userId);
     try {
       // ★ 0.12 · D：有键读键、没键读列（滚动升级期间两份数据都要能读）。
       return jdbc.queryForObject(
@@ -78,6 +80,51 @@ public class ArtifactService {
     } catch (EmptyResultDataAccessException notThere) {
       throw notFound();
     }
+  }
+
+  /**
+   * 列出这条会话的产物（0.12 · 对话页产物入口）。
+   *
+   * <p>★ 列表与下载用同一套可见性判定（{@link #requireVisible}）—— 列表能看见、点下载 404 是最难解释的一类不一致。 只返回元信息，不带字节（列表可能很长）。
+   */
+  public java.util.List<ArtifactSummary> list(UUID conversationId, UUID userId) {
+    requireVisible(conversationId, userId);
+    return jdbc.query(
+        "select id, name, media_type, size_bytes, created_at from tk_artifact"
+            + " where conversation_id = ? order by created_at desc limit 200",
+        (rs, rowNum) ->
+            new ArtifactSummary(
+                rs.getObject("id", UUID.class),
+                rs.getString("name"),
+                rs.getString("media_type"),
+                rs.getLong("size_bytes"),
+                rs.getTimestamp("created_at").toInstant()),
+        conversationId);
+  }
+
+  /**
+   * 谁能看这条会话的产物：本人，或被定向共享的人（{@code cv_share.shared_with} 未撤销、未过期）。
+   *
+   * <p>★ 公开链接（{@code shared_with} 为空）<strong>不</strong>开放产物：公开面的读者不是登录用户，也不该拿到文件。
+   */
+  private void requireVisible(UUID conversationId, UUID userId) {
+    boolean owner =
+        conversations.findById(conversationId).filter(f -> f.userId().equals(userId)).isPresent();
+    if (!owner && !sharedWith(conversationId, userId)) {
+      throw notFound();
+    }
+  }
+
+  /** 有没有一条"给这个人的、未撤销未过期"的定向分享（只读这一格，不展开整条分享链）。 */
+  private boolean sharedWith(UUID conversationId, UUID userId) {
+    Boolean any =
+        jdbc.queryForObject(
+            "select exists(select 1 from cv_share where conversation_id = ? and shared_with = ?"
+                + " and revoked_at is null and (expires_at is null or expires_at > now()))",
+            Boolean.class,
+            conversationId,
+            userId);
+    return Boolean.TRUE.equals(any);
   }
 
   private static BusinessException notFound() {

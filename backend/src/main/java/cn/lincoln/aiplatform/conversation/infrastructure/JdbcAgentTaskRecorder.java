@@ -63,17 +63,22 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
       String errorCode,
       int stepCount,
       int toolCalls,
-      String plan) {
+      String plan,
+      int promptTokens,
+      int completionTokens) {
     try {
       Timestamp now = Timestamp.from(Instant.now());
       jdbc.update(
           "update tk_task set status = ?, result_text = ?, error_code = ?, step_count = ?,"
-              + " tool_calls = ?, plan_text = ?, finished_at = ?, updated_at = ? where id = ?",
+              + " tool_calls = ?, prompt_tokens = ?, completion_tokens = ?, plan_text = ?,"
+              + " finished_at = ?, updated_at = ? where id = ?",
           status,
           resultText == null ? "" : resultText,
           errorCode == null ? "" : errorCode,
           stepCount,
           toolCalls,
+          promptTokens,
+          completionTokens,
           plan == null ? "" : plan,
           now,
           now,
@@ -108,6 +113,23 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
     } catch (RuntimeException exception) {
       log.warn("读取待续跑任务失败（按没有可续任务处理）：{}", exception.getMessage());
       return java.util.Optional.empty();
+    }
+  }
+
+  @Override
+  public List<String> previousArtifactNames(UUID conversationId, int limit) {
+    try {
+      return jdbc.queryForList(
+          "select a.name from tk_artifact a join tk_task t on a.task_id = t.id"
+              + " where t.conversation_id = ? and t.status = 'SUCCEEDED'"
+              + " order by a.created_at desc limit ?",
+          String.class,
+          conversationId,
+          Math.min(20, Math.max(1, limit)));
+    } catch (RuntimeException exception) {
+      // 运行读数：读不到就当"没有上一轮产物"，不拖死问答（与 finish 的容错同口径）。
+      log.warn("读上一轮产物清单失败：{}", exception.getMessage());
+      return List.of();
     }
   }
 

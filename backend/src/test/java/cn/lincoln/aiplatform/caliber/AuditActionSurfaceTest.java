@@ -71,7 +71,10 @@ class AuditActionSurfaceTest {
           // ★ 2026-12-02（0.11.0 · 智能体）：任务也只写终态一条。`tk_task` 是状态机（RUNNING/PAUSED），
           //   审计表是只追加的不可改记录 —— 发起与终态都写，同一个任务会在审计里出现两次，
           //   且"发起"那条永远回答不了"结果如何"。
-          "agent.task");
+          "agent.task",
+          // ★ 2026-12-03（0.12.x 工程欠账）：产物下载也是一次"内容搬运" —— 定向共享之后被共享者也能下，
+          //   没有留痕就答不上"谁把这份文件拿走了"。
+          "artifact.download");
 
   /** 读侧实现类：它们一旦依赖 `AuditLogPort`，就说明读侧审计已经接了，而 §7.4 说的是没接。 */
   private static final List<String> READ_SIDE_CLASSES =

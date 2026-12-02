@@ -121,7 +121,17 @@ public enum AuditAction {
    * <p>★ 明细里带 {@code status / stepCount / errorCode}，不带任务目标与产物正文：目标可能是用户原话， 审计不是内容仓库（要复现按 {@code
    * tk_task.goal} 取）。
    */
-  AGENT_TASK("agent.task");
+  AGENT_TASK("agent.task"),
+
+  /**
+   * 下载一份工具产物（{@code 0.12.x} · 工程欠账：对外的"读取"动作要留痕）。
+   *
+   * <p>★ 为什么这条值得记：产物是<strong>文件</strong>，一次下载就是一次完整的内容搬运，比"看一条消息"重得多； 而且定向共享之后，被共享者也能下 ——
+   * 没有留痕，"谁把这份文件拿走了"就答不上来。
+   *
+   * <p>★ 明细只带 {@code name / sizeBytes / mediaType}，不带内容；actor 是下载者本人。
+   */
+  ARTIFACT_DOWNLOAD("artifact.download");
 
   private final String code;
 

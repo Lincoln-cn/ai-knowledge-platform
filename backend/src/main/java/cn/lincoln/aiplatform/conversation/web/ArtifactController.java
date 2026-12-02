@@ -1,7 +1,11 @@
 package cn.lincoln.aiplatform.conversation.web;
 
 import cn.lincoln.aiplatform.conversation.application.ArtifactService;
+import cn.lincoln.aiplatform.platform.domain.AuditAction;
+import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -29,9 +33,24 @@ import org.springframework.web.bind.annotation.RestController;
 public class ArtifactController {
 
   private final ArtifactService artifacts;
+  private final AuditLogPort audit;
 
-  public ArtifactController(ArtifactService artifacts) {
+  public ArtifactController(ArtifactService artifacts, AuditLogPort audit) {
     this.artifacts = artifacts;
+    this.audit = audit;
+  }
+
+  /**
+   * 列出这条会话的产物（0.12 · 对话页产物入口）。
+   *
+   * <p>★ 只给元信息：列表页要的是"有什么"，字节走下载端点。两者用同一套可见性判定（{@code ArtifactService}）。
+   */
+  @GetMapping("/{conversationId}/artifacts")
+  @PreAuthorize("hasAuthority('conversation:view')")
+  public cn.lincoln.aiplatform.platform.web.ApiResponse<List<ArtifactService.ArtifactSummary>> list(
+      @PathVariable UUID conversationId, @AuthenticationPrincipal Jwt jwt) {
+    return cn.lincoln.aiplatform.platform.web.ApiResponse.ok(
+        artifacts.list(conversationId, subjectOf(jwt)));
   }
 
   /**
@@ -48,8 +67,18 @@ public class ArtifactController {
       @PathVariable UUID conversationId,
       @PathVariable UUID artifactId,
       @AuthenticationPrincipal Jwt jwt) {
-    ArtifactService.ArtifactContent content =
-        artifacts.load(conversationId, artifactId, subjectOf(jwt));
+    UUID viewer = subjectOf(jwt);
+    ArtifactService.ArtifactContent content = artifacts.load(conversationId, artifactId, viewer);
+    // ★ 0.12 · 工程欠账：下载留痕。明细只带元信息，不带内容 —— 审计不是内容仓库。
+    audit.record(
+        AuditAction.ARTIFACT_DOWNLOAD,
+        "ARTIFACT",
+        artifactId.toString(),
+        viewer,
+        Map.of(
+            "name", content.name(),
+            "mediaType", content.mediaType(),
+            "sizeBytes", content.content().length));
     return ResponseEntity.ok()
         .contentType(MediaType.parseMediaType(content.mediaType()))
         .header(

@@ -25,7 +25,9 @@ public record ConversationShareView(
     ClassificationLevel maxClassification,
     Instant expiresAt,
     Instant revokedAt,
-    Instant createdAt) {
+    Instant createdAt,
+    /** 定向共享的对象；{@code null} = 公开链接（0.12 · A）。 */
+    UUID sharedWith) {
 
   /** 站内分享路由；与前端 {@code /share/:token} 一致。 */
   public static final String PUBLIC_PATH_PREFIX = "/#/share/";
@@ -40,6 +42,7 @@ public record ConversationShareView(
         share.maxClassification(),
         share.expiresAt(),
         share.revokedAt(),
-        share.createdAt());
+        share.createdAt(),
+        share.sharedWith());
   }
 }

@@ -48,6 +48,7 @@
           @regenerate="onRegenerate"
           @continue="onContinue"
           @resume-task="onResumeTask"
+          @artifacts="onArtifacts"
           @share="openShare"
           @suggest="onSuggest"
           @retry="reloadMessages"
@@ -126,6 +127,33 @@
     />
 
     <!--
+      会话产物（0.12）：对话里跑出来的文件在这里下载。
+      ★ 入口挂在任务卡上而不是"设置"里 —— 用户是在这一轮看到结果的，下载也应在这一轮找到。
+    -->
+    <el-dialog v-model="artifactsVisible" title="本轮产物" width="560px" append-to-body>
+      <el-skeleton v-if="artifactsLoading" :rows="3" animated />
+      <div v-else-if="!artifactRows.length" class="empty-hint">
+        这一轮还没有写出文件。让工具把结果写到 /work/out/ 下，再来这里下载。
+      </div>
+      <ul v-else class="artifact-list">
+        <li v-for="a in artifactRows" :key="a.id" class="artifact-row">
+          <span class="artifact-name ellipsis">{{ a.name }}</span>
+          <span class="micro faint">{{ fmtBytes(a.sizeBytes) }}</span>
+          <span class="micro faint">{{ fmtArtifactTime(a.createdAt) }}</span>
+          <el-button
+            size="small"
+            text
+            type="primary"
+            :loading="downloadingArtifact === a.id"
+            @click="downloadArtifact(a)"
+          >
+            下载
+          </el-button>
+        </li>
+      </ul>
+    </el-dialog>
+
+    <!--
       会话评分（契约 `POST /conversations/{id}/feedback`）。
       ★ 这个入口以前不存在：契约与后端都在，页面零调用 —— S3 的「评分」因此在界面上不可达。
       同一用户对同一会话只有一条评分，再提交是覆盖（后端口径），文案要说清楚。
@@ -166,7 +194,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { assistantsApi, conversationsApi } from '@/api'
 import type { Assistant } from '@/api/assistants'
-import type { ChatMessage } from '@/api/conversations'
+import type { ChatMessage, ConversationArtifact } from '@/api/conversations'
 import { useSessionStore } from '@/stores/session'
 import { PERM } from '@/constants/permissions'
 import TopBar from './components/TopBar.vue'
@@ -602,6 +630,56 @@ const onContinue = (msg: ChatMessage) => {
  * ★ 与「继续生成（CONTINUE）」不是一回事：那个接着写同一条回答，这个把任务从计划的断点
  *   重新跑一轮（多一条问答、任务表 `resume_count` 加一）。
  */
+/* ───────────── 会话产物（0.12） ───────────── */
+const artifactsVisible = ref(false)
+const artifactsLoading = ref(false)
+const artifactRows = ref<ConversationArtifact[]>([])
+const downloadingArtifact = ref('')
+
+const fmtBytes = (n: number) =>
+  n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+
+const fmtArtifactTime = (iso: string) =>
+  new Date(iso).toLocaleString('zh-CN', { hour12: false })
+
+const onArtifacts = async (_msg: ChatMessage) => {
+  const convId = activeConversation.value?.id
+  if (!convId) {
+    ElMessage.warning('先打开一条会话，再查看它的产物')
+    return
+  }
+  artifactsVisible.value = true
+  artifactsLoading.value = true
+  artifactRows.value = []
+  try {
+    artifactRows.value = await conversationsApi.listConversationArtifacts(convId)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载产物失败')
+  } finally {
+    artifactsLoading.value = false
+  }
+}
+
+const downloadArtifact = async (a: ConversationArtifact) => {
+  const convId = activeConversation.value?.id
+  if (!convId) return
+  downloadingArtifact.value = a.id
+  try {
+    const blob = await conversationsApi.downloadConversationArtifact(convId, a.id, a.name)
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = a.name
+    anchor.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已下载 ${a.name}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '下载失败')
+  } finally {
+    downloadingArtifact.value = ''
+  }
+}
+
 const onResumeTask = (msg: ChatMessage) => {
   activeMessage.value = msg
   void chat.resumeTask(msg)
@@ -877,4 +955,27 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-float);
   max-width: 80%;
 }
+.artifact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.artifact-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.artifact-row:last-child {
+  border-bottom: none;
+}
+
+.artifact-name {
+  flex: 1;
+  min-width: 0;
+}
+
 </style>

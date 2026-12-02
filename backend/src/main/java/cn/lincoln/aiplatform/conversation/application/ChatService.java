@@ -143,7 +143,9 @@ public class ChatService {
    *
    * <p>★ 与 {@code ToolLoop} 的「工具调用次数上限」是两个闸门：计划步数管"要做什么"， 调用次数管"实际调了几次模型/工具"。两个都在，成本才是可预期的。
    */
-  private static final int AGENT_MAX_STEPS = 8;
+  /** 智能体单轮最多拆几步：可按部署调（{@code app.toolkit.agent.max-steps}），默认 8。 */
+  @org.springframework.beans.factory.annotation.Value("${app.toolkit.agent.max-steps:8}")
+  private int agentMaxSteps = 8;
 
   /** 候选过采样倍数 —— 过滤（去重 / 缺展示信息）会砍掉几条，按 1× 取会"少给"引用。 */
   private static final int RETRIEVAL_OVERFETCH = 3;
@@ -1561,6 +1563,17 @@ public class ChatService {
         resume == null || resume.goal() == null || resume.goal().isBlank()
             ? question
             : resume.goal();
+    // ★ 跨任务复用（0.12 · 工程欠账）：新任务开始时把"同一会话上一轮已写出的文件"告诉计划模型。
+    //   只给文件名、不给内容（内容可能很大）；不改变 task 表里记的 goal —— 那是用户的原话。
+    //   读不到就当没有（端口内部已经吞掉异常并记日志）。
+    String planGoal = goal;
+    if (resume == null && agentTasks != null) {
+      List<String> previousArtifacts = agentTasks.previousArtifactNames(turn.conversationId(), 10);
+      if (!previousArtifacts.isEmpty()) {
+        planGoal =
+            "（同一会话上一轮已经写出这些文件：" + String.join("、", previousArtifacts) + "；能复用就直接读，不要重写）\n" + goal;
+      }
+    }
     UUID taskId =
         resume == null
             ? agentTasks.start(turn.conversationId(), turn.appId(), goal, actor)
@@ -1574,12 +1587,13 @@ public class ChatService {
     String text = "";
     int steps = resumeSteps;
     int toolCalls = resumeToolCalls;
+    ChatPort.Completion usage = null;
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
           resume == null
               ? loop.run(
                   turn.modelId(),
-                  goal,
+                  planGoal,
                   history,
                   tools,
                   scope,
@@ -1587,7 +1601,7 @@ public class ChatService {
                   scope.maxClassification(),
                   turn.conversationId(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
-                  AGENT_MAX_STEPS,
+                  agentMaxSteps,
                   listener,
                   () -> stopSignal.isRequested(run.messageId))
               : loop.resume(
@@ -1604,6 +1618,7 @@ public class ChatService {
                   listener,
                   () -> stopSignal.isRequested(run.messageId));
       plan = result.plan();
+      usage = result.loop().usage();
       steps = resumeSteps + result.loop().steps().size();
       toolCalls = resumeToolCalls + result.loop().steps().size();
       text = result.loop().text();
@@ -1645,7 +1660,11 @@ public class ChatService {
       } catch (RuntimeException broken) {
         log.debug("任务终态帧写不出去（连接已断）：{}", broken.getMessage());
       }
-      agentTasks.finish(taskId, status, text, error, steps, toolCalls, plan);
+      // ★ 0.12 · B：任务级用量合计（含续跑）—— 只记在消息上，"这件事花了多少"就没有读数。
+      int promptTokens = usage == null ? 0 : usage.promptTokens();
+      int completionTokens = usage == null ? 0 : usage.completionTokens();
+      agentTasks.finish(
+          taskId, status, text, error, steps, toolCalls, plan, promptTokens, completionTokens);
     }
   }
 

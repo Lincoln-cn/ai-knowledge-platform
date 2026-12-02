@@ -1,7 +1,7 @@
 <template>
   <el-dialog v-model="visible" title="分享" width="520px" append-to-body>
     <p class="micro muted">
-      生成公开链接后，外部访客无需登录即可查看本会话。凭证可随时撤销，撤销后链接立即失效。
+      生成链接后外部访客无需登录即可查看本会话；也可以只共享给一个人（定向共享）。凭证可随时撤销，撤销后立即失效。
     </p>
 
     <!-- 未发布 / 无可分享对象：可读提示，不静默 -->
@@ -26,6 +26,25 @@
             :disabled-date="disabledDate"
           />
         </div>
+        <div class="field">
+          <span class="label">共享给</span>
+          <el-select
+            v-model="sharedWith"
+            clearable
+            filterable
+            size="small"
+            placeholder="留空 = 公开链接（谁拿到都能看）"
+            class="share-target"
+          >
+            <el-option
+              v-for="u in userOptions"
+              :key="u.id"
+              :label="u.label"
+              :value="u.id"
+            />
+          </el-select>
+          <span class="micro muted">选了人 = 定向共享：链接只对这个人有效，公开面打不开。</span>
+        </div>
         <el-button type="primary" :loading="creating" @click="create">
           {{ messageId ? '生成消息链接' : '生成会话链接' }}
         </el-button>
@@ -37,6 +56,9 @@
           用户看不到"这条链接能读到什么级别"，那正是分享最需要被告知的一件事。
       -->
       <div v-if="justCreated" class="fresh panel">
+        <div v-if="justCreated?.sharedWith" class="fresh-target micro">
+          定向共享 · 只对指定用户有效（公开面打不开这条链接）
+        </div>
         <div class="fresh-hd">
           <span class="h4">刚生成的链接</span>
           <ClassificationBadge :level="justCreated.maxClassification" :labels="classificationLabels" />
@@ -115,6 +137,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import { conversationsApi } from '@/api'
 import type { ConversationShare } from '@/api/conversations'
+import { listUsers } from '@/api/identity'
 import type { ClassificationLevel } from '@/api/types'
 import ClassificationBadge from '@/components/ClassificationBadge.vue'
 import { useDictionary } from '@/composables/useDictionary'
@@ -144,6 +167,9 @@ const shares = ref<ShareRow[]>([])
 const justCreated = ref<ConversationShare | null>(null)
 const expiresMode = ref<'never' | 'date'>('never')
 const expiresAt = ref<Date | null>(null)
+/** 定向共享对象；空 = 公开链接（0.12 · A） */
+const sharedWith = ref<string>('')
+const userOptions = ref<{ id: string; label: string }[]>([])
 
 /** 密级展示名以基础数据字典为真源；读不到时由 `classificationLabelMap` 兜那四档 */
 const { items: classificationItems, load: loadClassifications } = useDictionary('CLASSIFICATION', '密级')
@@ -164,9 +190,29 @@ const open = () => {
   justCreated.value = null
   expiresMode.value = 'never'
   expiresAt.value = null
+  sharedWith.value = ''
   shares.value = []
   void loadClassifications()
+  void loadUsers()
   if (props.conversationId) load()
+}
+
+/**
+ * 可选的共享对象。
+ *
+ * ★ 拿不到名单（无 `user:manage`）时静默为空 —— 公开链接仍可用，不因为"列不出人"把整个分享功能挡住。
+ * 但这不是静默失败：placeholder 已写明"留空 = 公开链接"，用户看得到自己在生成哪一种。
+ */
+const loadUsers = async () => {
+  try {
+    const page = await listUsers({ page: 1, size: 100 })
+    userOptions.value = (page.list ?? []).map((u) => ({
+      id: u.id,
+      label: [u.displayName, u.username].filter(Boolean).join(' · ') || u.username
+    }))
+  } catch {
+    userOptions.value = []
+  }
 }
 
 const load = async () => {
@@ -199,7 +245,8 @@ const create = async () => {
       expiresAt:
         expiresMode.value === 'date' && expiresAt.value
           ? dayjs(expiresAt.value).toISOString()
-          : null
+          : null,
+      sharedWith: sharedWith.value || undefined
     })
     shares.value = [{ ...created, revokedAt: null }, ...shares.value]
     justCreated.value = created
@@ -257,6 +304,15 @@ defineExpose({ open })
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-xs);
+}
+
+.share-target {
+  width: 280px;
+}
+
+.fresh-target {
+  margin-bottom: var(--space-2xs);
+  color: var(--color-accent);
 }
 
 .expire-pick {

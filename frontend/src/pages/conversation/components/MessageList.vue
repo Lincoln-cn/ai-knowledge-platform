@@ -129,6 +129,15 @@
             >
               继续
             </button>
+            <!-- 0.12 · 对话页产物入口：这一轮真跑完了才给入口（空任务没有可看的东西） -->
+            <button
+              v-if="taskOf(msg)?.status === 'SUCCEEDED'"
+              type="button"
+              class="task-resume"
+              @click="emit('artifacts', msg)"
+            >
+              产物
+            </button>
           </div>
 
           <!--
@@ -312,6 +321,8 @@ const emit = defineEmits<{
   'load-earlier': []
   /** 续跑被暂停的智能体任务（0.11.0 · A6） */
   resumeTask: [msg: ChatMessage]
+  /** 打开这一轮任务写出的产物（0.12） */
+  artifacts: [msg: ChatMessage]
 }>()
 
 const scroller = ref<HTMLElement>()

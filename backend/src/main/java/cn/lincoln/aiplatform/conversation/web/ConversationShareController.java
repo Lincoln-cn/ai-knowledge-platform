@@ -48,7 +48,12 @@ public class ConversationShareController {
       @AuthenticationPrincipal Jwt jwt) {
     return ApiResponse.ok(
         shares.create(
-            conversationId, body.scope(), body.messageId(), body.expiresAt(), actor(jwt)));
+            conversationId,
+            body.scope(),
+            body.messageId(),
+            body.expiresAt(),
+            body.sharedWith(),
+            actor(jwt)));
   }
 
   @DeleteMapping("/{token}")
@@ -65,5 +70,5 @@ public class ConversationShareController {
   }
 
   /** 请求体；{@code expiresAt} 缺省 = 长期有效。 */
-  public record CreateShareBody(String scope, UUID messageId, Instant expiresAt) {}
+  public record CreateShareBody(String scope, UUID messageId, Instant expiresAt, UUID sharedWith) {}
 }

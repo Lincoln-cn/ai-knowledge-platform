@@ -125,7 +125,13 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
       //   验证码开启时的行为由 ComplianceTest 覆盖（那边不关，跑的是生产路径）。
       "app.security.captcha.enabled=false",
       "app.chat.heartbeat-interval-ms=300",
+      // ★ 2026-12-03：这个类里有两个用例**靠 1200ms 触发超时路径**，不能放大。
+      //   此前它偶发红是因为本机首轮要加载 ONNX NER 与 cross-encoder（约 18 秒），而空闲预算从 Run 构造起算 ——
+      //   首轮还没进模型线程就被判超时。★ 修法是把这两个重模型在**本类**关掉，而不是把超时改大：
+      //   放大超时等于让"超时路径"永远不被触发，那两条用例就成了永远绿的摆设。
       "app.chat.idle-timeout-ms=1200",
+      "app.retrieval.rerank.enabled=false",
+      "app.entity.recognizer=hanlp",
       "app.chat.flush-interval-ms=60",
       "app.chat.flush-chars=200"
     })
@@ -1274,11 +1280,14 @@ class ChatStreamHttpTest {
     }
 
     /**
-     * ★★ 重写点必须跟着装配器实际调用的那个入口走。
+     * ★★ 重写点必须钉在<strong>所有重载的终点</strong>上。
      *
-     * <p>{@code ChatStreamAssembler} 自 0.9.8 起调的是<strong>五参</strong> {@code streamTurn(turn,
-     * question, continueFrom, continueRefs, sink)}（续写要带原引用）。 只重写三参会<strong>匹配不到</strong>真实调用 ——
-     * 注入静默失效，而前置断言（当时用 latch， 已被 reset 清零）照样通过，于是这条用例只在最后一条断言上红，看起来像"产品把 DISCONNECT 判成了 COMPLETE"。
+     * <p>这条用例此前重写的是五参 {@code streamTurn}。0.11.0 的 A6 加了"续跑"那一维之后，五参、六参、
+     * 七参三个重载都委托到<strong>七参</strong>（{@code ChatService.streamTurn(turn, question, continueFrom,
+     * continueRefs, resumeTaskId, sink)}）—— 五参已不再是终点。装配器调哪一参都会被"往下走一层"， 只重写中间层就会出现 2026-12-03
+     * 那次静默失效：注入一次没发生、前置断言红、看起来像产品把 DISCONNECT 判成了 COMPLETE。
+     *
+     * <p>⇒ 改重写七参：它是所有入口的汇合点，无论装配器从哪个重载进来，包装都在。
      */
     @Override
     public void streamTurn(
@@ -1286,6 +1295,7 @@ class ChatStreamHttpTest {
         String question,
         String continueFrom,
         java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs,
+        java.util.UUID resumeTaskId,
         ChatService.EventSink sink) {
       int failAfter = failAfterFrames.get();
       AtomicBoolean broken = new AtomicBoolean(false);
@@ -1294,6 +1304,7 @@ class ChatStreamHttpTest {
           question,
           continueFrom,
           continueRefs,
+          resumeTaskId,
           event -> {
             attemptedFrames.add(event.kind().wireName());
             if (failAfter > 0 && !broken.get() && attemptedFrames.size() > failAfter) {

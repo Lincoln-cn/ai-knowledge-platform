@@ -53,6 +53,10 @@ public class ConversationShare {
   @Column(name = "revoked_at")
   private Instant revokedAt;
 
+  /** 非空 = 定向共享给这个用户（该 token 不再走公开面）；为空 = 公开分享链接。 */
+  @Column(name = "shared_with")
+  private UUID sharedWith;
+
   @Column(name = "created_by", nullable = false)
   private UUID createdBy;
 
@@ -69,6 +73,7 @@ public class ConversationShare {
       String scope,
       ClassificationLevel maxClassification,
       Instant expiresAt,
+      UUID sharedWith,
       UUID createdBy,
       Instant createdAt) {
     this.id = id;
@@ -78,6 +83,7 @@ public class ConversationShare {
     this.scope = scope;
     this.maxClassification = maxClassification;
     this.expiresAt = expiresAt;
+    this.sharedWith = sharedWith;
     this.createdBy = createdBy;
     this.createdAt = createdAt;
   }
@@ -112,6 +118,10 @@ public class ConversationShare {
 
   public Instant revokedAt() {
     return revokedAt;
+  }
+
+  public UUID sharedWith() {
+    return sharedWith;
   }
 
   public UUID createdBy() {

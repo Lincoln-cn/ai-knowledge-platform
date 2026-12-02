@@ -35,6 +35,7 @@ export type AuditActionCode =
   | 'tool.invoke'
   // ★ 智能体任务（0.11.0）：与工具调用同一口径 —— 只写终态，过程态在 tk_task。
   | 'agent.task'
+  | 'artifact.download'
 
 /**
  * 一条审计记录。
