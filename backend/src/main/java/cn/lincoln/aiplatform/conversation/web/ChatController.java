@@ -379,8 +379,11 @@ public class ChatController {
                 new ChatStreamAssembler.AsyncTurn(
                     started.turn(),
                     started.question(),
+                    null,
+                    null,
                     started.continueFrom(),
-                    started.continueRefs()),
+                    started.continueRefs(),
+                    body.resumeTaskId()),
                 httpResponse));
   }
 
@@ -538,5 +541,12 @@ public class ChatController {
       // 列表重排（LLM listwise）的**请求级**开关：null = 跟随应用 / 全局（推荐，也是默认）。
       // ★ 三档语义与 #318 那条"null ≠ false"同源：false 在三级配置里是"本次强制关"这个有意义的取值，
       // 不能拿它表示"没配过"。
-      Boolean rerankListwise) {}
+      Boolean rerankListwise,
+      /**
+       * 续跑哪个智能体任务（{@code 0.11.0 · A6}）：{@code null} = 普通一轮。
+       *
+       * <p>★ 它落在"怎么跑"这一侧（和执行形状有关），所以进 {@link ChatStreamAssembler.AsyncTurn} 而不进 {@code
+       * ChatService.ChatRequest} —— 后者描述的是"落哪条消息、问什么"。
+       */
+      UUID resumeTaskId) {}
 }

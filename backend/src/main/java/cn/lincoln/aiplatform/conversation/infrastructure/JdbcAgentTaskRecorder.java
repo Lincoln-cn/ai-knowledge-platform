@@ -87,6 +87,45 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
             "errorCode", errorCode == null ? "" : errorCode));
   }
 
+  @Override
+  public Resumable load(UUID taskId, UUID conversationId) {
+    try {
+      return jdbc.query(
+          "select id, conversation_id, goal, plan_text, step_count, status from tk_task"
+              + " where id = ? and conversation_id = ?",
+          rs -> {
+            if (!rs.next()) {
+              return null;
+            }
+            return new Resumable(
+                rs.getObject("id", UUID.class),
+                rs.getObject("conversation_id", UUID.class),
+                rs.getString("goal"),
+                rs.getString("plan_text"),
+                rs.getInt("step_count"),
+                rs.getString("status"));
+          },
+          taskId,
+          conversationId);
+    } catch (RuntimeException exception) {
+      log.warn("任务读取失败（按不可续跑处理）：{}", exception.getMessage());
+      return null;
+    }
+  }
+
+  @Override
+  public void resume(UUID taskId) {
+    try {
+      jdbc.update(
+          "update tk_task set status = 'RUNNING', resume_count = resume_count + 1,"
+              + " paused_at = null, updated_at = ? where id = ? and status = 'PAUSED'",
+          Timestamp.from(Instant.now()),
+          taskId);
+    } catch (RuntimeException exception) {
+      log.warn("任务续跑状态写入失败（不影响本次问答）：{}", exception.getMessage());
+    }
+  }
+
   private UUID subjectOf(UUID taskId) {
     try {
       return jdbc.queryForObject("select subject_id from tk_task where id = ?", UUID.class, taskId);

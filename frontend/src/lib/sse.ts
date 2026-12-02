@@ -225,6 +225,8 @@ export function chatStreamViaSse(options: ChatStreamOptions): StreamHandle {
         //     `mock 与真栈行为不一致` 正是"mock 只住传输层"这条纪律要防的形状。
         mode: options.mode,
         targetMessageId: options.targetMessageId,
+        // ★ 0.11.0 · A6：续跑哪个智能体任务（不传 ⇒ 不出现在 body 里 ⇒ 服务端按普通一轮处理）
+        resumeTaskId: options.resumeTaskId,
         rerankListwise: options.rerankListwise ?? undefined
         // ★ 请求级重排开关：只有显式设过值才带（`undefined` ⇒ 不出现在 body 里 ⇒ 服务端按"跟随"处理）
       })

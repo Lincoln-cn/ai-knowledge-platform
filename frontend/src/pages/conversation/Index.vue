@@ -47,6 +47,7 @@
           @feedback="onFeedback"
           @regenerate="onRegenerate"
           @continue="onContinue"
+          @resume-task="onResumeTask"
           @share="openShare"
           @suggest="onSuggest"
           @retry="reloadMessages"
@@ -593,6 +594,17 @@ const onRegenerate = (msg: ChatMessage) => {
 const onContinue = (msg: ChatMessage) => {
   activeMessage.value = msg
   chat.continueGenerate(msg)
+}
+
+/**
+ * 续跑被暂停的智能体任务（`0.11.0` · A6）。
+ *
+ * ★ 与「继续生成（CONTINUE）」不是一回事：那个接着写同一条回答，这个把任务从计划的断点
+ *   重新跑一轮（多一条问答、任务表 `resume_count` 加一）。
+ */
+const onResumeTask = (msg: ChatMessage) => {
+  activeMessage.value = msg
+  void chat.resumeTask(msg)
 }
 
 const onFeedback = async (msg: ChatMessage, type: 'UP' | 'DOWN') => {

@@ -235,6 +235,14 @@ export interface ChatStreamOptions {
    */
   rerankListwise?: boolean | null
 
+  /**
+   * 续跑哪个智能体任务（`0.11.0` · A6）：不传 = 普通一轮。
+   *
+   * ★ 它表达的是"接着上一次暂停的任务跑"，服务端会读回那个任务的计划与已走步数，
+   *   不重新规划。`question` 仍然要带（那是这一轮要问的话），目标以任务表的 `goal` 为准。
+   */
+  resumeTaskId?: string
+
   onMeta?: (meta: StreamMeta) => void
   /**
    * 引用到达（**零命中也会回调**，`refs` 为空数组）。

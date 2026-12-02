@@ -120,6 +120,15 @@
               第 {{ taskOf(msg)?.step }}/{{ taskOf(msg)?.totalSteps }} 步
             </span>
             <span v-else-if="taskOf(msg)?.status === 'RUNNING'" class="task-step">规划中…</span>
+            <!-- 暂停后可续跑（0.11.0 · A6）：只在这一轮被用户主动停过时出现 -->
+            <button
+              v-if="taskOf(msg)?.status === 'PAUSED'"
+              type="button"
+              class="task-resume"
+              @click="emit('resumeTask', msg)"
+            >
+              继续
+            </button>
           </div>
 
           <!--
@@ -301,6 +310,8 @@ const emit = defineEmits<{
   suggest: [text: string]
   retry: []
   'load-earlier': []
+  /** 续跑被暂停的智能体任务（0.11.0 · A6） */
+  resumeTask: [msg: ChatMessage]
 }>()
 
 const scroller = ref<HTMLElement>()
@@ -672,6 +683,23 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
 .task-badge.failed,
 .task-badge.cancelled {
   color: var(--color-danger);
+}
+
+/* 续跑（0.11.0 · A6）：一个明确的动作，不是一句提示 */
+.task-resume {
+  margin-left: auto;
+  padding: 0 var(--space-2xs);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+
+.task-resume:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
 /* 工具调用过程（0.10.x）：一行一次调用；状态用文字，不靠颜色区分（色弱也读得懂） */

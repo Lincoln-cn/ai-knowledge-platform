@@ -907,7 +907,24 @@ public class ChatService {
       String continueFrom,
       List<SourceRef> continueRefs,
       EventSink sink) {
-    streamTurnWithTerminalGate(turn, question, continueFrom, continueRefs, sink, TerminalGate.NONE);
+    streamTurn(turn, question, continueFrom, continueRefs, null, sink);
+  }
+
+  /**
+   * 续跑一档（{@code 0.11.0 · A6}）：{@code resumeTaskId} 非空 = 从那个任务的暂停处接着跑。
+   *
+   * <p>★ 它不改 {@code turn}：落库读数是"这一轮消息"的，任务只是跑法不同。让 turn 带上任务 id 会让 {@code ChatTurnWriter}
+   * 也依赖任务概念，而任务属于 toolkit 层的执行形状。
+   */
+  public void streamTurn(
+      ChatTurnWriter.PreparedTurn turn,
+      String question,
+      String continueFrom,
+      List<SourceRef> continueRefs,
+      UUID resumeTaskId,
+      EventSink sink) {
+    streamTurnWithTerminalGate(
+        turn, question, continueFrom, continueRefs, resumeTaskId, sink, TerminalGate.NONE);
   }
 
   /**
@@ -948,6 +965,24 @@ public class ChatService {
       String question,
       String continueFrom,
       List<SourceRef> continueRefs,
+      EventSink sink,
+      TerminalGate terminalGate) {
+    streamTurnWithTerminalGate(
+        turn, question, continueFrom, continueRefs, null, sink, terminalGate);
+  }
+
+  /**
+   * 带"续跑哪个任务"的那一档（{@code 0.11.0 · A6}）。
+   *
+   * <p>★ 续跑信息走参数而不是塞进 {@code question}：它决定的是"这一轮怎么跑"（用旧计划）， 而 {@code question} 是"问什么"。混在一起会让计划模型把
+   * taskId 当成问题的一部分。
+   */
+  void streamTurnWithTerminalGate(
+      ChatTurnWriter.PreparedTurn turn,
+      String question,
+      String continueFrom,
+      List<SourceRef> continueRefs,
+      UUID resumeTaskId,
       EventSink sink,
       TerminalGate terminalGate) {
     final boolean continuing = continueFrom != null;
@@ -1088,7 +1123,9 @@ public class ChatService {
         }
         run.modelDone.set(true);
       } else {
-        model = startModelThread(turn, question, refs, neighborContextOf(refs), continueFrom, run);
+        model =
+            startModelThread(
+                turn, question, refs, neighborContextOf(refs), continueFrom, resumeTaskId, run);
       }
       awaitTerminal(turn, run);
       // ★ 长期记忆（0.9.0）：终态已落库之后再抽取 —— 用"用户问的"与"模型答的"这一对原文，
@@ -1210,6 +1247,7 @@ public class ChatService {
       List<SourceRef> refs,
       java.util.Map<UUID, List<String>> neighborTexts,
       String continueFrom,
+      UUID resumeTaskId,
       Run run) {
     // ★ 0.10.x · S4：工具表、可见范围与发起人都必须在**调用方线程**取好 ——
     //   模型线程上没有 SecurityContext / 访问范围，在那里取永远是空表或匿名范围，
@@ -1291,7 +1329,14 @@ public class ChatService {
                   //   条件里要 agentTasks != null：没装任务表时宁可按单轮跑，也不要"能规划但记不下任务"。
                   if (turn.agent() && agentTasks != null) {
                     runAgentLoop(
-                        turn, question, toolConversation, tools, toolScope, toolActor, run);
+                        turn,
+                        question,
+                        toolConversation,
+                        tools,
+                        toolScope,
+                        toolActor,
+                        resumeTaskId,
+                        run);
                   } else {
                     runToolLoop(turn, toolConversation, tools, toolScope, toolActor, run);
                   }
@@ -1465,6 +1510,7 @@ public class ChatService {
       List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools,
       cn.lincoln.aiplatform.platform.access.ScopeFilter scope,
       UUID actor,
+      UUID resumeTaskId,
       Run run) {
     cn.lincoln.aiplatform.toolkit.AgentLoop loop =
         new cn.lincoln.aiplatform.toolkit.AgentLoop(
@@ -1475,37 +1521,76 @@ public class ChatService {
     // ★ 目标 = 用户这一轮的原话（不是 conversation 的最后一条）：后者已经拼进了记忆块、
     //   引用与提示词，把它当"目标"喂给计划模型，计划会围绕记忆而不是问题展开
     //   （真栈首测就是这样：goal 变成了「你记得的事：- 用户偏好要点式简短回答…」）。
-    String goal = question;
+    //   ★ 续跑时用任务表里记下的那个 goal：用户点"继续"时发来的那句「继续」不是目标。
     List<cn.lincoln.aiplatform.platform.model.ChatMessage> history =
         conversation.isEmpty()
             ? List.of()
             : List.copyOf(conversation.subList(0, conversation.size() - 1));
-    UUID taskId = agentTasks.start(turn.conversationId(), turn.appId(), goal, actor);
+    // ★ 续跑（0.11.0 · A6）：只认"属于本会话、且当前 PAUSED"的任务。
+    //   其它情况（没传 / 不属于本会话 / 状态不是 PAUSED）一律按新任务跑 —— 但要记一条日志，
+    //   否则"点了继续却重新规划"在界面上看不出区别（本项目头号病的形状）。
+    AgentTaskPort.Resumable resume = null;
+    if (resumeTaskId != null) {
+      resume = agentTasks.load(resumeTaskId, turn.conversationId());
+      if (resume == null || !"PAUSED".equals(resume.status())) {
+        log.info(
+            "续跑请求被忽略（{}），本轮按新任务执行：{}",
+            resume == null ? "任务不存在或不属于本会话" : "任务状态是 " + resume.status(),
+            resumeTaskId);
+        resume = null;
+      } else {
+        agentTasks.resume(resume.taskId());
+      }
+    }
+    int resumeSteps = resume == null ? 0 : resume.stepCount();
+    // ★ 续跑时目标取任务表里那个 goal（"继续"本身不是目标）；空串退回本轮问题。
+    String goal =
+        resume == null || resume.goal() == null || resume.goal().isBlank()
+            ? question
+            : resume.goal();
+    UUID taskId =
+        resume == null
+            ? agentTasks.start(turn.conversationId(), turn.appId(), goal, actor)
+            : resume.taskId();
     // ★ 任务卡片的第一帧：拿到 taskId 就发，前端立刻能显示"任务进行中"。
-    //   totalSteps 此时还不知道（计划还没拆），发 0 表示"步数待定"，计划出来后的终态帧会带上真实步数。
-    run.assembler.task(new StreamEvent.TaskEvent(taskId.toString(), "RUNNING", 0, 0));
+    //   totalSteps 此时还不知道（计划还没拆），发 0 表示"步数待定"；续跑时步数从已走的那些接着数。
+    run.assembler.task(new StreamEvent.TaskEvent(taskId.toString(), "RUNNING", resumeSteps, 0));
     String status = "FAILED";
     String error = null;
-    String plan = "";
+    String plan = resume == null ? "" : resume.plan();
     String text = "";
-    int steps = 0;
+    int steps = resumeSteps;
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
-          loop.run(
-              turn.modelId(),
-              goal,
-              history,
-              tools,
-              scope,
-              actor,
-              scope.maxClassification(),
-              turn.conversationId(),
-              Duration.ofMillis(properties.idleTimeoutMs()),
-              AGENT_MAX_STEPS,
-              listener,
-              () -> stopSignal.isRequested(run.messageId));
+          resume == null
+              ? loop.run(
+                  turn.modelId(),
+                  goal,
+                  history,
+                  tools,
+                  scope,
+                  actor,
+                  scope.maxClassification(),
+                  turn.conversationId(),
+                  Duration.ofMillis(properties.idleTimeoutMs()),
+                  AGENT_MAX_STEPS,
+                  listener,
+                  () -> stopSignal.isRequested(run.messageId))
+              : loop.resume(
+                  turn.modelId(),
+                  goal,
+                  resume.plan(),
+                  history,
+                  tools,
+                  scope,
+                  actor,
+                  scope.maxClassification(),
+                  turn.conversationId(),
+                  Duration.ofMillis(properties.idleTimeoutMs()),
+                  listener,
+                  () -> stopSignal.isRequested(run.messageId));
       plan = result.plan();
-      steps = result.loop().steps().size();
+      steps = resumeSteps + result.loop().steps().size();
       text = result.loop().text();
       if (!text.isEmpty()) {
         run.assembler.delta(text);

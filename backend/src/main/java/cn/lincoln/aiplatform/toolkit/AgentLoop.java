@@ -51,6 +51,19 @@ public final class AgentLoop {
       4. 最终答案要能独立读懂：包含关键结论、依据与仍未完成的部分。
       """;
 
+  /** 续跑提示：明确"计划已经存在、不要重新规划"，并告诉它只做剩下的。 */
+  private static final String RESUME_PROMPT =
+      """
+      这是同一个任务在上一轮已经形成的计划（不要重新规划）：
+      %s
+
+      规则：
+      1. 从断点接着执行：已经完成的步骤不要重复。
+      2. 每一步需要数据时调用工具；不要把"工具调用"当成回答。
+      3. 工具返回失败时，在最终答案里说明哪一步失败、影响是什么。
+      4. 最终答案要能独立读懂：包含关键结论、依据与仍未完成的部分。
+      """;
+
   private static final Pattern STEP_LINE =
       Pattern.compile("^\\s*(?:[（(]?\\d+[.、)）]|[-*•])\\s*(.+?)\\s*$");
 
@@ -86,6 +99,52 @@ public final class AgentLoop {
 
     List<ChatMessage> messages = new ArrayList<>();
     messages.add(ChatMessage.user(AGENT_PROMPT.formatted(plan.isBlank() ? "（空）" : plan)));
+    if (history != null) {
+      messages.addAll(history);
+    }
+    messages.add(ChatMessage.user(goal));
+
+    ToolLoop.Result loop =
+        toolLoop.run(
+            modelId,
+            messages,
+            tools,
+            scope,
+            subjectId,
+            clearance,
+            conversationId,
+            timeout,
+            listener,
+            stopRequested);
+    return new Result(plan, loop);
+  }
+
+  /**
+   * 从暂停处续跑（{@code 0.11.0 · A6}）。
+   *
+   * <p>★ 与 {@link #run} 的唯一差别：<strong>不重新规划</strong>，直接用上一轮留在 {@code tk_task.plan_text} 里的计划 ——
+   * 重新规划会把"已经执行过、可能已经产生副作用"的步骤再走一遍，也可能因为模型两轮的温度差异给出另一套步骤， 用户看到的进度会跳回第一步。
+   *
+   * <p>★ 计划以 user 消息给出（与 {@link #run} 里的 {@code AGENT_PROMPT} 同一档）：上游对 system 消息的位置与
+   * 条数有各自的要求，这里不引入新的位置假设。
+   *
+   * @param plan 上一轮形成的计划全文（空串 = 没有可续的计划，调用方应改走 {@link #run}）
+   */
+  public Result resume(
+      UUID modelId,
+      String goal,
+      String plan,
+      List<ChatMessage> history,
+      List<ToolProvider.ToolSpec> tools,
+      ScopeFilter scope,
+      UUID subjectId,
+      ClassificationLevel clearance,
+      UUID conversationId,
+      Duration timeout,
+      ToolLoop.Listener listener,
+      BooleanSupplier stopRequested) {
+    List<ChatMessage> messages = new ArrayList<>();
+    messages.add(ChatMessage.user(RESUME_PROMPT.formatted(plan.isBlank() ? "（空）" : plan)));
     if (history != null) {
       messages.addAll(history);
     }

@@ -6,6 +6,7 @@ import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -104,7 +105,10 @@ public class ChatStreamAssembler {
       String continueFrom,
       // ★ 续写沿用**原来那批**引用（不重新检索）：装配器要求第一个 delta 之前必须发过 refs 帧，
       //   而前端也要靠它渲染正文里的 [N]。null = 这批引用从来没到过（这时按空数组发）。
-      java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs) {
+      java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs,
+      // ★ 0.11.0 · A6：续跑哪个智能体任务（null = 普通一轮）。
+      //   放在最后一位，理由同上：既有构造点一个字都不用改。
+      UUID resumeTaskId) {
 
     /**
      * 只给"这一轮怎么跑"的入口（登录面用它）。
@@ -113,7 +117,7 @@ public class ChatStreamAssembler {
      * #streamOf} 里被显式读出来，而不是藏在一个恒等函数里。
      */
     public AsyncTurn(ChatTurnWriter.PreparedTurn turn, String question) {
-      this(turn, question, null, null, null, null);
+      this(turn, question, null, null, null, null, null);
     }
 
     /** 续写的那一轮（{@code ChatMode.CONTINUE}）：带上已经写出的正文与原来那批引用。 */
@@ -122,7 +126,7 @@ public class ChatStreamAssembler {
         String question,
         String continueFrom,
         java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs) {
-      this(turn, question, null, null, continueFrom, continueRefs);
+      this(turn, question, null, null, continueFrom, continueRefs, null);
     }
 
     /**
@@ -136,7 +140,18 @@ public class ChatStreamAssembler {
         String question,
         Runnable beforeStream,
         Authorizer authorize) {
-      this(turn, question, beforeStream, authorize, null, null);
+      this(turn, question, beforeStream, authorize, null, null, null);
+    }
+
+    /** 六参兼容（不带续跑）：给只关心"怎么跑"、不关心任务的调用方留的旧形状。 */
+    public AsyncTurn(
+        ChatTurnWriter.PreparedTurn turn,
+        String question,
+        Runnable beforeStream,
+        Authorizer authorize,
+        String continueFrom,
+        java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs) {
+      this(turn, question, beforeStream, authorize, continueFrom, continueRefs, null);
     }
   }
 
@@ -205,6 +220,7 @@ public class ChatStreamAssembler {
                   asyncTurn.question(),
                   asyncTurn.continueFrom(),
                   asyncTurn.continueRefs(),
+                  asyncTurn.resumeTaskId(),
                   event -> {
                     write(event, out);
                     flushContainer(response);

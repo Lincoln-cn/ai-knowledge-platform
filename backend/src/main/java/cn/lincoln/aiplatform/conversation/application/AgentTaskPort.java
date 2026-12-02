@@ -28,4 +28,29 @@ public interface AgentTaskPort {
    */
   void finish(
       UUID taskId, String status, String resultText, String errorCode, int stepCount, String plan);
+
+  /**
+   * 可续跑任务的读数（{@code 0.11.0 · A6}）。
+   *
+   * <p>★ 只取续跑需要的东西：{@code plan} 是上一轮形成的计划（续跑不重新规划），{@code stepCount} 是已经走完的步数 （续跑从它后面开始计数）。{@code
+   * status} 一起带出来，是为了在服务层判断"这个任务现在能不能续"—— 只有 {@code PAUSED} 能续。
+   */
+  record Resumable(
+      UUID taskId, UUID conversationId, String goal, String plan, int stepCount, String status) {}
+
+  /**
+   * 读回一个任务（续跑用）。
+   *
+   * <p>★ 必须带 {@code conversationId}：任务主键是全局唯一的，但"能续哪个任务"应当由会话归属决定 —— 只按 taskId 查会让知道 id
+   * 的人读到别人的计划。查不到返回 {@code null}（调用方按"没有可续跑的任务"处理）。
+   */
+  Resumable load(UUID taskId, UUID conversationId);
+
+  /**
+   * 把 {@code PAUSED} 的任务改回 {@code RUNNING}（{@code resume_count + 1}）。
+   *
+   * <p>★ 只对 {@code PAUSED} 生效：对已经 {@code SUCCEEDED}/{@code FAILED} 的任务"续跑"没有意义， 也不该把它改回
+   * RUNNING（那会让一张终态记录重新变成"进行中"）。更新 0 行 = 状态不合适，由调用方先 {@link #load} 判断。
+   */
+  void resume(UUID taskId);
 }

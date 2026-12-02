@@ -543,6 +543,10 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     for (const m of messages.value) {
       if (m.status === 'GENERATING') {
         m.status = 'STOPPED'
+        // ★ 任务卡立刻改成「已暂停」（0.11.0 · A6）：服务端收到停止会把任务落成 PAUSED，
+        //   但那时连接已断、它不会再发一帧，所以由前端补这一下；刷新后以服务端状态为准。
+        const task = (m as ChatMessageEx).task
+        if (task && task.status === 'RUNNING') task.status = 'PAUSED'
       }
     }
 
@@ -559,10 +563,15 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     overwrite?: boolean
     /** 生成模式：显式告诉后端这是新一轮 / 覆盖重生成 / 续写 */
     mode?: ChatMode
+    /**
+     * 续跑哪个智能体任务（`0.11.0` · A6）：不传 = 普通一轮。
+     * ★ 它只改"怎么跑"，不改"问什么"——`question` 仍要带（用户点继续时通常就是一句「继续」）。
+     */
+    resumeTaskId?: string
   }
 
   const startStream = (input: StartStreamInput) => {
-    const { conversationId, question, attachmentIds, overwrite, mode } = input
+    const { conversationId, question, attachmentIds, overwrite, mode, resumeTaskId } = input
     // 始终写响应式代理：外部传入的可能是原始对象
     const assistant = resolveMsg(input.assistant)
     generating.value = true
@@ -590,6 +599,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       // 重生成/继续生成把目标消息 id 一并带上：服务端据此覆盖/续写，而不是新增一轮
       mode,
       targetMessageId: mode && mode !== 'NEW' ? assistant.id : undefined,
+      // ★ 0.11.0 · A6：续跑 —— 服务端据此读回暂停任务的计划与步数，不重新规划
+      resumeTaskId,
       // ★ 请求级重排开关：只有它被显式设过值才发（`undefined` 就不带 ⇒ 服务端按"跟随"处理）
       rerankListwise: options.rerankListwise?.value ?? undefined,
 
@@ -717,8 +728,10 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     conversationId: string
     question: string
     attachments?: AttachmentDraft[]
+    /** 续跑哪个智能体任务（0.11.0 · A6）：不传 = 普通一轮 */
+    resumeTaskId?: string
   }) => {
-    const { conversationId, question, attachments = [] } = params
+    const { conversationId, question, attachments = [], resumeTaskId } = params
     const text = question.trim()
     if (!text || generating.value) return
 
@@ -770,7 +783,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       conversationId,
       question: text,
       assistant: assistantMsg,
-      attachmentIds: ready.map((a) => a.id)
+      attachmentIds: ready.map((a) => a.id),
+      resumeTaskId
     })
   }
 
@@ -796,6 +810,23 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       attachmentIds: (userMsg.attachments ?? []).map((a) => a.id),
       overwrite: true,
       mode: 'REGENERATE'
+    })
+  }
+
+  /**
+   * 从暂停处续跑（`0.11.0` · A6）：用户点任务卡片上的「继续」。
+   *
+   * ★ 它发一条新消息（「继续」）而不是原地接着写：续跑是**新一轮**问答 —— 落库会多一条助手消息，
+   *   任务表的 `resume_count` 加一。原地接着写是「续写（CONTINUE）」，那个针对的是同一条回答被中断，
+   *   两件事在任务表上留下的东西完全不同（前者有 plan 复用与步数累加，后者没有）。
+   */
+  const resumeTask = async (input: ChatMessage) => {
+    const task = (input as ChatMessageEx).task
+    if (!task || generating.value) return
+    await send({
+      conversationId: input.conversationId,
+      question: '继续',
+      resumeTaskId: task.taskId
     })
   }
 
@@ -848,6 +879,7 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     send,
     stop,
     regenerate,
+    resumeTask,
     continueGenerate,
     toggleFeedback
   }
