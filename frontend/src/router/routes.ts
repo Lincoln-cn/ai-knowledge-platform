@@ -150,6 +150,9 @@ export const navGroups: NavGroup[] = [
       // 看板是"业务长什么样"，运营指标是"质量与用量"（P50/P95、无引用占比、活跃应用）——
       // 前者面向负责人做判断，后者面向值班的人排查，受众不同所以两页
       { path: '/ops-metrics', label: '运营指标', icon: 'Histogram' },
+      // 「工具运行」是"刚才那次工具调用跑成什么样"的只读读数：与运营指标同受众，但回答的是
+      // 排查问题而不是质量趋势，所以两页分开
+      { path: '/runtime', label: '工具运行', icon: 'Monitor' },
       { path: '/feedback', label: '反馈处理', icon: 'ChatLineSquare' },
       { path: '/complaints', label: '投诉举报', icon: 'Warning' }
     ]

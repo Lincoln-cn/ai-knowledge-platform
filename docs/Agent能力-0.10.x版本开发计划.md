@@ -43,7 +43,7 @@
 | **S3** | 上游：`NativeSpringAiChatModel` 支持 tools | 五处改动 + 5 条回归断言 + `NoToolCallingTest` 改写 | 5 条断言全绿；不带 tools 时 payload 逐字段相同 | S2 | 2 |
 | **S4** | 循环 + 假工具：`ToolLoop` + 事件三格 + 前端渲染 | `ToolLoop`、`ToolLoop.Callback`、两事件、三格组件 | 事件序列断言 + 前端三格五态可读 | S2 | 2 |
 | **S5** | 真执行：Docker API + 容器 + Python 工具 + 产物 + 审计 | `DockerClientFactory`、容器生命周期、`ToolExecutor` 实现、`artifact`/`tool_invocation` 表、两段审计 | 手动 G1 通过（已完成：python 工具返回 391、`tk_tool_invocation`/`pf_audit_log` 各一条）；越权 404（`ArtifactHttpTest` 已写，待 Docker）；停止后产物可下载（下载端点 + 停止即取消，待 Docker） | S3/S4 + Docker 环境 | 3 |
-| **S6** | 收口：运行时状态页 + 产物列表 + 闸门全绿 | 两个页面、`V13x` 约束（**实施时取全库最大 +1**；2026-11-30 已到 V129 ⇒ 从 130 起，不照抄本文的 131）、文档更新 | 全部闸门 + 六个手动验收 | S5 | 1.5 |
+| **S6** | ✅ **已完成（2026-12-02）**：运行时状态页（`#/runtime`，运营组「工具运行」，`dashboard:view`）+ 产物列表与下载（`GET /ops/runtime`、`GET /conversations/{id}/artifacts/{aid}`，下载走 fetch 带 token，二进制不入 `request()` 字面量 ⇒ 按先例登记 `ContractDriftTest.KNOWN_EXCEPTIONS`）+ 文档更新 | 两个页面、迁移取全库最大 +1（实际用了 **V130**）、文档更新 | 全部闸门 + 六个手动验收 | S5 | 1.5 |
 
 **合计 ≈ 10 人日**（不含 0.9.10 升级与 ROADMAP 修订）。
 

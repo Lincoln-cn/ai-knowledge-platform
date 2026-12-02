@@ -1,0 +1,78 @@
+package cn.lincoln.aiplatform.toolkit.infrastructure;
+
+import cn.lincoln.aiplatform.toolkit.ToolRuntimeQueryPort;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * {@link ToolRuntimeQueryPort} 的 Jdbc 实现。
+ *
+ * <p>两条查询都只读、都不带事务：读失败应该让调用方看到错误，而不是被一个空列表兜住 —— 「状态页空白」与「没有调用」必须可区分。
+ */
+@Repository
+public class JdbcToolRuntimeQuery implements ToolRuntimeQueryPort {
+
+  private final JdbcTemplate jdbc;
+
+  public JdbcToolRuntimeQuery(JdbcTemplate jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  @Override
+  public Summary summary() {
+    long total = count("select count(*) from tk_tool_invocation");
+    long succeeded = count("select count(*) from tk_tool_invocation where status = 'SUCCEEDED'");
+    long failed =
+        count(
+            "select count(*) from tk_tool_invocation where status in ('FAILED', 'TIMEOUT',"
+                + " 'CANCELLED', 'LAUNCH_FAILED')");
+    long running = count("select count(*) from tk_tool_invocation where status = 'RUNNING'");
+    long artifacts = count("select count(*) from tk_artifact");
+    return new Summary(total, succeeded, failed, running, artifacts);
+  }
+
+  @Override
+  public List<ToolInvocationRow> recentInvocations(int limit) {
+    return jdbc.query(
+        "select id, conversation_id, tool_name, status, result_text, error_code, duration_ms,"
+            + " started_at from tk_tool_invocation order by started_at desc limit ?",
+        (rs, rowNum) -> {
+          // ★ duration_ms 在表里是 integer（int4）：直接 getObject(..., Long.class) 会被 PG 驱动拒绝
+          // （只允许 int4 → Integer），所以先按 Integer 取、再升成 Long。null 保留 null ——
+          // 执行中的调用没有耗时，不是 0ms。
+          Integer duration = rs.getObject("duration_ms", Integer.class);
+          return new ToolInvocationRow(
+              rs.getObject("id", java.util.UUID.class),
+              rs.getObject("conversation_id", java.util.UUID.class),
+              rs.getString("tool_name"),
+              rs.getString("status"),
+              rs.getString("result_text"),
+              rs.getString("error_code"),
+              duration == null ? null : duration.longValue(),
+              rs.getTimestamp("started_at").toInstant());
+        },
+        limit);
+  }
+
+  @Override
+  public List<ArtifactRow> recentArtifacts(int limit) {
+    return jdbc.query(
+        "select id, conversation_id, name, media_type, size_bytes, created_at from tk_artifact"
+            + " order by created_at desc limit ?",
+        (rs, rowNum) ->
+            new ArtifactRow(
+                rs.getObject("id", java.util.UUID.class),
+                rs.getObject("conversation_id", java.util.UUID.class),
+                rs.getString("name"),
+                rs.getString("media_type"),
+                rs.getLong("size_bytes"),
+                rs.getTimestamp("created_at").toInstant()),
+        limit);
+  }
+
+  private long count(String sql) {
+    Long value = jdbc.queryForObject(sql, Long.class);
+    return value == null ? 0 : value;
+  }
+}
