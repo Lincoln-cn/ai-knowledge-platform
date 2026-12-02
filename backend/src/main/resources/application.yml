@@ -122,8 +122,18 @@ app:
     max-size-bytes: ${FILE_UPLOAD_MAX_BYTES:20971520}
   # 工具产物（0.12 · D）：字节走 FileStorePort，表里只留 storage_key。
   # ★ 配额按**会话**累计 size_bytes 卡；超限的那一批整批不落（不做"落一半"）。
-  toolkit:
+  toolkit:  # 工具调用的运行面（0.10.x）：产物配额、产物回收、智能体步数
+    # 单个会话的产物总量上限（字节）。超限时整批不落（见 JdbcToolInvocationRecorder）：
+    # 半截落进去会让"看得到产物但下不全"变成一个没人报的坏状态。
     artifact-quota-bytes: ${TOOLKIT_ARTIFACT_QUOTA_BYTES:104857600}
+    # 产物保留：按天回收（ArtifactRetentionJob）。cron 是 Spring 六段式，days 是保留天数；
+    # 回收先删文件后删行，删不掉的下一轮还会被选中。
+    artifact-retention-days: ${TOOLKIT_ARTIFACT_RETENTION_DAYS:30}
+    artifact-retention-cron: "${TOOLKIT_ARTIFACT_RETENTION_CRON:0 30 3 * * *}"
+    agent:
+      # 一次智能体任务最多几步（AgentLoop 的计划步数上限）。
+      # ★ 写在这里而不是常量：设计说"可按应用配置覆盖"，现在是全局默认。
+      max-steps: ${TOOLKIT_AGENT_MAX_STEPS:8}
   # ─── 业务示例数据（`db/seed`，默认关闭）───
   #
   # ★ 只有打开时才把 `classpath:db/seed` 追加进 Flyway 的 locations（见
