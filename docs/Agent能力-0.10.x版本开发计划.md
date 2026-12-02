@@ -202,8 +202,8 @@ cd backend && mvn -q -o -Dtest=cn.lincoln.aiplatform.ModuleBoundaryTest test   #
 
 | 版本 | 内容 | 依赖本版本什么 |
 |---|---|---|
-| 0.11.x | 半步 2：多次工具往返、第二个工具、工具集配置 | `ToolLoop.maxIterations` 参数（接口已留）；`ToolRegistry` 多维过滤（已留） |
-| 0.12.x | 产物生命周期（`expiresAt` 生效）、公开面产物下载 | `artifact` 表（S5 建）；`ScopeFilter` 复用（已定） |
+| 0.11.x | **已被 `0.11.0` 取代**：Agent 类型 + 任务表 + 计划循环 + 暂停/续跑（见 `docs/AGENT-0.11.0设计.md`）。本行旧的"半步 2：多次工具往返"已并入 0.10.x 的 `ToolLoop`（往返上限 4） | — |
+| 0.12.x | **已被 `0.12.x` 取代**：定向共享、产物落盘与配额/保留期、多步预算读数、跨轮目标（见 `docs/AGENT-0.11.0设计.md` §十） | — |
 | V1.0 | `workflow` 执行引擎 | 工具执行层（本版本）作为引擎的执行后端 |
 | V1.2 | MCP 接入 | `ToolProvider` 契约（本版本未动） |
 
