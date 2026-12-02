@@ -50,7 +50,7 @@ class StreamContractCrossCheckTest {
       Pattern.compile("^ {2}([A-Za-z_][A-Za-z0-9_]*)\\??:");
 
   /** 前端解析器里的 {@code case 'name':} —— wire 上认得的事件名。 */
-  private static final Pattern WIRE_EVENT_CASE = Pattern.compile("case\\s+'([a-z-]+)':");
+  private static final Pattern WIRE_EVENT_CASE = Pattern.compile("case\\s+'([a-z_-]+)':");
 
   private static final Pattern STATUS_UNION =
       Pattern.compile("export type StreamStatus =([^;]+);", Pattern.DOTALL);
@@ -126,7 +126,7 @@ class StreamContractCrossCheckTest {
             "★ refs 事件的 payload 是「refs 数组 + 可选 notice」两个平级字段 —— 不许把 refs 再包一层"
                 + "{references: [...]}（前端按数组解析）。notice 只在零命中且有话可说时出现，"
                 + "既是「为什么一条引用都没有」的唯一出处，也保证既有帧的字节形状不变")
-        .containsExactly("refs", "notice");
+        .containsExactly("refs", "notice", "stages");
   }
 
   /**

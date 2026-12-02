@@ -45,7 +45,7 @@ class JdbcEntityRecallAdapterTest {
     EntityRecognizer rec =
         recognizerReturning(List.of(new EntityRecognizer.Recognized("ORG", "财务资产部", 0.8)));
     EntityRepository repo = mock(EntityRepository.class);
-    when(repo.findIdByName(KB, "ORG", "财务资产部")).thenReturn(Optional.of(ENTITY));
+    when(repo.findAnchorByName(KB, "ORG", "财务资产部")).thenReturn(Optional.of(ENTITY));
     EntityMentionRepository mentions = mock(EntityMentionRepository.class);
     // ★ 故意乱序给，断言输出是升序（名次交给 RRF，这里不预排）
     when(mentions.segmentIdsOf(ENTITY)).thenReturn(List.of(SEG_B, SEG_A));
@@ -69,7 +69,7 @@ class JdbcEntityRecallAdapterTest {
             .segmentsMentionedIn(KB, "这条怎么处理？");
 
     assertThat(got).isEmpty();
-    verify(repo, never()).findIdByName(any(), anyString(), anyString());
+    verify(repo, never()).findAnchorByName(any(), anyString(), anyString());
     verify(mentions, never()).segmentIdsOf(any());
   }
 
@@ -80,7 +80,7 @@ class JdbcEntityRecallAdapterTest {
         recognizerReturning(List.of(new EntityRecognizer.Recognized("ORG", "财务部", 0.8)));
     EntityRepository repo = mock(EntityRepository.class);
     // 精确名找不到 —— 库里登记的是「财务资产部」
-    when(repo.findIdByName(KB, "ORG", "财务部")).thenReturn(Optional.empty());
+    when(repo.findAnchorByName(KB, "ORG", "财务部")).thenReturn(Optional.empty());
     EntityAliasRepository alias = mock(EntityAliasRepository.class);
     when(alias.canonicalIds(KB, List.of("财务部"))).thenReturn(java.util.Map.of("财务部", ENTITY));
     EntityMentionRepository mentions = mock(EntityMentionRepository.class);
@@ -101,7 +101,7 @@ class JdbcEntityRecallAdapterTest {
     EntityRecognizer rec =
         recognizerReturning(List.of(new EntityRecognizer.Recognized("ORG", "综合部", 0.8)));
     EntityRepository repo = mock(EntityRepository.class);
-    when(repo.findIdByName(KB, "ORG", "综合部")).thenReturn(Optional.empty());
+    when(repo.findAnchorByName(KB, "ORG", "综合部")).thenReturn(Optional.empty());
     EntityMentionRepository mentions = mock(EntityMentionRepository.class);
 
     assertThat(
@@ -120,8 +120,8 @@ class JdbcEntityRecallAdapterTest {
                 new EntityRecognizer.Recognized("ORG", "财务资产部", 0.8),
                 new EntityRecognizer.Recognized("ORG", "综合部", 0.8)));
     EntityRepository repo = mock(EntityRepository.class);
-    when(repo.findIdByName(eq(KB), eq("ORG"), eq("财务资产部"))).thenReturn(Optional.of(ENTITY));
-    when(repo.findIdByName(eq(KB), eq("ORG"), eq("综合部")))
+    when(repo.findAnchorByName(eq(KB), eq("ORG"), eq("财务资产部"))).thenReturn(Optional.of(ENTITY));
+    when(repo.findAnchorByName(eq(KB), eq("ORG"), eq("综合部")))
         .thenReturn(Optional.of(UUID.fromString("55555555-5555-4555-8555-555555555555")));
     EntityMentionRepository mentions = mock(EntityMentionRepository.class);
     when(mentions.segmentIdsOf(ENTITY)).thenReturn(List.of(SEG_A));
@@ -155,7 +155,7 @@ class JdbcEntityRecallAdapterTest {
     EntityRecognizer rec =
         recognizerReturning(List.of(new EntityRecognizer.Recognized("ORG", "财务资产部", 0.8)));
     EntityRepository repo = mock(EntityRepository.class);
-    when(repo.findIdByName(any(), anyString(), anyString()))
+    when(repo.findAnchorByName(any(), anyString(), anyString()))
         .thenThrow(new IllegalStateException("库挂了"));
     EntityMentionRepository mentions = mock(EntityMentionRepository.class);
 

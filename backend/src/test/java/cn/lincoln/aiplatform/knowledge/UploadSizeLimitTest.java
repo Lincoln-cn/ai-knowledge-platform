@@ -68,7 +68,8 @@ class UploadSizeLimitTest {
         .as(
             "★★ 必须 413 而不是 500 —— 500 会让调用方以为服务端坏了并**重试**，而重试永远不会成功"
                 + "（这条在加 `onUploadTooLarge` 之前是 500）")
-        .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        // ★ 413 在 Spring 7.1 改名为 CONTENT_TOO_LARGE（PAYLOAD_TOO_LARGE 已弃用，语义相同）。
+        .isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
     assertThat(response.getBody()).isNotNull();
     assertThat(response.getBody().message()).as("★ 原因要能看出『是太大了』，不是『服务器内部错误』").contains("超过大小上限");
     assertThat(response.getBody().hint()).as("★ hint 要说明重试不会成功 —— 那是 500 最坏的后效应").contains("重试");

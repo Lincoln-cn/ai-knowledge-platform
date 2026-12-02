@@ -94,7 +94,8 @@ public class AppBindingAdapter implements AppBindingPort {
             //   null 原样透传：它表示"跟随全局"，不是"关"。
             app.retrievalRerankListwise()),
         // 0.11.0：执行形状（AGENT 走任务式多步）—— 与其它配置一样，从这一份投影进链路
-        app.type().name());
+        //   null 原样透传：历史数据/测试夹具可能没有 type，链路按"未声明形状"处理（不按 AGENT 跑）。
+        app.type() == null ? null : app.type().name());
   }
 
   /**
