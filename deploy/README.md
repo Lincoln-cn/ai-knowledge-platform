@@ -476,6 +476,16 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.ingestion.pending-parse-reaper.interval-ms`（`INGESTION_PENDING_PARSE_REAPER_INTERVAL_MS`） | 60000 | 扫描间隔（`fixedDelay`：一轮扫完再计下一轮，不是固定频率） |
 | `spring.datasource.hikari.maximum-pool-size`（`DB_POOL_SIZE`） | 10 | 连接池上限。★ 并发高于它时多出来的虚拟线程拿不到连接，表现为「与文件内容无关的向量化失败」（`#227`）；★ 调大前先看库端 `max_connections`：**实例数 × 这个数**才是库看到的连接数 |
 
+### 工具调用与智能体（0.10.x / 0.12.x）
+
+| 键（ENV） | 默认 | 改了会怎样 |
+|---|---|---|
+| `app.toolkit.artifact-quota-bytes`（`TOOLKIT_ARTIFACT_QUOTA_BYTES`） | 104857600（100MB） | 单个会话的产物总量上限。超限时**整批不落**（不是截断）：半截落进去会变成"看得到产物但下不全"，没人会报这个状态 |
+| `app.toolkit.artifact-retention-days`（`TOOLKIT_ARTIFACT_RETENTION_DAYS`） | 30 | 产物保留天数。回收作业每天按这个数删**过期的行与文件**；删文件失败的下一轮还会被选中（不把"删不掉"当"删掉了"） |
+| `app.toolkit.artifact-retention-cron`（`TOOLKIT_ARTIFACT_RETENTION_CRON`） | `0 30 3 * * *` | 回收作业的执行时刻（Spring 六段式）。配错会抛 cron 解析异常、服务起不来 —— 这一条是"配错就红"的少数例外 |
+| `app.toolkit.agent.max-steps`（`TOOLKIT_AGENT_MAX_STEPS`） | 8 | 一次智能体任务最多几步。★ 上限写死在 `AgentLoop` 的 `parseSteps` 里（超过就只取前 N 步），调大等于允许更长的自查循环，成本随之上升 |
+| `app.toolkit.dev-tools.enabled`（`TOOLKIT_DEV_TOOLS_ENABLED`） | false | 开发工具（`echo` / `slow` / `python`）是否装配。**生产不要打开 `python`**：它是"容器里跑任意代码"的入口，只该在演示/联调环境出现 |
+
 ### 数据库、端口与上游
 
 这一节是**交付必填**的四项：不配它们，容器起来也会连不上库或连不上模型。默认值都是

@@ -134,6 +134,10 @@ app:
       # 一次智能体任务最多几步（AgentLoop 的计划步数上限）。
       # ★ 写在这里而不是常量：设计说"可按应用配置覆盖"，现在是全局默认。
       max-steps: ${TOOLKIT_AGENT_MAX_STEPS:8}
+    dev-tools:
+      # 开发工具（echo / slow / python）是否装配（`DevToolRegistry` 的 @ConditionalOnProperty）。
+      # ★ 生产保持 false：python 是"容器里跑任意代码"的入口，只该在演示/联调环境出现。
+      enabled: ${TOOLKIT_DEV_TOOLS_ENABLED:false}
   # ─── 业务示例数据（`db/seed`，默认关闭）───
   #
   # ★ 只有打开时才把 `classpath:db/seed` 追加进 Flyway 的 locations（见
