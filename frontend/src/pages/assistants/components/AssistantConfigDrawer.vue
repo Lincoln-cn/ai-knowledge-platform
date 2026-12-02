@@ -129,9 +129,13 @@
           </el-select>
         </el-form-item>
 
-        <!-- 工具（0.10.x · S7）：勾选 = 这个应用允许模型调用的工具集合。
-             ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。 -->
-        <el-form-item v-if="assistant?.type === 'SIMPLE'" label="工具">
+        <!-- 工具（0.10.x · S7；0.11.0 起智能体也走这里）：勾选 = 这个应用允许模型调用的工具集合。
+             ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。
+             ★ 智能体必须至少绑一个（创建时后端会拦），所以这里不额外限制勾选，只提示。 -->
+        <el-form-item
+          v-if="assistant?.type === 'SIMPLE' || assistant?.type === 'AGENT'"
+          label="工具"
+        >
           <div class="tool-box">
             <el-checkbox-group v-model="boundTools" :disabled="assistant?.builtin">
               <el-checkbox v-for="t in availableTools" :key="t.code" :value="t.code">

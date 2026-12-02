@@ -92,7 +92,9 @@ public class AppBindingAdapter implements AppBindingPort {
             //   用户要的是"应用配置与对话配置都能改"，而这条适配器是"应用配置"进入问答链路的
             //   唯一入口 —— 不接这里，界面上能配、检索链路永远读不到（`#283`/`#297` 两族假象）。
             //   null 原样透传：它表示"跟随全局"，不是"关"。
-            app.retrievalRerankListwise()));
+            app.retrievalRerankListwise()),
+        // 0.11.0：执行形状（AGENT 走任务式多步）—— 与其它配置一样，从这一份投影进链路
+        app.type().name());
   }
 
   /**

@@ -264,9 +264,10 @@ export const IMPORT_TYPE_VALUES: ImportType[] = ['LOCAL', 'ONLINE']
 
 export const ASSISTANT_TYPE_LABELS: Record<AssistantType, string> = {
   SIMPLE: '简单',
+  AGENT: '智能体',
   WORKFLOW: '编排'
 }
-export const ASSISTANT_TYPE_VALUES: AssistantType[] = ['SIMPLE', 'WORKFLOW']
+export const ASSISTANT_TYPE_VALUES: AssistantType[] = ['SIMPLE', 'AGENT', 'WORKFLOW']
 
 export const ASSISTANT_ORIGIN_LABELS: Record<AssistantOrigin, string> = {
   OFFICIAL: '官方',

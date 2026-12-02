@@ -22,6 +22,16 @@
           <button
             type="button"
             class="type-card"
+            :class="{ on: form.type === 'AGENT' }"
+            :disabled="!!editing"
+            @click="form.type = 'AGENT'"
+          >
+            <div class="tc-title">智能体应用</div>
+            <div class="tc-desc">给一个目标，模型自己拆步骤、多步推进；需要绑定工具</div>
+          </button>
+          <button
+            type="button"
+            class="type-card"
             :class="{ on: form.type === 'WORKFLOW' }"
             :disabled="!!editing"
             @click="form.type = 'WORKFLOW'"
@@ -63,11 +73,21 @@
       <!-- ★ 编排应用没有应用级模型（模型在各 AI 节点里，见 #281）。
            原来这一项对两种类型都显示且必填，于是「选编排」⇒ 自动选中一个模型 ⇒
            提交带上 modelId ⇒ 后端 requireTypeModelPair 直接拒绝，编排应用一个都建不出来。 -->
-      <el-form-item v-if="form.type === 'SIMPLE'" label="对话模型" prop="modelId">
+      <el-form-item
+        v-if="form.type === 'SIMPLE' || form.type === 'AGENT'"
+        label="对话模型"
+        prop="modelId"
+      >
         <el-select v-model="form.modelId" placeholder="仅列出已加载的对话模型" style="width: 100%">
           <el-option v-for="m in chatModels" :key="m.id" :label="`${m.name}（已加载）`" :value="m.id" />
         </el-select>
-        <div class="hint micro">创建后进入配置页补全角色设定、知识库与检索参数</div>
+        <div class="hint micro">
+          {{
+            form.type === 'AGENT'
+              ? '创建后进入配置页：绑定工具、设定任务预算（最大步数 / 工具调用数 / 总超时）'
+              : '创建后进入配置页补全角色设定、知识库与检索参数'
+          }}
+        </div>
       </el-form-item>
       <div v-else class="hint micro workflow-hint">
         创建后进入编排画布配置流程。编排应用没有应用级模型 —— 模型在各 AI 节点里逐个配置。
@@ -221,7 +241,7 @@ defineExpose({ open })
 
 .type-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-xs);
   width: 100%;
 }

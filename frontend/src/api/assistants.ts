@@ -12,7 +12,7 @@ import type { WorkflowGraph } from './workflow'
  * 「编排」是画布式流程，配置面在 `api/workflow.ts`（流程定义格式在那里冻结）。
  * 两者共用 Assistant 的元信息（名称、图标、发布态、凭证），差异只在配置体。
  */
-export type AssistantType = 'SIMPLE' | 'WORKFLOW'
+export type AssistantType = 'SIMPLE' | 'AGENT' | 'WORKFLOW'
 
 export interface Assistant {
   id: string

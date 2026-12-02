@@ -684,10 +684,11 @@ public class Assistant implements OwnedResource {
     return grantRows.stream().map(AssistantGrant::toGrant).toList();
   }
 
-  /** 简单有模型、编排无模型（与库里 {@code chk_as_model_by_type} 同一条规则，这里让它早失败）。 */
+  /** 简单应用与智能体必须有模型、编排无模型（与库里 {@code chk_as_model_by_type} 同一条规则，这里让它早失败）。 */
   private static void requireTypeModelPair(AssistantType type, UUID modelId) {
-    if (type == AssistantType.SIMPLE && modelId == null) {
-      throw new IllegalArgumentException("简单应用必须绑定一个对话模型");
+    if ((type == AssistantType.SIMPLE || type == AssistantType.AGENT) && modelId == null) {
+      throw new IllegalArgumentException(
+          type == AssistantType.SIMPLE ? "简单应用必须绑定一个对话模型" : "智能体应用必须绑定一个对话模型");
     }
     if (type == AssistantType.WORKFLOW && modelId != null) {
       throw new IllegalArgumentException("编排应用没有应用级模型（模型在各节点里）");

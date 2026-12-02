@@ -74,7 +74,44 @@ public interface AppBindingPort {
       boolean thinkingEnabled,
       String rolePrompt,
       List<String> promptTexts,
-      RetrievalParams retrieval) {}
+      RetrievalParams retrieval,
+      /**
+       * 应用类型（{@code SIMPLE} / {@code AGENT} / {@code WORKFLOW}）。
+       *
+       * <p>★ 它只用来选**执行形状**（走单轮工具往返还是任务式多步），不参与权限判定； 通用问答（没有应用）时为 {@code null}。 放在绑定里而不是在 {@code
+       * ChatService} 里按 appId 再查一次：问答链路手上只有这一份应用投影， 再查一次就多一处"配置页看的"与"链路读的"可能不一致。
+       */
+      String assistantType) {
+
+    /**
+     * 不带应用类型的构造（只服务"通用问答 / 测试夹具"）。
+     *
+     * <p>★ 生产路径必须显式给 {@code assistantType}：漏传会让 AGENT 应用被当成 SIMPLE 静默降级成单轮往返 ——
+     * 那是一次不报错的降级，正是本项目头号病的形状。这里保留它只为既有测试与新字段解耦。
+     */
+    public AppBinding(
+        UUID appId,
+        String name,
+        UUID modelId,
+        List<UUID> kbIds,
+        boolean multiTurn,
+        boolean thinkingEnabled,
+        String rolePrompt,
+        List<String> promptTexts,
+        RetrievalParams retrieval) {
+      this(
+          appId,
+          name,
+          modelId,
+          kbIds,
+          multiTurn,
+          thinkingEnabled,
+          rolePrompt,
+          promptTexts,
+          retrieval,
+          null);
+    }
+  }
 
   /**
    * 取"当前身份可见的"那个应用的绑定。

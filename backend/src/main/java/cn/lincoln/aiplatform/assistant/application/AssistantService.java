@@ -902,6 +902,8 @@ public class AssistantService {
    */
   private static Draft complete(Draft draft, Assistant current) {
     boolean creating = current == null;
+    // ★ 检索缺省值按"这次要建的类型"给（AGENT 的「无引用策略」缺省是自由回答，理由见 RetrievalDraft#defaults(AssistantType)）
+    AssistantType effectiveType = creating ? draft.type() : current.type();
     return new Draft(
         draft.name() != null ? draft.name() : (creating ? null : current.name()),
         draft.icon() != null ? draft.icon() : (creating ? "" : current.icon()),
@@ -918,7 +920,7 @@ public class AssistantService {
             : (creating ? List.of() : current.promptIds()),
         draft.retrieval() != null
             ? draft.retrieval()
-            : (creating ? RetrievalDraft.defaults() : retrievalOf(current)),
+            : (creating ? RetrievalDraft.defaults(effectiveType) : retrievalOf(current)),
         draft.multiTurn() != null ? draft.multiTurn() : (creating || current.multiTurn()),
         draft.thinkingEnabled() != null
             ? draft.thinkingEnabled()
@@ -1205,7 +1207,22 @@ public class AssistantService {
      * prompt"读到的是**改写器**那条请求体。 知识库侧那三列的默认值仍是 3（它是"可配置能力"的默认展示值），但**应用侧是消费方**， 消费方的缺省应当与"不做这件事"一致。
      */
     public static RetrievalDraft defaults() {
-      return new RetrievalDraft("HYBRID", 0.6, 5, "REFUSE", 0, true, 3, false, 2, null);
+      return defaults(null);
+    }
+
+    /**
+     * 按应用类型给缺省值（{@code 0.11.0}）。
+     *
+     * <p>★★ 与 {@link #defaults()} 的唯一差别：{@code AGENT} 的「无引用策略」缺省是 {@code FREE_ANSWER}。
+     * 理由不是"宽松"，而是真栈实测：智能体应用通常没有绑知识库（它的价值在工具执行）， 而 {@code REFUSE} 会在"检索没命中"时**直接拒答**，工具根本没机会运行 ——
+     * 用户看到的是「未在已绑定的知识库中检索到…不作回答」，而它本来只是要算一个乘法。
+     *
+     * <p>★ 只影响<strong>新建</strong>的 AGENT 应用；存量应用保持原值（行为变更要走显式迁移，不由默认值偷偷改）。
+     */
+    public static RetrievalDraft defaults(AssistantType type) {
+      boolean agent = type == AssistantType.AGENT;
+      return new RetrievalDraft(
+          "HYBRID", 0.6, 5, agent ? "FREE_ANSWER" : "REFUSE", 0, true, 3, false, 2, null);
     }
 
     /**

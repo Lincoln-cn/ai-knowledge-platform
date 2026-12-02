@@ -138,6 +138,13 @@ public class ChatService {
    */
   private static final int HEARTBEAT_MAX_CONSECUTIVE_FAILURES = 400;
 
+  /**
+   * AGENT 应用一轮最多规划几步（{@code 0.11.0}）。
+   *
+   * <p>★ 与 {@code ToolLoop} 的「工具调用次数上限」是两个闸门：计划步数管"要做什么"， 调用次数管"实际调了几次模型/工具"。两个都在，成本才是可预期的。
+   */
+  private static final int AGENT_MAX_STEPS = 8;
+
   /** 候选过采样倍数 —— 过滤（去重 / 缺展示信息）会砍掉几条，按 1× 取会"少给"引用。 */
   private static final int RETRIEVAL_OVERFETCH = 3;
 
@@ -228,6 +235,13 @@ public class ChatService {
   private ToolInvocationPort toolInvocations;
 
   /**
+   * 智能体任务留痕（{@code 0.11.0}）。
+   *
+   * <p>★ 没装配时 `AGENT` 应用仍按单轮 `ToolLoop` 跑 —— 不因为"记不了任务"就不执行。
+   */
+  private AgentTaskPort agentTasks;
+
+  /**
    * @param chatPort 工具循环用来调模型的非流式端口（可空 = 未装配 ⇒ 不启用工具循环）
    */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -260,6 +274,12 @@ public class ChatService {
   @Autowired(required = false)
   void setToolInvocation(ToolInvocationPort port) {
     this.toolInvocations = port;
+  }
+
+  /** 注入智能体任务留痕（{@code 0.11.0}）。可空的理由：容器外的单元测试没有这个端口， 而"没有任务表"不应让 AGENT 应用不能对话。 */
+  @Autowired(required = false)
+  void setAgentTasks(AgentTaskPort port) {
+    this.agentTasks = port;
   }
 
   /**
@@ -1267,7 +1287,14 @@ public class ChatService {
             () -> {
               try {
                 if (!tools.isEmpty()) {
-                  runToolLoop(turn, toolConversation, tools, toolScope, toolActor, run);
+                  // ★ 0.11.0：AGENT 应用走"计划 → 多步执行"，其余（SIMPLE 应用 / 通用问答）走单轮 ToolLoop。
+                  //   条件里要 agentTasks != null：没装任务表时宁可按单轮跑，也不要"能规划但记不下任务"。
+                  if (turn.agent() && agentTasks != null) {
+                    runAgentLoop(
+                        turn, question, toolConversation, tools, toolScope, toolActor, run);
+                  } else {
+                    runToolLoop(turn, toolConversation, tools, toolScope, toolActor, run);
+                  }
                 } else if (messages.isEmpty()) {
                   chatStream.stream(
                       turn.modelId(),
@@ -1338,38 +1365,7 @@ public class ChatService {
     //   不按"列表顺序"配对 —— 工具可能乱序返回，顺序配对会记错人。
     java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
     cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
-        new cn.lincoln.aiplatform.toolkit.ToolLoop.Listener() {
-          @Override
-          public void onCall(String callId, String toolName, String args, int seq) {
-            run.assembler.toolCall(new StreamEvent.ToolCallEvent(callId, toolName, args, seq));
-            if (toolInvocations != null) {
-              invocationIds.put(
-                  callId,
-                  toolInvocations.start(callId, turn.conversationId(), toolName, args, actor));
-            }
-            run.pump();
-          }
-
-          @Override
-          public void onResult(cn.lincoln.aiplatform.toolkit.ToolLoop.Step step) {
-            run.assembler.toolResult(
-                new StreamEvent.ToolResultEvent(
-                    step.callId(),
-                    step.toolName(),
-                    step.status(),
-                    step.content(),
-                    step.truncated(),
-                    step.durationMs()));
-            UUID invocationId = invocationIds.remove(step.callId());
-            if (invocationId != null) {
-              // ★ 产物必须先落（外键挂在调用行上），再收终态
-              toolInvocations.saveArtifacts(invocationId, turn.conversationId(), step.artifacts());
-              toolInvocations.finish(
-                  invocationId, step.status(), step.content(), null, step.durationMs(), actor);
-            }
-            run.pump();
-          }
-        };
+        toolListener(turn, actor, run, invocationIds);
     try {
       cn.lincoln.aiplatform.toolkit.ToolLoop.Result result =
           loop.run(
@@ -1408,6 +1404,134 @@ public class ChatService {
       run.upstream.set(ChatStreamPort.End.FAILED);
       run.lastFailReason = unexpected.getMessage();
       log.warn("工具循环异常（按上游失败收尾）", unexpected);
+    }
+  }
+
+  /**
+   * 把「发起 / 结果」两段留痕与两帧事件绑在一起（S4 起，0.11.0 抽出共用）。
+   *
+   * <p>★ {@code callId → 记录主键} 的配对必须按 callId：工具可能乱序返回，按列表顺序配会记错人。
+   */
+  private cn.lincoln.aiplatform.toolkit.ToolLoop.Listener toolListener(
+      ChatTurnWriter.PreparedTurn turn,
+      UUID actor,
+      Run run,
+      java.util.Map<String, UUID> invocationIds) {
+    return new cn.lincoln.aiplatform.toolkit.ToolLoop.Listener() {
+      @Override
+      public void onCall(String callId, String toolName, String args, int seq) {
+        run.assembler.toolCall(new StreamEvent.ToolCallEvent(callId, toolName, args, seq));
+        if (toolInvocations != null) {
+          invocationIds.put(
+              callId, toolInvocations.start(callId, turn.conversationId(), toolName, args, actor));
+        }
+        run.pump();
+      }
+
+      @Override
+      public void onResult(cn.lincoln.aiplatform.toolkit.ToolLoop.Step step) {
+        run.assembler.toolResult(
+            new StreamEvent.ToolResultEvent(
+                step.callId(),
+                step.toolName(),
+                step.status(),
+                step.content(),
+                step.truncated(),
+                step.durationMs()));
+        UUID invocationId = invocationIds.remove(step.callId());
+        if (invocationId != null) {
+          // ★ 产物必须先落（外键挂在调用行上），再收终态
+          toolInvocations.saveArtifacts(invocationId, turn.conversationId(), step.artifacts());
+          toolInvocations.finish(
+              invocationId, step.status(), step.content(), null, step.durationMs(), actor);
+        }
+        run.pump();
+      }
+    };
+  }
+
+  /**
+   * 走智能体循环（{@code 0.11.0}）。
+   *
+   * <p>★ 与 {@link #runToolLoop} 的区别只在<strong>外层</strong>：先让模型拆一份计划，再带着计划进工具循环， 整个过程落一条 {@code
+   * tk_task}。工具执行、两帧事件、停止语义全部复用同一套 —— 不另起一条链路。
+   *
+   * <p>★ 任务留痕失败不影响回答（{@code JdbcAgentTaskRecorder} 只记日志）。
+   */
+  private void runAgentLoop(
+      ChatTurnWriter.PreparedTurn turn,
+      String question,
+      List<cn.lincoln.aiplatform.platform.model.ChatMessage> conversation,
+      List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools,
+      cn.lincoln.aiplatform.platform.access.ScopeFilter scope,
+      UUID actor,
+      Run run) {
+    cn.lincoln.aiplatform.toolkit.AgentLoop loop =
+        new cn.lincoln.aiplatform.toolkit.AgentLoop(
+            chatPort, new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry));
+    java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
+    cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
+        toolListener(turn, actor, run, invocationIds);
+    // ★ 目标 = 用户这一轮的原话（不是 conversation 的最后一条）：后者已经拼进了记忆块、
+    //   引用与提示词，把它当"目标"喂给计划模型，计划会围绕记忆而不是问题展开
+    //   （真栈首测就是这样：goal 变成了「你记得的事：- 用户偏好要点式简短回答…」）。
+    String goal = question;
+    List<cn.lincoln.aiplatform.platform.model.ChatMessage> history =
+        conversation.isEmpty()
+            ? List.of()
+            : List.copyOf(conversation.subList(0, conversation.size() - 1));
+    UUID taskId = agentTasks.start(turn.conversationId(), turn.appId(), goal, actor);
+    String status = "FAILED";
+    String error = null;
+    String plan = "";
+    String text = "";
+    int steps = 0;
+    try {
+      cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
+          loop.run(
+              turn.modelId(),
+              goal,
+              history,
+              tools,
+              scope,
+              actor,
+              scope.maxClassification(),
+              turn.conversationId(),
+              Duration.ofMillis(properties.idleTimeoutMs()),
+              AGENT_MAX_STEPS,
+              listener,
+              () -> stopSignal.isRequested(run.messageId));
+      plan = result.plan();
+      steps = result.loop().steps().size();
+      text = result.loop().text();
+      if (!text.isEmpty()) {
+        run.assembler.delta(text);
+      }
+      if (result.loop().usage() != null) {
+        run.assembler.addUsage(
+            new TokenUsage(
+                result.loop().usage().promptTokens(), result.loop().usage().completionTokens()));
+      }
+      if (result.loop().truncated()) {
+        run.assembler.delta("\n\n（这一轮工具调用次数到了上限，以上是已完成的回答。）");
+      }
+      status = stopSignal.isRequested(run.messageId) ? "CANCELLED" : "SUCCEEDED";
+      run.pump();
+    } catch (StopUpstream cancel) {
+      status = "CANCELLED";
+      log.debug("智能体循环被停止信号打断（终态由收尾线程按标志决定）");
+    } catch (UncheckedIOException disconnected) {
+      run.disconnected = true;
+      run.upstream.set(ChatStreamPort.End.FAILED);
+      error = disconnected.getMessage();
+      log.info("智能体循环写事件失败（连接已断）：{}", disconnected.getMessage());
+    } catch (RuntimeException unexpected) {
+      run.upstream.set(ChatStreamPort.End.FAILED);
+      run.lastFailReason = unexpected.getMessage();
+      error = unexpected.getMessage();
+      log.warn("智能体循环异常（按上游失败收尾）", unexpected);
+    } finally {
+      agentTasks.finish(taskId, status, text, error, steps, plan);
     }
   }
 

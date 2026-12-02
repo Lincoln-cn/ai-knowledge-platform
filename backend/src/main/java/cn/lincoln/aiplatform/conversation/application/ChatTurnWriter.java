@@ -141,7 +141,14 @@ public class ChatTurnWriter implements ChatTurnStore {
       // ★ 长期记忆（0.9.0）：这一轮属于谁。记忆按 owner 隔离，而 `ChatService` 里"这一轮是谁的"
       //   只能由这里给出 —— 会话 owner 与请求里的 userId 在正常路径上相同，但前者是权威（后者可被伪造）。
       //   ★ 调试与重新生成两条路都会传：调试为 null（不落库、不记记忆），重新生成传目标消息的 owner。
-      UUID userId) {
+      UUID userId,
+      /**
+       * 是否 AGENT 应用（0.11.0）。
+       *
+       * <p>★ 只决定<strong>执行形状</strong>：{@code true} 且带工具 ⇒ 走 {@code AgentLoop}（先拆计划、多步推进、记任务）；
+       * {@code false} ⇒ 走单轮 {@code ToolLoop}。它不影响检索、权限与流式契约。
+       */
+      boolean agent) {
 
     /**
      * 不带请求级开关的构造器（{@code rerankListwise} 缺省 = 跟随应用 / 全局）。
@@ -178,7 +185,49 @@ public class ChatTurnWriter implements ChatTurnStore {
           promptTexts,
           retrieval,
           null,
-          null);
+          null,
+          // 请求级开关与归属人都不带时，执行形状也是 SIMPLE（兼容构造器只服务调试/测试路径）
+          false);
+    }
+
+    /**
+     * 不带执行形状的构造器（{@code agent} 缺省 = {@code false}）。
+     *
+     * <p>★ 只服务"只关心检索 / 历史"的单元测试：生产路径必须显式给 {@code agent} —— 漏传会让 AGENT 应用静默降级成单轮往返，而那种降级不报错。
+     */
+    public PreparedTurn(
+        UUID conversationId,
+        UUID assistantMessageId,
+        UUID userMessageId,
+        String traceId,
+        String modelLabel,
+        UUID modelId,
+        List<UUID> kbIds,
+        boolean multiTurn,
+        boolean thinkingEnabled,
+        UUID appId,
+        String rolePrompt,
+        List<String> promptTexts,
+        RetrievalParams retrieval,
+        Boolean rerankListwise,
+        UUID userId) {
+      this(
+          conversationId,
+          assistantMessageId,
+          userMessageId,
+          traceId,
+          modelLabel,
+          modelId,
+          kbIds,
+          multiTurn,
+          thinkingEnabled,
+          appId,
+          rolePrompt,
+          promptTexts,
+          retrieval,
+          rerankListwise,
+          userId,
+          false);
     }
   }
 
@@ -267,7 +316,8 @@ public class ChatTurnWriter implements ChatTurnStore {
         // ★ `#185`：应用级检索参数；通用问答为 null（ChatService 回落到平台设置）
         app == null ? null : app.retrieval(),
         rerankListwise,
-        userId);
+        userId,
+        agentOf(app));
   }
 
   /**
@@ -304,7 +354,9 @@ public class ChatTurnWriter implements ChatTurnStore {
         app.retrieval(),
         null,
         // ★ 调试不落库、不归属任何人 ⇒ 记忆那一支整条不生效（`ChatService` 见到 null 就跳过召回）
-        null);
+        null,
+        // 调试也按应用类型走同一条执行形状 —— 否则"调试通过、线上不一致"（`BR-02-08`）
+        agentOf(app));
   }
 
   /**
@@ -571,7 +623,8 @@ public class ChatTurnWriter implements ChatTurnStore {
         app == null ? null : app.retrieval(),
         null,
         // ★ 重新生成仍是同一个人的同一轮 ⇒ 记忆照常参与（它决定"这次回答带不带记忆"）
-        userId);
+        userId,
+        agentOf(app));
   }
 
   /**
@@ -655,7 +708,8 @@ public class ChatTurnWriter implements ChatTurnStore {
             app == null ? List.of() : app.promptTexts(),
             app == null ? null : app.retrieval(),
             null,
-            userId);
+            userId,
+            agentOf(app));
     // ★ 原引用一起带出去：续写不重新检索，但**必须**把同一批引用再发一次 ——
     //   流的装配器有一条硬规矩「第一个 delta 之前必须已经拿到检索结果」，而前端的编号
     //   也是靠 refs 帧渲染的。带的是快照（可能为 null = 这批引用从来没到过）。
@@ -849,6 +903,16 @@ public class ChatTurnWriter implements ChatTurnStore {
    * <p>★ 语义与 {@code Conversation#raiseClassification(null)} 逐字同源：{@code null} 是"本轮没有引用"，
    * <strong>不是</strong>"本轮引用是公开的"。
    */
+  /**
+   * 这一轮是不是 AGENT 应用（0.11.0）。
+   *
+   * <p>★ 只看<strong>应用类型</strong>，不看有没有工具 —— "走 {@code AgentLoop} 还是单轮 {@code ToolLoop}"的判定在 {@code
+   * ChatService}：AGENT 但一个工具都没有时，它也只是一次普通对话（计划循环没有可执行的东西）。
+   */
+  private static boolean agentOf(AppBindingPort.AppBinding app) {
+    return app != null && "AGENT".equals(app.assistantType());
+  }
+
   private static ClassificationLevel maxClassificationOf(List<SourceRef> references) {
     if (references == null || references.isEmpty()) {
       return null;

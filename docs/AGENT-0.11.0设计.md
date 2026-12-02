@@ -1,0 +1,190 @@
+# Agent 能力 · 0.11.0 设计（自主 ReAct + 任务 + 工作区）
+
+> 版本定位：`0.10.x` 是"让工具这件事真实发生一次"（单轮往返、可审计、可回滚）；
+> `0.11.0` 是"**让 Agent 跑起来**"——一个目标、多步推进、过程中可停可续。
+>
+> 本文是 **0.11.0 的实施依据**。0.10.x 的计划与决策记录在 `docs/Agent能力-0.10.x版本开发计划.md`，
+> 本文不重复它已经定下的口径（两阶段流式、审计只写终态、容器内执行、工具命名空间）。
+
+---
+
+## 一、与 0.10.x 的差别（一句话）
+
+| 维度 | `0.10.x`（SIMPLE + 工具） | `0.11.0`（AGENT） |
+|---|---|---|
+| 触发 | 用户问一句，模型最多往返 4 次工具 | 用户给一个**目标**，模型自己拆步骤、循环推进直到收敛 |
+| 状态 | 一次请求内结束 | 一个**任务**，可暂停、可续跑、可取消 |
+| 工作区 | 无（会话附件只读） | 任务级工作区：产物累积、跨步骤可复用 |
+| 归属 | 消息（`cv_message`） | 任务（`tk_task`）+ 消息 |
+| 类型 | `SIMPLE` | 新增 `AGENT`（`WORKFLOW` 不受影响） |
+
+**不做的**：MCP、多租户、跨应用调度、真文件系统。工作区用"任务产物集合 + 键前缀"实现（见 §四）。
+
+---
+
+## 二、数据模型
+
+### 2.1 应用类型
+
+- `AssistantType` 加 `AGENT`；`as_assistant.type` 的 check 约束从 `('SIMPLE','WORKFLOW')` 扩为三值
+  （`backend/src/main/resources/db/migration/assistant/V29__assistant_app.sql:77` 的约束需在新迁移里 drop + add）。
+- `Assistant` 的构造校验：`AGENT` **必须**有 `modelId`（与 `SIMPLE` 同一条），`WORKFLOW` 仍必须为空。
+- AGENT 应用**必须至少绑一个工具**（应用层 `as_assistant_tool`），不满足时创建/发布报 400
+  —— 没有工具的 Agent 等于 SIMPLE，允许它存在只会制造"看起来是 Agent、实际单轮"的误解。
+
+### 2.2 任务表（`db/migration/toolkit/V132__agent_task.sql`）
+
+```sql
+tk_task(
+  id uuid pk,
+  conversation_id uuid not null references cv_conversation(id) on delete cascade,
+  assistant_id uuid,
+  goal text not null,
+  status varchar(16) not null,          -- RUNNING / PAUSED / SUCCEEDED / FAILED / CANCELLED
+  step_count int not null default 0,
+  result_text text,
+  error_code varchar(64),
+  subject_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  finished_at timestamptz
+)
+```
+
+- **一个任务 = 一次 AGENT 对话轮**。任务不跨会话；`conversation_id` 是它唯一的归属。
+- `step_count` 是已执行的工具步数（含失败步），用于预算与界面进度。
+- 任务状态机：`RUNNING → SUCCEEDED/FAILED/CANCELLED`，`RUNNING ⇄ PAUSED`；终态不可再变。
+- **不做** `tk_task_step` 表：每一步对应一行 `tk_tool_invocation`（0.10 已有），任务与步骤的关系用
+  时间序 + `call_id` 关联即可。多一张步骤表只会让两处状态互相打架。
+
+### 2.3 工作区
+
+0.11.0 的"工作区"= **任务产物集合**：
+
+- 工具产物仍落 `tk_artifact`（0.10 已有），额外加一列 `task_id`（可空）；
+- AGENT 后续步骤要复用的文件，通过 `tk_task_artifact(task_id, artifact_id)` 关联；
+- **不建目录表、不引真文件系统**——`ROADMAP.md:863` 的口径是"`FileStorePort` 一个端口 + 键空间前缀"，
+  但真正的持久工作区（跨任务、可写目录、配额）属于 `0.12.x`，0.11 只做"这次任务产出的东西后续步骤看得到"。
+
+---
+
+## 三、执行模型：`AgentLoop`
+
+### 3.1 与 `ToolLoop` 的关系
+
+`ToolLoop` 是 0.10 的**单轮工具往返**（一轮问答 + ≤4 次工具，模型每轮要么调工具要么给答案）。
+`AgentLoop` 是它外面的一层**目标驱动循环**：
+
+```
+AgentLoop.run(goal, budget)
+  ├─ 第 1 步：让模型把目标拆成计划（结构化输出：步骤清单，≤8 条）
+  ├─ 循环（≤ budget.maxSteps，默认 8）：
+  │    ├─ 取当前步骤
+  │    ├─ 若该步骤需要工具 → 调 ToolLoop（≤4 次往返）
+  │    ├─ 把工具结果 + 已产出文件清单回灌给模型，让其判断"这一步完成了吗"
+  │    ├─ 完成 → 进入下一步；未完成 → 重试一次（最多 1 次，防死循环）
+  │    └─ 检查停止/暂停信号
+  └─ 收尾：汇总结果 + 产物清单 → 一次答案
+```
+
+- **复用**：`ToolExecutor`、`ToolRegistry`、`ToolLoop` 的 `execute`、`tk_tool_invocation`、`tk_artifact`、
+  `StreamAssembler` 的 `tool_call`/`tool_result` 事件、`ChatService` 的停止信号。
+- **新增**：`AgentLoop`（`toolkit/AgentLoop.java`）、`AgentBudget(maxSteps, maxToolCalls, timeoutMs)`、
+  `AgentTaskPort`（建/改任务状态）。
+
+### 3.2 预算与停止
+
+- `maxSteps = 8`、`maxToolCalls = 16`、任务总超时 `300s`（三者都可按应用配置覆盖）。
+- 超预算 ⇒ 任务 `FAILED`，`error_code = AGENT_BUDGET_EXCEEDED`，已产出内容与产物保留。
+- 停止：沿用 `stopSignal`；停止后任务置 `CANCELLED`，**已完成步骤的产物仍可下载**（0.10 的判据不变）。
+- 暂停：`PAUSED` 不主动 kill 容器（暂停发生在"步骤之间"，不打断正在跑的 exec）。
+
+### 3.3 流式与事件
+
+- 任务的"计划"不进流式正文，只在 `done` 事件的 `task` 字段里（避免计划文本污染答案）。
+- 每一步的工具调用仍发 `tool_call`/`tool_result` 两帧（0.10 契约不变）；
+- 新增 `task` 事件：`{taskId, status, step, totalSteps}`，前端据此刷新任务卡片。
+
+---
+
+## 四、工作区（0.11.0 的边界）
+
+| 能力 | 0.11.0 | 之后 |
+|---|---|---|
+| 任务内产物可见 | ✅ `tk_task_artifact` | — |
+| 产物跨步骤复用（回灌给模型） | ✅ 文件清单 + 大小 | — |
+| 任务间共享 | ❌ | `0.12.x`（`FileStorePort` 前缀） |
+| 可写目录 / 配额 | ❌ | `0.12.x` |
+| 容器挂载真实工作区 | ❌（本期工具只读附件、写产物） | `0.12.x` |
+
+**为什么这样切**：真正的持久工作区需要配额、清理、权限三件配套，任何一件缺失都会变成"看不见的磁盘增长"。
+0.11 先证明"多步任务能收敛、产物能复用"，工作区的物理形态留到有真实用量读数之后。
+
+---
+
+## 五、审计与安全
+
+- 任务级：新增 `AuditAction.AGENT_TASK("agent.task")`，只在终态写一条（`SUCCEEDED/FAILED/CANCELLED`），
+  detail 含 `status`、`stepCount`、`errorCode`、`artifactCount`。
+- 工具级：沿用 `tool.invoke`（0.10 已有），不重复。
+- 权限：
+  - 创建 AGENT 应用 = `app:manage`（与其它类型一致）；
+  - 发起任务 = `conversation:chat`（不变）；
+  - 任务产物下载 = 会话归属校验（复用 `ArtifactService`，S6 已做）。
+- 安全边界不变：工具只在容器内执行、`--network none`、产物大小上限 2MB/10MB。
+
+---
+
+## 六、前端
+
+1. **应用创建/编辑**：类型选 `AGENT` 时多出「任务预算」（最大步数 8、最大工具调用 16、总超时 300s）；
+   工具绑定区与 `SIMPLE` 共用（`AssistantConfigDrawer` 已有）。
+2. **对话页**：AGENT 消息在工具卡片上方显示「任务卡片」——
+   - 标题：目标（用户那句话）· 状态徽标；
+   - 步骤进度：`第 3/8 步`；
+   - 暂停/继续/取消按钮（仅 RUNNING/PAUSED 可见）；
+   - 完成后折叠，展开显示产物清单。
+3. **运行时状态页**（`#/runtime`）：新增「任务」tab（来自 `tk_task`），列：目标、状态、步数、耗时、产物数。
+4. **空态**：任务为 0 时说明"AGENT 应用发起对话后，这里会出现任务记录"。
+
+---
+
+## 七、验收判据
+
+沿用 0.10 计划的六个手动场景，新增三条：
+
+1. 建 `AGENT` 应用（绑 python）→ 问"算一下 17×23，再算 17+23" → 任务卡片出现、步数 ≥2、两个结果都对。
+2. 任务执行中点「暂停」→ 状态 `PAUSED`、当前步骤完成后停住；点「继续」→ 从下一步继续。
+3. 超预算：把 `maxSteps` 调到 1 后问一个需要两步的问题 → 任务 `FAILED`、`AGENT_BUDGET_EXCEEDED`、
+   已产出产物可下载。
+
+自动：
+- `AgentLoopTest`（计划解析、预算、暂停/停止、收尾汇总）；
+- `AgentHttpTest`（建任务 → 轮询到终态 → 产物可下载 → 越权 404）；
+- `ModuleBoundaryTest`、`ContractDriftTest` 保持绿。
+
+---
+
+## 八、实施拆解（0.11.0，六步）
+
+| 步 | 内容 | 判据 |
+|---|---|---|
+| A1 | `AssistantType.AGENT` + check 迁移 + 校验 + 前端类型选项 | 能建出 AGENT 应用 |
+| A2 | `tk_task` + `tk_task_artifact` + `AgentTaskPort`/`JdbcAgentTask` | 建任务/改状态有测试 |
+| A3 | `AgentLoop`（计划 → 执行 → 观察 → 汇总）+ 预算 | `AgentLoopTest` 绿 |
+| A4 | `ChatService` 接入 AGENT 分支 + `task` 事件 + 停止/暂停 | 真栈单步 + 多步 |
+| A5 | 前端任务卡片 + 运行时「任务」tab | 手动三场景 |
+| A6 | 审计 `agent.task` + 文档回填 + 发布 | `AuditActionSurfaceTest` 绿 |
+
+**顺序不可并**：A1→A2→A3 是数据形状，A4 之后才有真栈读数；A5 依赖 A4 的事件。
+
+---
+
+## 九、风险
+
+| # | 风险 | 影响 | 处置 |
+|---|---|---|---|
+| 1 | 模型不按结构化输出给计划 | 任务无法拆分 | 计划用 `BeanOutputConverter` + 一次重试；仍失败 ⇒ 降级为单步（SIMPLE 行为） |
+| 2 | 多步循环把 token 成本放大 | 单任务成本不可控 | 预算硬上限（步数/工具数/超时）+ 任务表记 `token` 合计 |
+| 3 | 暂停语义与容器执行边界 | 暂停时正在跑的工具无法"半途暂停" | 暂停只发生在步骤之间，文档与界面都写清 |
+| 4 | `as_assistant.type` check 迁移 | 存量应用不受影响，但回滚需 drop 约束 | 迁移只放宽不收紧 |

@@ -67,7 +67,11 @@ class AuditActionSurfaceTest {
           "guard.block",
           // ★ 2026-12-02（0.10.x · S5）：工具调用只写终态一条。与 `tk_tool_invocation` 的分工是
           //   "状态机记过程、审计记结论" —— 两段都进审计会让同一个 callId 出现两次。
-          "tool.invoke");
+          "tool.invoke",
+          // ★ 2026-12-02（0.11.0 · 智能体）：任务也只写终态一条。`tk_task` 是状态机（RUNNING/PAUSED），
+          //   审计表是只追加的不可改记录 —— 发起与终态都写，同一个任务会在审计里出现两次，
+          //   且"发起"那条永远回答不了"结果如何"。
+          "agent.task");
 
   /** 读侧实现类：它们一旦依赖 `AuditLogPort`，就说明读侧审计已经接了，而 §7.4 说的是没接。 */
   private static final List<String> READ_SIDE_CLASSES =

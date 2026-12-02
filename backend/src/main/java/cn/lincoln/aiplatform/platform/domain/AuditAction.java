@@ -110,7 +110,18 @@ public enum AuditAction {
    * <p>★ 明细里带 {@code status / durationMs / errorCode}，<strong>不带</strong>工具参数与结果正文：
    * 参数里可能有用户的业务数据（例如要处理的表格片段），审计不是内容仓库 —— 要复现请按 {@code tk_tool_invocation.args} 取原文。
    */
-  TOOL_INVOKE("tool.invoke");
+  TOOL_INVOKE("tool.invoke"),
+
+  /**
+   * 一次智能体任务到达终态（{@code 0.11.0}）。
+   *
+   * <p>★ 与 {@link #TOOL_INVOKE} 同一口径：只记终态、不记"发起"。{@code tk_task} 是状态机（有
+   * RUNNING/PAUSED），审计表是只追加的不可改记录 —— 两段都写会让同一个任务在审计里出现两次。
+   *
+   * <p>★ 明细里带 {@code status / stepCount / errorCode}，不带任务目标与产物正文：目标可能是用户原话， 审计不是内容仓库（要复现按 {@code
+   * tk_task.goal} 取）。
+   */
+  AGENT_TASK("agent.task");
 
   private final String code;
 
