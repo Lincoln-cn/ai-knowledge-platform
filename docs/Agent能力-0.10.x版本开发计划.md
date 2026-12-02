@@ -15,7 +15,7 @@
   │
   └── 0.10.x  Agent 能力 · 半步 1（本计划）
         ├── 0.10.0  工具链路打通（S1–S5）
-        └── 0.10.1  收口（S6：运行时状态页 + 产物列表 + 闸门）
+        └── 0.10.1  收口（S6 运行时状态页 + 产物列表 + S7 应用绑定工具 + 闸门）
 ```
 
 **为什么 0.9.10 在前**：`ChatClient` 的 `entity()` 在 2.1.0 有异常语义变更（`ContentFilteredException` / `GuardrailRefusalException`），而工具链路会让这个分支变得常见（模型只返回 `tool_calls` 时文本为空）。先升版本、再上功能，能把"版本升级引入的红"与"新功能引入的红"分开定位。
@@ -28,7 +28,7 @@
 
 | # | 目标 | 验收方式 |
 |---|---|---|
-| G1 | 一条最小工具链路能跑通 | 手动：`AGENT` 应用 + 一个 Python 工具，"算一下 17×23" → 执行卡片 → 答案 |
+| G1 | 一条最小工具链路能跑通 | 手动：`SIMPLE` 应用 + 一个 Python 工具，"算一下 17×23" → 执行卡片 → 答案（`AGENT` 应用类型见 0.11.x：`as_assistant.type` 今天只有 SIMPLE/WORKFLOW） |
 | G2 | 标准模式**零影响** | 自动：不带 `tools` 时上游 payload 逐字节不变；`ChatStreamHttpTest` 原断言全绿 |
 | G3 | `WORKFLOW` 静默降级被修掉 | 自动：`WORKFLOW` 应用发起对话 → 400/明确错误，不再被拾模型作答 |
 
@@ -42,10 +42,11 @@
 | **S2** | 消息与端口：`ChatMessage` 三变体 + `ChatPort` 重载 + `LoopReply` | `ChatMessage` 扩、`ChatPort.complete(...)`、`ChatModelAdapter` 实现 | 现有 `ChatMessage` 相关测试全绿 + 新重载的契约测试 | S1 | 1.5 |
 | **S3** | 上游：`NativeSpringAiChatModel` 支持 tools | 五处改动 + 5 条回归断言 + `NoToolCallingTest` 改写 | 5 条断言全绿；不带 tools 时 payload 逐字段相同 | S2 | 2 |
 | **S4** | 循环 + 假工具：`ToolLoop` + 事件三格 + 前端渲染 | `ToolLoop`、`ToolLoop.Callback`、两事件、三格组件 | 事件序列断言 + 前端三格五态可读 | S2 | 2 |
-| **S5** | 真执行：Docker API + 容器 + Python 工具 + 产物 + 审计 | `DockerClientFactory`、容器生命周期、`ToolExecutor` 实现、`artifact`/`tool_invocation` 表、两段审计 | 手动 G1 通过（已完成：python 工具返回 391、`tk_tool_invocation`/`pf_audit_log` 各一条）；越权 404（`ArtifactHttpTest` 已写，待 Docker）；停止后产物可下载（下载端点 + 停止即取消，待 Docker） | S3/S4 + Docker 环境 | 3 |
+| **S5** | 真执行：Docker API + 容器 + Python 工具 + 产物 + 审计 | `DockerClientFactory`、容器生命周期、`ToolExecutor` 实现、`artifact`/`tool_invocation` 表、两段审计 | 手动 G1 通过（python 工具返回 391，`tk_tool_invocation`/`pf_audit_log` 各一条）；越权 404（`ArtifactHttpTest` 1 绿）；停止后产物可下载（下载端点 + 停止即取消） | S3/S4 + Docker 环境 | 3 |
 | **S6** | ✅ **已完成（2026-12-02）**：运行时状态页（`#/runtime`，运营组「工具运行」，`dashboard:view`）+ 产物列表与下载（`GET /ops/runtime`、`GET /conversations/{id}/artifacts/{aid}`，下载走 fetch 带 token，二进制不入 `request()` 字面量 ⇒ 按先例登记 `ContractDriftTest.KNOWN_EXCEPTIONS`）+ 文档更新 | 两个页面、迁移取全库最大 +1（实际用了 **V130**）、文档更新 | 全部闸门 + 六个手动验收 | S5 | 1.5 |
+| **S7** | ✅ **已完成（2026-12-02）**：应用绑定工具（`tk_tool` 登记 + `as_assistant_tool` 绑定；`GET/PUT /assistants/{id}/tools`；`ChatService` 在调用方线程按绑定收窄：**有行只给这些、无行不挂工具、不回落全放行**；应用配置抽屉加「工具」勾选，勾选变化才写） | 迁移 **V131**、`ToolCatalogPort`/`JdbcToolCatalog`、`AssistantToolPort`/`JdbcAssistantToolLookup`、`AssistantToolService`/`Controller`、前端两个文件 | 绑定空 ⇒ 无工具；勾 python ⇒ 对话出现执行卡片（真栈：研发知识库问答 → python 返回 42，951ms） | S4 | 1 |
 
-**合计 ≈ 10 人日**（不含 0.9.10 升级与 ROADMAP 修订）。
+**合计 ≈ 11 人日**（不含 0.9.10 升级与 ROADMAP 修订）。
 
 **为什么 S3 在 S4 之前**：`ToolLoop` 的循环需要"模型真的会返回 `tool_calls`"。如果先写循环、后补上游，S4 只能对着假返回值测试，那么"模型返回了什么形状"这个最关键的事实会被推迟到 S5 才第一次被看到。先做 S3 让假返回值来自真实解析路径。
 
