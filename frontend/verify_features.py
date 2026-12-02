@@ -257,7 +257,9 @@ def main() -> int:
             def feedback():
                 body = goto("/feedback")
                 check("反馈" in body, "反馈：页面渲染", "")
-                check("V0.2" in body, "反馈：标注 V0.2 设计预演", "")
+                # 0.9.9 把「V0.2 设计预演」标签去掉了：六端点与批量办理都已接通，
+                # 继续标注会把已交付能力读成"还在设计"。这里反过来锁住它不再回来。
+                check("V0.2" not in body, "反馈：不再标注 V0.2 设计预演（闭环已交付）", "")
                 check("待处理" in body, "反馈：有待处理状态", "")
 
             def feedback_batch():
