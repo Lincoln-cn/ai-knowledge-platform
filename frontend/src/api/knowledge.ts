@@ -135,7 +135,7 @@ export interface EntityMergeCandidate {
 export const listEntityMergeCandidates = (kbId: string) =>
   request<EntityMergeCandidate[]>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-merge/candidates',
+    url: '/graph/knowledge-bases/:kbId/entity-merge/candidates',
     path: { kbId }
   })
 
@@ -165,7 +165,7 @@ export interface EntityMergedAlias {
 export const listEntityMerges = (kbId: string, limit = 50) =>
   request<EntityMergedAlias[]>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-merge/aliases',
+    url: '/graph/knowledge-bases/:kbId/entity-merge/aliases',
     path: { kbId },
     query: { limit }
   })
@@ -179,7 +179,7 @@ export const listEntityMerges = (kbId: string, limit = 50) =>
 export const revokeEntityMerge = (kbId: string, aliasId: string) =>
   request<{ deleted: number }>({
     method: 'DELETE',
-    url: '/knowledge-bases/:kbId/entity-merge/aliases/:aliasId',
+    url: '/graph/knowledge-bases/:kbId/entity-merge/aliases/:aliasId',
     path: { kbId, aliasId }
   })
 
@@ -192,7 +192,7 @@ export const revokeEntityMerge = (kbId: string, aliasId: string) =>
 export const confirmEntityMerge = (kbId: string, keepId: string, mergeName: string) =>
   request<{ added: number }>({
     method: 'POST',
-    url: '/knowledge-bases/:kbId/entity-merge',
+    url: '/graph/knowledge-bases/:kbId/entity-merge',
     path: { kbId },
     body: { keepId, mergeName }
   })
@@ -206,7 +206,7 @@ export const confirmEntityMerge = (kbId: string, keepId: string, mergeName: stri
 export const dismissEntityMergePair = (kbId: string, a: string, b: string) =>
   request<{ added: number }>({
     method: 'POST',
-    url: '/knowledge-bases/:kbId/entity-merge/dismiss',
+    url: '/graph/knowledge-bases/:kbId/entity-merge/dismiss',
     path: { kbId },
     body: { a, b }
   })
@@ -280,7 +280,7 @@ export interface RelationRow {
 export const getEntityGraph = (kbId: string, query: { relationLimit?: number } = {}) =>
   request<EntityGraph>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-graph',
+    url: '/graph/knowledge-bases/:kbId/entity-graph',
     path: { kbId },
     query
   })
@@ -292,7 +292,7 @@ export const getEntities = (
 ) =>
   request<PageResult<EntityGraphNode>>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entities',
+    url: '/graph/knowledge-bases/:kbId/entities',
     path: { kbId },
     query
   })
@@ -301,7 +301,7 @@ export const getEntities = (
 export const getRelations = (kbId: string, query: { page?: number; size?: number } = {}) =>
   request<PageResult<RelationRow>>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/relations',
+    url: '/graph/knowledge-bases/:kbId/relations',
     path: { kbId },
     query
   })
@@ -341,7 +341,7 @@ export interface ExtractionPreview {
 export const previewExtraction = (kbId: string, body: { documentId?: string; text?: string }) =>
   request<ExtractionPreview>({
     method: 'POST',
-    url: '/knowledge-bases/:kbId/entity-graph/preview',
+    url: '/graph/knowledge-bases/:kbId/entity-graph/preview',
     path: { kbId },
     body
   })
@@ -391,7 +391,7 @@ export interface ExtractionRun {
 export const getEntityIssues = (kbId: string) =>
   request<EntityIssueScan>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-graph/issues',
+    url: '/graph/knowledge-bases/:kbId/entity-graph/issues',
     path: { kbId }
   })
 
@@ -399,7 +399,7 @@ export const getEntityIssues = (kbId: string) =>
 export const getExtractionRuns = (kbId: string) =>
   request<ExtractionRun[]>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-graph/runs',
+    url: '/graph/knowledge-bases/:kbId/entity-graph/runs',
     path: { kbId }
   })
 
@@ -407,7 +407,7 @@ export const getExtractionRuns = (kbId: string) =>
 export const startEntityGraphRebuild = (kbId: string) =>
   request<{ runId: string }>({
     method: 'POST',
-    url: '/knowledge-bases/:kbId/entity-graph/rebuild',
+    url: '/graph/knowledge-bases/:kbId/entity-graph/rebuild',
     path: { kbId }
   })
 
@@ -415,7 +415,7 @@ export const startEntityGraphRebuild = (kbId: string) =>
 export const getEntityGraphRebuild = (kbId: string, runId: string) =>
   request<ExtractionRun>({
     method: 'GET',
-    url: '/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
+    url: '/graph/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
     path: { kbId, runId }
   })
 
@@ -428,7 +428,7 @@ export const reviewEntity = (
 ) =>
   request<void>({
     method: 'POST',
-    url: '/knowledge-bases/:kbId/entities/:entityId/review',
+    url: '/graph/knowledge-bases/:kbId/entities/:entityId/review',
     path: { kbId, entityId },
     body: { verdict, name }
   })

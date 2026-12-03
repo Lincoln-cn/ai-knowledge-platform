@@ -13,7 +13,7 @@ import java.util.UUID;
  * depends-on-non-exposed-type。搬端口而不是给 knowledge 开 NamedInterface —— 后者的读数是闸门绿了，前者才是依赖方向真的合法。同 #293
  * 的处置。
  *
- * <p>★ 为什么不是直接查表：{@code kb_entity} / {@code kb_entity_mention} 是形状，
+ * <p>★ 为什么不是直接查表：{@code gr_entity} / {@code gr_entity_mention} 是形状，
  * 而调用方要的是语义（"提到过"）。把表结构暴露给检索侧，等于每次改表都要改检索。
  *
  * <p>★ 失败语义（三条，都是刻意的）：

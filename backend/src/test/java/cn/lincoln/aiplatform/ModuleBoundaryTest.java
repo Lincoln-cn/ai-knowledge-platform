@@ -49,8 +49,8 @@ class ModuleBoundaryTest {
    * {@code @ApplicationModule}， 那个包会从模块视图里消失，{@code verify()} 反而更容易通过。 这条断言把"12 个模块一个都不少"摆到明面上。
    */
   @Test
-  void 十三个模块必须全部被识别() {
-    assertThat(MODULES.stream()).as("模块数不对 ⇒ 有 package-info 没被识别成模块，此时 verify() 的绿是假绿").hasSize(13);
+  void 十四个模块必须全部被识别() {
+    assertThat(MODULES.stream()).as("模块数不对 ⇒ 有 package-info 没被识别成模块，此时 verify() 的绿是假绿").hasSize(14);
 
     List.of(
             "platform",
@@ -58,6 +58,7 @@ class ModuleBoundaryTest {
             "modelcatalog",
             "vectorindex",
             "knowledge",
+            "graph",
             "ingestion",
             "retrieval",
             "assistant",
@@ -76,6 +77,25 @@ class ModuleBoundaryTest {
   @Test
   void 闸门_检索不得依赖问答() {
     l3MustNotDependOnL4("cn.lincoln.aiplatform").check(APP_CLASSES);
+  }
+
+  /**
+   * 知识库不得依赖图谱（2026-12-03 拍板：图谱独立成模块，方向只能是 graph → knowledge）。
+   *
+   * <p>图谱与知识库的联动走 {@code platform} 里的端口：入库后触发抽取用 {@code GraphIndexPort}，扩召回用 {@code
+   * EntityRecallPort}/{@code RelationRecallPort}。knowledge 若直接 import graph 的类，说明这条"端口中转" 被绕开了 ——
+   * 下次图谱再改内部实现就会牵动知识库。
+   */
+  @Test
+  void 闸门_知识库不得依赖图谱() {
+    ArchRule rule =
+        noClasses()
+            .that()
+            .resideInAPackage("cn.lincoln.aiplatform.knowledge..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAPackage("cn.lincoln.aiplatform.graph..");
+    rule.check(APP_CLASSES);
   }
 
   @Test

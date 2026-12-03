@@ -14,6 +14,7 @@ import java.util.UUID;
  *
  * <p>★ 本批不按 dataScope 筛文档：文档的可见性<strong>继承库</strong>（库不可见 ⇒ 文档不可见）， 所以范围判定发生在「找到库」那一步，不在文档列表上再写一遍。
  */
+@org.springframework.modulith.NamedInterface("documents")
 public interface DocumentRepository {
 
   Optional<Document> findById(UUID id);

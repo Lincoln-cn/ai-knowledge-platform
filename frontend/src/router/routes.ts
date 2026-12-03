@@ -90,7 +90,10 @@ export const navGroups: NavGroup[] = [
       // 命中测试是知识库的**治理工具**，不是第二个知识库页面：能力早就在（`/knowledge/hittest`），
       // 但只挂在详情页 tab 里 ⇒ 顶栏与 ⌘K 都到不了，外部只能手敲 URL。菜单补上它，
       // 菜单高亮走最长匹配（`_shell/Index.vue:159`），所以进这一页不会与「知识库」同时高亮。
-      { path: '/knowledge/hittest', label: '命中测试', icon: 'Aim' }
+      { path: '/knowledge/hittest', label: '命中测试', icon: 'Aim' },
+      // 图谱 2026-12-03 独立成应用模块，也独立成页：它有自己的生命周期（抽取/合并/巡检）
+      // 与自己的消费方（检索扩召回、Agent 多跳工具），不再是"某个库的一个 tab"。
+      { path: '/graph', label: '图谱', icon: 'Share' }
     ]
   },
   {

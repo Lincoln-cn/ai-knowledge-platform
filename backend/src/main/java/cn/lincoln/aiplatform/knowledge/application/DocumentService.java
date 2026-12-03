@@ -22,6 +22,7 @@ import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.domain.ResourceExhaustion;
+import cn.lincoln.aiplatform.platform.graph.GraphIndexPort;
 import cn.lincoln.aiplatform.platform.infrastructure.metrics.BusinessMetrics;
 import cn.lincoln.aiplatform.platform.org.OrgDirectoryPort;
 import cn.lincoln.aiplatform.platform.web.PageResult;
@@ -128,18 +129,17 @@ public class DocumentService {
   }
 
   /**
-   * 实体抽取（0.6.1）—— 分段落库之后调一次，把这一段里的机构名与文书名记进 {@code kb_entity}。
+   * 实体抽取（0.6.1）—— 分段落库之后调一次，把这一段里的机构名与文书名记进 {@code gr_entity}。
    *
    * <p>★ <b>没有兜底实现、也不判空</b>：{@code null} 时第一次解析就会 NPE。这是有意的 —— "忘了装配"与"这一段真的没有实体"读数必须能分开。用 {@code
    * required = false} 只是为了让 既有测试的构造点不必全改（它们大多不碰解析链），生产环境里这个 bean 一定在。
    *
-   * <p>★ 抽取失败<b>不影响文档可用性</b>：{@link EntityExtractionService} 内部已 try/catch 并 返回
-   * 0，不会把异常抛到这里、也不会回滚已写好的分段。
+   * <p>★ 抽取失败<b>不影响文档可用性</b>：{@link GraphIndexPort} 内部已 try/catch 并 返回 0，不会把异常抛到这里、也不会回滚已写好的分段。
    */
-  private EntityExtractionService entityExtraction;
+  private GraphIndexPort entityExtraction;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
-  void setEntityExtraction(EntityExtractionService entityExtraction) {
+  void setEntityExtraction(GraphIndexPort entityExtraction) {
     this.entityExtraction = entityExtraction;
   }
 
@@ -1295,38 +1295,27 @@ public class DocumentService {
         // ★ 只在真的没注入时留痕。生产环境 {@code @Autowired(required = false)} 一定会注入；
         //   没注入的是既有测试（它们不关心实体库）。这里写 warn 而不是 debug，是因为
         //   "抽取没发生"与"抽取了但没实体"在结果上完全一样，只有日志能把两者分开。
-        log.warn("#实体抽取 未装配 EntityExtractionService，本次不抽（文档 {}）", document.id());
+        log.warn("#实体抽取 未装配图谱索引端口（GraphIndexPort），本次不抽（文档 {}）", document.id());
       } else {
-        // ★ 0.6.2：把段 id 与文档 id 一起传下去，让 kb_entity_mention 记下「实体出现在哪一段」。
+        // ★ 0.6.2：把段 id 与文档 id 一起传下去，让 gr_entity_mention 记下「实体出现在哪一段」。
         //   扩召回的整个动作是「问题里提到财务资产部 → 找出提到它的段」，没有段 id 这一步连不上。
         //   ⚠ 与 plan 按下标对齐：toSave 是逐条按 plan 构造的，两者顺序一致（同一段循环里 add）。
-        java.util.List<EntityExtractionService.Segment> withIds =
-            new java.util.ArrayList<>(toSave.size());
+        java.util.List<GraphIndexPort.Segment> withIds = new java.util.ArrayList<>(toSave.size());
         int pairCount = Math.min(toSave.size(), plan.size());
         for (int i = 0; i < pairCount; i++) {
-          withIds.add(
-              new EntityExtractionService.Segment(toSave.get(i).id(), plan.get(i).content()));
+          withIds.add(new GraphIndexPort.Segment(toSave.get(i).id(), plan.get(i).content()));
         }
         // ★ 0.6.5：异步 + 事务提交之后才跑。
         //   异步的原因是抽取不影响文档可用性（BERT 每段几百毫秒，同步会让上传请求一直转圈）。
-        //   必须在 afterCommit 而不是这里直接提交任务：抽取会写 kb_entity_mention，而它引用
+        //   必须在 afterCommit 而不是这里直接提交任务：抽取会写 gr_entity_mention，而它引用
         //   刚 saveAll 的段 —— 主事务还没提交时，异步线程读不到那些行，外键会直接失败。
         //   没有事务上下文（测试里直接调）时 afterCommit 不会触发，就退化成同步调用 ——
         //   "没有事务"不等于"可以不等它跑完"。
-        final java.util.List<EntityExtractionService.Segment> asyncPayload =
-            java.util.List.copyOf(withIds);
+        final java.util.List<GraphIndexPort.Segment> asyncPayload = java.util.List.copyOf(withIds);
         final UUID asyncKbId = document.kbId();
         final UUID asyncDocId = document.id();
         Runnable submitExtraction =
-            () ->
-                entityExtraction
-                    .extractAndStoreAsync(asyncKbId, asyncDocId, asyncPayload)
-                    .whenComplete(
-                        (inserted, error) -> {
-                          if (error != null) {
-                            log.warn("#实体抽取 异步任务异常（文档 {}）：{}", asyncDocId, error.toString());
-                          }
-                        });
+            () -> entityExtraction.extract(asyncKbId, asyncDocId, asyncPayload);
         if (org.springframework.transaction.support.TransactionSynchronizationManager
             .isSynchronizationActive()) {
           org.springframework.transaction.support.TransactionSynchronizationManager
@@ -1338,7 +1327,7 @@ public class DocumentService {
                     }
                   });
         } else {
-          entityExtraction.extractAndStore(asyncKbId, asyncDocId, asyncPayload);
+          entityExtraction.extract(asyncKbId, asyncDocId, asyncPayload);
         }
       }
 

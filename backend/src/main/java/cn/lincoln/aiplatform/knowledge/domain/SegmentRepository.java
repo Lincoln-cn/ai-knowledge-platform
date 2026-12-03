@@ -14,6 +14,7 @@ import java.util.UUID;
  * <p>★ 列表查询把数据范围（{@link ScopeFilter}）<strong>拼进查询</strong>（{@code 08 §4.4.3} 纪律 1）， 不是查完再筛 —— 后者会让
  * {@code total} 与页内条数对不上。
  */
+@org.springframework.modulith.NamedInterface("documents")
 public interface SegmentRepository {
 
   Optional<Segment> findById(UUID id);

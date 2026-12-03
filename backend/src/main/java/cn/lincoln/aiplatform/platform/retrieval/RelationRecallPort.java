@@ -6,15 +6,15 @@ import java.util.UUID;
 /**
  * 关系扩召回的读端口：给定一个问题和知识库，返回「问题里的实体参与过关系陈述的那几段」。
  *
- * <p>★ 这是 {@code kb_relation} 的第一个消费方。在此之前那张表的读数是：表在、写入方在、真栈 {@code count(*) =
+ * <p>★ 这是 {@code gr_relation} 的第一个消费方。在此之前那张表的读数是：表在、写入方在、真栈 {@code count(*) =
  * 2}，而<strong>检索链路一次都不读它</strong> —— 与 {@code §11.32.3} 第 1 条教训 （「读数为 0」与「功能没接」长得一样）同一个形状。
  *
  * <p>★ 与 {@link EntityRecallPort} 的区别（两者不是一件事，别合并）：
  *
  * <ul>
- *   <li>{@code EntityRecallPort} 找的是「实体<b>被提到</b>的段」（{@code kb_entity_mention}）——
+ *   <li>{@code EntityRecallPort} 找的是「实体<b>被提到</b>的段」（{@code gr_entity_mention}）——
  *       一段里出现「财务资产部」这三个字就算。
- *   <li>本端口找的是「实体<b>参与关系</b>的那一段」（{@code kb_relation.segment_id}）—— 段里必须有实际的关系陈述（「综合部隶属财务资产部」）。
+ *   <li>本端口找的是「实体<b>参与关系</b>的那一段」（{@code gr_relation.segment_id}）—— 段里必须有实际的关系陈述（「综合部隶属财务资产部」）。
  * </ul>
  *
  * <p>★★ 为什么返回的是<strong>关系的原文段</strong>，而不是「关联实体出现的段」：

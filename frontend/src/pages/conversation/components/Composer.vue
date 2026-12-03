@@ -1,5 +1,15 @@
 <template>
-  <div class="composer panel">
+  <div
+    class="composer panel"
+    :class="{ 'drop-active': dropActive }"
+    @dragover.prevent="onDragOver"
+    @dragleave="onDragLeave"
+    @drop.prevent="onDrop"
+  >
+    <!-- 拖拽经过时给一层说明：只靠边框变色，用户不知道"松手会发生什么" -->
+    <div v-if="dropActive" class="drop-hint">
+      松开即添加附件（.docx / .txt / .md / .pptx / .pdf）
+    </div>
     <!-- 附件标签：展示在输入框上方，可移除；上传中/失败有可读状态 -->
     <div v-if="attachments.length" class="atts">
       <span v-for="a in attachments" :key="a.id" class="att" :class="a.status">
@@ -136,6 +146,15 @@ async function onPickFiles(e: Event) {
   // 先拷贝 FileList 再清 input —— 清 value 在部分浏览器会把 FileList 也抽空
   const picked = input.files ? Array.from(input.files) : []
   input.value = ''
+  await uploadFiles(picked)
+}
+
+/*
+ * ★ 拖拽与点击走同一条上传路：拖拽只是"拿到 File[] 的另一种方式"。
+ *   如果各写一份，两份的上传中/失败状态、去重、文件名改写都会慢慢分叉 ——
+ *   而这两条路的**结果**必须是同一件事。
+ */
+async function uploadFiles(picked: File[]) {
   if (!picked.length) return
 
   for (const file of picked) {
@@ -168,6 +187,35 @@ async function onPickFiles(e: Event) {
       cur.error = hint ? `${reason}（${hint}）` : reason
     }
   }
+}
+
+/*
+ * ★ 拖拽上传（E1）。
+ *
+ * <p>只认"真的有文件"的拖拽：拖进来一段文字、一个链接时不该亮提示 ——
+ * 否则用户会以为"松手会变成附件"，实际什么也没发生。
+ *
+ * <p>dragleave 会在子元素之间反复触发（拖过附件标签、textarea 都会冒泡一次），
+ * 所以只认"指针真的离开了整个输入框"：relatedTarget 不在容器内才算离开。
+ */
+const dropActive = ref(false)
+
+function onDragOver(e: DragEvent) {
+  if (props.disabled) return
+  if (!e.dataTransfer?.types.includes('Files')) return
+  dropActive.value = true
+}
+
+function onDragLeave(e: DragEvent) {
+  const next = e.relatedTarget as Node | null
+  const root = e.currentTarget as HTMLElement
+  if (!next || !root.contains(next)) dropActive.value = false
+}
+
+async function onDrop(e: DragEvent) {
+  dropActive.value = false
+  if (props.disabled) return
+  await uploadFiles(Array.from(e.dataTransfer?.files ?? []))
 }
 
 function removeAtt(id: string) {
@@ -263,6 +311,28 @@ defineExpose({ sendText, fillText, reset, focus: () => inputEl.value?.focus() })
 
 .composer:focus-within {
   border-color: var(--color-accent);
+}
+
+/* 拖拽经过：整框描边变强调色 + 一层半透明提示 —— 提示层 pointer-events:none，不挡 drop */
+.composer.drop-active {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--color-accent) 10%, transparent);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .atts {
