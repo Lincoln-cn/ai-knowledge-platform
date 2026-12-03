@@ -229,6 +229,96 @@ public class ConversationShareService {
         visible.stream().map(ChatMessageView::of).toList());
   }
 
+  /**
+   * 登录面读取（0.12 补做）：定向共享的另一半。
+   *
+   * <p>★ 为什么定向共享必须单独一条路：公开面的令牌本身就是正当性证明，而定向共享的令牌是"给某个账号的凭据" —— 同一条链接如果能被任何人打开，那它就不是定向的。所以这里在 {@link
+   * #resolvePublic} 之外再判一次 {@code shared_with}：不是被点名的那个账号，答案与"链接不存在"完全一样（不通过错误码枚举"这条链接确实存在"）。
+   *
+   * <p>★ 引用全文在这里被裁掉：引用快照里的 {@code full} 是分段原文，定向共享的查看者不保证与分享者同一密级。 元信息（文档名 / 知识库 / 相似度）保留，正文不展开 ——
+   * 与公开分享页的展示口径一致。
+   */
+  @Transactional(readOnly = true)
+  public PublicConversationShareView resolveForViewer(String token, UUID viewerId) {
+    String normalized = token == null ? "" : token.strip();
+    ConversationShare share =
+        shares
+            .findByToken(normalized)
+            .orElseThrow(
+                () ->
+                    new BusinessException(ErrorCode.NOT_FOUND, "分享链接不存在", "检查链接是否完整，或让分享者重新生成一条"));
+    if (share.revokedAt() != null) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, "分享链接已撤销", "分享者收回了这条链接；需要的话请对方重新生成");
+    }
+    if (share.expiresAt() != null && !share.expiresAt().isAfter(Instant.now())) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, "分享链接已过期", "有效期到了；需要的话请对方重新生成一条");
+    }
+    Conversation conversation =
+        conversations
+            .findById(share.conversationId())
+            .filter(found -> found.deletedAt() == null)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "会话不存在", "原会话可能已被删除"));
+    boolean named =
+        share.sharedWith() == null
+            || share.sharedWith().equals(viewerId)
+            || viewerId.equals(conversation.userId());
+    if (!named) {
+      // ★ 与"不存在"同一个答案：定向共享的对象不该被探测出来。
+      throw new BusinessException(ErrorCode.NOT_FOUND, "分享链接不存在", "检查链接是否完整，或让分享者重新生成一条");
+    }
+    List<Message> visible;
+    if ("MESSAGE".equals(share.scope()) && share.messageId() != null) {
+      visible =
+          messages.findById(share.messageId()).stream()
+              .filter(message -> share.conversationId().equals(message.conversationId()))
+              .toList();
+    } else {
+      visible = messages.listByConversation(share.conversationId());
+    }
+    return new PublicConversationShareView(
+        conversation.title(),
+        conversation.createdAt(),
+        share.maxClassification(),
+        share.expiresAt(),
+        visible.stream()
+            .map(ChatMessageView::of)
+            .map(ConversationShareService::withoutFullText)
+            .toList());
+  }
+
+  /**
+   * 去掉引用快照里的分段全文，只留元信息。
+   *
+   * <p>record 是纯数据，改一个字段只能重建一次；这比"在 Map 上原地 remove"多一行，换来的是调用方不会误改原快照。
+   */
+  private static ChatMessageView withoutFullText(ChatMessageView view) {
+    List<Map<String, Object>> refs = view.refs();
+    if (refs == null) {
+      return view;
+    }
+    List<Map<String, Object>> reduced = new java.util.ArrayList<>(refs.size());
+    for (Map<String, Object> ref : refs) {
+      Map<String, Object> copy = new java.util.LinkedHashMap<>(ref);
+      copy.remove("full");
+      reduced.add(copy);
+    }
+    return new ChatMessageView(
+        view.id(),
+        view.conversationId(),
+        view.role(),
+        view.kind(),
+        view.content(),
+        view.status(),
+        reduced,
+        view.suggestions(),
+        view.feedback(),
+        view.tokens(),
+        view.durationMs(),
+        view.failReason(),
+        view.failHint(),
+        view.createdAt());
+  }
+
   private Conversation requireOwned(UUID conversationId, UUID actorId) {
     Conversation conversation =
         conversations

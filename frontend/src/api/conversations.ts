@@ -502,3 +502,16 @@ export const resolvePublicShare = (token: string): Promise<PublicConversationSha
     url: '/public/shares/:token',
     path: { token }
   })
+
+/**
+ * 登录面读一条会话分享（0.12 的定向共享）。
+ *
+ * <p>★ 与公开面分开的理由：定向共享的正当性多一个"你是谁"—— 令牌只对 `shared_with` 那个账号有效，
+ * 其余账号拿到的答案与"链接不存在"完全一样（后端刻意如此，避免枚举）。
+ */
+export const resolveAuthenticatedShare = (token: string): Promise<PublicConversationShare> =>
+  request<PublicConversationShare>({
+    method: 'GET',
+    url: '/conversations/shares/:token',
+    path: { token }
+  })

@@ -73,6 +73,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Loading } from '@element-plus/icons-vue'
 import { conversationsApi, ApiError } from '@/api'
+import { getToken } from '@/lib/token'
 import type { PublicConversationShare } from '@/api/conversations'
 import ClassificationBadge from '@/components/ClassificationBadge.vue'
 import { CLASSIFICATION_LABELS } from '@/utils/classification'
@@ -95,7 +96,19 @@ const load = async () => {
   error.value = null
   try {
     data.value = await conversationsApi.resolvePublicShare(token.value)
+    return
   } catch (caught) {
+    // ★ 定向共享（0.12）：公开面一定回 404 —— 后端刻意不让"只给某人"的令牌被任何人打开。
+    //   只有已登录时才按登录面再查一次；不是被点名的账号，那边同样回 404，这里不再多说一句
+    //   （多说一句就等于替后端回答"这条链接存在"）。
+    if (caught instanceof ApiError && caught.code === 404 && getToken() !== '') {
+      try {
+        data.value = await conversationsApi.resolveAuthenticatedShare(token.value)
+        return
+      } catch {
+        // 落到公开面的错误处置：链接确实不可用（或被点名的不是我）。
+      }
+    }
     error.value =
       caught instanceof ApiError
         ? { reason: caught.message || '分享链接打不开', hint: caught.hint }

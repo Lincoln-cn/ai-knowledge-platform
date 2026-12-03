@@ -44,6 +44,39 @@ class ConversationShareHttpTest {
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
   @Test
+  void targetedShareIsReadableOnlyByTheNamedAccount() throws Exception {
+    String admin = login("admin", "admin");
+    String liwei = login("liwei", "123456");
+    String chenjun = login("chenjun", "123456");
+    String liweiId = stringField(send(liwei, "GET", "/api/v1/users/me", null).body(), "id");
+    String conversationId = createConversation(admin);
+    insertMessage(conversationId);
+
+    HttpResponse<String> created =
+        send(
+            admin,
+            "POST",
+            "/api/v1/conversations/" + conversationId + "/shares",
+            "{\"scope\":\"CONVERSATION\",\"sharedWith\":\"" + liweiId + "\"}");
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    String token = stringField(created.body(), "token");
+
+    HttpResponse<String> anonymous = send(null, "GET", "/api/v1/public/shares/" + token, null);
+    assertThat(anonymous.statusCode()).as("定向共享不走公开面：一条只给某人的链接不该被任何人打开").isEqualTo(404);
+
+    HttpResponse<String> owner = send(admin, "GET", "/api/v1/conversations/shares/" + token, null);
+    assertThat(owner.statusCode()).as(owner.body()).isEqualTo(200);
+
+    HttpResponse<String> target = send(liwei, "GET", "/api/v1/conversations/shares/" + token, null);
+    assertThat(target.statusCode()).as(target.body()).isEqualTo(200);
+    assertThat(target.body()).as("引用分段全文对定向查看者不展开").doesNotContain("\"full\"");
+
+    HttpResponse<String> stranger =
+        send(chenjun, "GET", "/api/v1/conversations/shares/" + token, null);
+    assertThat(stranger.statusCode()).as("不是被点名的账号，答案必须与「链接不存在」完全一样").isEqualTo(404);
+  }
+
+  @Test
   void shareIsReadableByTokenUntilRevoked() throws Exception {
     String admin = login("admin", "admin");
     String liwei = login("liwei", "123456");
