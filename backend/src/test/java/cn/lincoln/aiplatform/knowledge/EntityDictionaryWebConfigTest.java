@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -30,7 +31,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class EntityDictionaryWebConfigTest {
 
-  @Container static final PostgreSQLContainer POSTGRES = PostgresImage.container();
+  // ★ 必须带 @ServiceConnection（2026-12-03）：漏掉它时 Spring 连的是 application.yml 的
+  //   默认 DB_URL（localhost:15433），而容器在随机端口 —— 整包里表现为「容器起来了、上下文却连不上」。
+  @Container @ServiceConnection
+  static final PostgreSQLContainer POSTGRES = PostgresImage.container();
 
   private static final UUID KB = UUID.fromString("6b000000-0000-4000-8000-000000000001");
 
