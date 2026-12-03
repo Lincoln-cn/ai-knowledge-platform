@@ -177,6 +177,13 @@ export interface SourceRef {
    * （会话从机密掉回公开，不报错、不留痕）。后端 `SourceRef` 的构造器因此对它做非空校验。
    */
   classification?: ClassificationLevel
+  /**
+   * 命中通道（`vector,text` 这种逗号串，0.12.3）—— 阈值只对向量通道生效，
+   * 界面要能显示「这条走的是哪一路」，否则用户看到低于阈值的引用会以为阈值没生效。
+   *
+   * ★ 放在 `classification` 之后：契约的冻结顺序是「后端 record 的分量序」，新字段只能追加在末尾。
+   */
+  retrievalSource?: string
 }
 
 export type Artifact =

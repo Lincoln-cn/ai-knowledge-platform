@@ -65,6 +65,8 @@ import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
  * @param documentId 所属文档 id —— 深链用（可空）
  * @param kbId 所属知识库 id —— 深链用（可空）
  * @param classification ★ 这条引用（分段）的密级 —— <strong>会话累计密级的唯一来源</strong>（{@code #27}）
+ * @param retrievalSource 命中通道（{@code vector}/{@code text}/{@code entity}/{@code relation}/{@code
+ *     qa} 的逗号串，可空）—— 0.12.3 起写进引用快照：阈值只对向量通道生效，界面要能把"这条走的是哪一路" 显示出来，否则用户看到"低于 0.8 也被引用"会以为是阈值没生效
  */
 public record SourceRef(
     int index,
@@ -77,7 +79,36 @@ public record SourceRef(
     String segmentId,
     String documentId,
     String kbId,
-    ClassificationLevel classification) {
+    ClassificationLevel classification,
+    String retrievalSource) {
+
+  /** 兼容 0.12.3 之前的调用方：不带命中通道。 */
+  public SourceRef(
+      int index,
+      String title,
+      String docName,
+      String kbName,
+      double score,
+      Integer rank,
+      String full,
+      String segmentId,
+      String documentId,
+      String kbId,
+      ClassificationLevel classification) {
+    this(
+        index,
+        title,
+        docName,
+        kbName,
+        score,
+        rank,
+        full,
+        segmentId,
+        documentId,
+        kbId,
+        classification,
+        null);
+  }
 
   /**
    * 规范化可选字段：契约里这些字段是"要么有要么没有"，不是"空串"。
@@ -102,6 +133,7 @@ public record SourceRef(
     segmentId = blankToNull(segmentId);
     documentId = blankToNull(documentId);
     kbId = blankToNull(kbId);
+    retrievalSource = blankToNull(retrievalSource);
   }
 
   private static String requireText(String value, String field) {

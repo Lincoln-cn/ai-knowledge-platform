@@ -46,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -178,6 +179,18 @@ class ChatStreamHttpTest {
   @LocalServerPort int port;
 
   @Autowired JdbcTemplate jdbc;
+
+  /**
+   * 每个用例前把重排关掉。
+   *
+   * <p>★ 重排开关的**实际来源是 DB**（{@code pf_retrieval_settings.rerank_enabled}，见 {@code
+   * RetrievalEngineSettingsStore}）；{@code app.retrieval.rerank.enabled} 只决定引擎的初始值，
+   * 在不重装引擎的测试里不生效。本类要的是"检索足够快，别把 1200ms 空闲预算耗在重排上"， 所以直接写 DB —— 这与上一段注释里"把重模型在本类关掉、而不是把超时改大"是同一处置。
+   */
+  @BeforeEach
+  void disableRerankForThisClass() {
+    jdbc.update("update pf_retrieval_settings set rerank_enabled = false");
+  }
 
   @Autowired ChatStopSignal stopSignal;
 

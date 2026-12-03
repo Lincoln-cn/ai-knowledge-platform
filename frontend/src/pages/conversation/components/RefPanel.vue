@@ -42,6 +42,7 @@
           <span class="idx num">[{{ ref.index }}]</span>
           <span class="name ellipsis">{{ ref.docName }}</span>
           <span class="score num">{{ ref.score.toFixed(2) }}</span>
+          <span v-if="sourceLabel(ref.retrievalSource)" class="src micro">{{ sourceLabel(ref.retrievalSource) }}</span>
         </div>
         <div class="title ellipsis">{{ ref.title }}</div>
         <!-- ★ 标签按来源类型切换：知识库来的引用写「知识库：」，会话临时附件写「来源：」。
@@ -162,6 +163,33 @@ const emit = defineEmits<{
  *   （左连接里 `k.id` 已经是现成的）才在真栈上成立。
  */
 const isConversationDomain = (ref: SourceRef): boolean => !ref.kbId
+
+/**
+ * 命中通道 → 展示用短名（0.12.3）。
+ *
+ * <p>★ 只在**多通道**时合并成一个短名（「混合」）；单通道给出具体名字 ——
+ * 「混合」本身不告诉用户"为什么这条没被阈值砍掉"，而「全文」会。
+ * ★ 未知通道原样返回：口径变多时界面不该把它吃掉。
+ */
+const SOURCE_LABELS: Record<string, string> = {
+  vector: '向量',
+  text: '全文',
+  entity: '图谱',
+  relation: '图谱',
+  qa: '问答对',
+}
+
+const sourceLabel = (raw?: string): string => {
+  if (!raw) return ''
+  const parts = raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return ''
+  const labels = [...new Set(parts.map((p) => SOURCE_LABELS[p] ?? p))]
+  if (labels.length > 1) return '混合'
+  return labels[0] ?? ''
+}
 </script>
 
 <style scoped>
@@ -332,6 +360,16 @@ const isConversationDomain = (ref: SourceRef): boolean => !ref.kbId
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xs);
+}
+
+/* 命中通道标注（0.12.3）：跟相似度同一行，弱化但可读 —— 它回答的是"这条为什么没被阈值砍掉" */
+.src {
+  flex: none;
+  padding: 1px var(--space-2xs);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-xs);
+  color: var(--color-muted);
+  white-space: nowrap;
 }
 
 .score {

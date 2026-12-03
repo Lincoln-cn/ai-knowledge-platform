@@ -2096,6 +2096,8 @@ public class ChatService {
     // ★ 出站上限在 try 之外声明：try 内取到、组装循环里用（catch 一律 return，故定值分析成立）
     ClassificationLevel egressCeiling;
     Map<UUID, Double> scoreById;
+    // ★ 命中通道按分段记下来（0.12.3）：组装循环只有 UUID，渠道信息在过滤那一轮就丢了。
+    Map<UUID, String> sourceById;
     Map<UUID, SegmentSearchPort.Card> cards;
     try {
       // ── 第一类失败的作用域：身份 / 范围 / 命中集合（★ 取不到 ⇒ 整批 fail-closed，一条都不给）──
@@ -2213,6 +2215,7 @@ public class ChatService {
       cards = new LinkedHashMap<>();
       ordered = new ArrayList<>(retrievalLimit);
       scoreById = new LinkedHashMap<>();
+      sourceById = new LinkedHashMap<>();
       int droppedByThreshold = 0;
       int conversationScopedKept = 0;
       for (Ranked hit : ranked) {
@@ -2222,6 +2225,12 @@ public class ChatService {
         SegmentSearchPort.Card candidateCard = hit.card();
         boolean conversationScoped = candidateCard != null && candidateCard.kbId() == null;
         double score = hit.score();
+        // ★★ 准确度阈值只对**向量通道**的命中生效（0.12.3）。理由：阈值是"余弦相似度下限"，
+        //   而全文/图谱/问答对这几路的分数是 ts_rank 或匹配分，量纲不同 —— 拿 0.8 的阈值去卡
+        //   它们，等于把"命中了但分数不是余弦"的内容静默丢掉（用户会看到"命中了 5 条却引用了 0 条"）。
+        //   ★ 判据落在**通道**上而不是"模式"上：HYBRID 模式下向量分与全文分同时存在，
+        //   按模式判断会让全文命中在混合模式下也过不了阈值。
+        boolean vectorChannel = hit.channels() != null && hit.channels().contains("vector");
         // ★★ 准确度阈值：低于下限的命中直接丢弃。它必须在**进 prompt 之前**生效，
         //   否则"低分引用"仍会污染上下文（界面上的引用列表反而不是主要危害）。
         //
@@ -2230,7 +2239,7 @@ public class ChatService {
         //   （实测 0.0x），与向量余弦的阈值**不是同一个量纲**。拿通用问答那个 0.300 去卡它 ⇒
         //   用户传的附件"分段确实在库里、界面却一条引用都没有"，而且没有任何读数说明原因
         //   （`ConversationAttachmentRetrievalHttpTest` 的夹具注释就写着：那个测试必须把阈值显式调到 0 才跑得通）。
-        if (!conversationScoped && score < threshold) {
+        if (!conversationScoped && vectorChannel && score < threshold) {
           droppedByThreshold++;
           continue;
         }
@@ -2240,6 +2249,7 @@ public class ChatService {
         cards.put(hit.segmentId(), candidateCard);
         ordered.add(hit.segmentId());
         scoreById.put(hit.segmentId(), score);
+        sourceById.put(hit.segmentId(), retrievalSourceOf(hit));
       }
       if (conversationScopedKept > 0) {
         // ★ 留痕（不许静默）：会话域留了几条、阈值另外丢了几条 —— "附件到底参与了没有"要能从日志读出来
@@ -2318,7 +2328,9 @@ public class ChatService {
                 //   "本轮引用集合的最高密级"才到得了会话落库那一刻（写入口见 ChatTurnWriter#finish）。
                 //   ★ 这里**不许**兜底：库里那一列是 V22 的非空列（真实的行必有值），
                 //   兜底成 PUBLIC 会让会话水位算低 = 静默降密。
-                card.classification()));
+                card.classification(),
+                // ★ 命中通道（0.12.3）：阈值只对向量通道生效，界面要能显示"这条走的是哪一路"。
+                sourceById.get(id)));
         // ★ 只有真的装成了一条才占号（见方法注释末条）
         index++;
       } catch (RuntimeException singleItemFailed) {
@@ -2464,7 +2476,21 @@ public class ChatService {
         ref.segmentId(),
         ref.documentId(),
         ref.kbId(),
-        ref.classification());
+        ref.classification(),
+        ref.retrievalSource());
+  }
+
+  /**
+   * 命中通道 → 引用快照里的来源标注（{@code vector,text} 这种逗号串，0.12.3）。
+   *
+   * <p>★ 不在这里做"渠道 → 中文"的映射：中文是展示层的职责（{@code RefPanel}）， 快照里存稳定的机读值。空表返回 null ——
+   * "没有渠道信息"与"渠道为空"是两件事。
+   */
+  private static String retrievalSourceOf(SegmentRetrievalPort.Ranked hit) {
+    if (hit.channels() == null || hit.channels().isEmpty()) {
+      return null;
+    }
+    return String.join(",", hit.channels());
   }
 
   /**
