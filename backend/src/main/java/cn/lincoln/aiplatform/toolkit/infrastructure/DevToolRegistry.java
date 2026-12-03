@@ -5,6 +5,7 @@ import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import cn.lincoln.aiplatform.toolkit.ToolRegistry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -38,13 +39,24 @@ public class DevToolRegistry implements ToolRegistry {
 
   private static final Logger log = LoggerFactory.getLogger(DevToolRegistry.class);
 
-  private final List<ToolExecutor> executors =
-      List.of(new EchoToolExecutor(), new SlowToolExecutor(), new PythonToolExecutor());
+  private final List<ToolExecutor> executors;
 
   private ToolCatalogPort catalog;
 
-  /** 装配时留一条读数：`app.toolkit.dev-tools.enabled=true` 到底有没有生效，看这一行。 */
-  public DevToolRegistry() {
+  /**
+   * ★ 额外工具由 Spring 收集（{@code List<ToolExecutor>}）：图谱的 {@code graph_neighbors} 住在 {@code graph} 模块，
+   * 它实现 {@link ToolExecutor} 就会被收进来 —— 本类不反向 import 任何业务模块（那会违反模块边界）。
+   *
+   * <p>装配时留一条读数：`app.toolkit.dev-tools.enabled=true` 到底有没有生效、收到了哪些工具，看这一行。
+   */
+  public DevToolRegistry(@Autowired(required = false) List<ToolExecutor> extra) {
+    List<ToolExecutor> all =
+        new ArrayList<>(
+            List.of(new EchoToolExecutor(), new SlowToolExecutor(), new PythonToolExecutor()));
+    if (extra != null) {
+      all.addAll(extra);
+    }
+    this.executors = List.copyOf(all);
     log.info(
         "开发工具注册表已装配：{}（开关 app.toolkit.dev-tools.enabled=true）",
         executors.stream().map(ToolExecutor::name).toList());

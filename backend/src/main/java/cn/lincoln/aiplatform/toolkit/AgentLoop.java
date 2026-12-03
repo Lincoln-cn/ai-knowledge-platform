@@ -91,6 +91,7 @@ public final class AgentLoop {
       UUID subjectId,
       ClassificationLevel clearance,
       UUID conversationId,
+      List<UUID> kbIds,
       Duration timeout,
       int maxSteps,
       ToolLoop.Listener listener,
@@ -113,6 +114,7 @@ public final class AgentLoop {
             subjectId,
             clearance,
             conversationId,
+            kbIds,
             timeout,
             listener,
             stopRequested);
@@ -140,6 +142,7 @@ public final class AgentLoop {
       UUID subjectId,
       ClassificationLevel clearance,
       UUID conversationId,
+      List<UUID> kbIds,
       Duration timeout,
       ToolLoop.Listener listener,
       BooleanSupplier stopRequested) {
@@ -159,6 +162,7 @@ public final class AgentLoop {
             subjectId,
             clearance,
             conversationId,
+            kbIds,
             timeout,
             listener,
             stopRequested);

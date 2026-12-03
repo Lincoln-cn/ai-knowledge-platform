@@ -1,6 +1,7 @@
 package cn.lincoln.aiplatform.toolkit;
 
 import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import java.util.UUID;
  * @param subjectId 发起人
  * @param clearance 调用发生时的密级上限（不是"用户此刻的密级"——快照，供审计对账）
  * @param conversationId 所属会话，可空
+ * @param kbIds 这一轮对话绑定的知识库（图谱类工具据此决定查哪些库；没有绑库时为空列表）
  */
 public record InvocationRequest(
     String invocationId,
@@ -26,9 +28,22 @@ public record InvocationRequest(
     Map<String, Object> arguments,
     UUID subjectId,
     ClassificationLevel clearance,
-    UUID conversationId) {
+    UUID conversationId,
+    List<UUID> kbIds) {
+
+  /** 兼容旧调用方：没有知识库上下文的路径（单测、调试入口）按"没绑库"处理。 */
+  public InvocationRequest(
+      String invocationId,
+      String toolName,
+      Map<String, Object> arguments,
+      UUID subjectId,
+      ClassificationLevel clearance,
+      UUID conversationId) {
+    this(invocationId, toolName, arguments, subjectId, clearance, conversationId, List.of());
+  }
 
   public InvocationRequest {
+    kbIds = kbIds == null ? List.of() : List.copyOf(kbIds);
     if (invocationId == null || invocationId.isBlank()) {
       throw new IllegalArgumentException("invocationId 不能为空 —— 产物、审计、事件三处都靠它对账");
     }

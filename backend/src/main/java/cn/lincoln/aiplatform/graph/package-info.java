@@ -16,5 +16,5 @@
  */
 @org.springframework.modulith.ApplicationModule(
     displayName = "graph",
-    allowedDependencies = {"platform", "modelcatalog", "knowledge::documents"})
+    allowedDependencies = {"platform", "modelcatalog", "knowledge::documents", "toolkit"})
 package cn.lincoln.aiplatform.graph;

@@ -1423,6 +1423,7 @@ public class ChatService {
               actor,
               scope.maxClassification(),
               turn.conversationId(),
+              turn.kbIds(),
               Duration.ofMillis(properties.idleTimeoutMs()),
               listener,
               // ★ 停止按钮：工具执行期间也要能打断（ToolLoop 里每轮检查 + 执行中轮询取消）
@@ -1600,6 +1601,7 @@ public class ChatService {
                   actor,
                   scope.maxClassification(),
                   turn.conversationId(),
+                  turn.kbIds(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
                   agentMaxSteps,
                   listener,
@@ -1614,6 +1616,7 @@ public class ChatService {
                   actor,
                   scope.maxClassification(),
                   turn.conversationId(),
+                  turn.kbIds(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
                   listener,
                   () -> stopSignal.isRequested(run.messageId));

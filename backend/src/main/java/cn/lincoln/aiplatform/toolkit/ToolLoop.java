@@ -111,6 +111,38 @@ public final class ToolLoop {
         subjectId,
         clearance,
         conversationId,
+        List.of(),
+        timeout,
+        listener,
+        () -> false);
+  }
+
+  /**
+   * 跑一次循环（带知识库范围、不判停止）。
+   *
+   * <p>★ 与下面的 11 参重载的区别只有 {@code stopRequested}：单测与"不需要中途停"的调用方用它， 免得每次都写一个永远返回 {@code false} 的
+   * lambda。
+   */
+  public Result run(
+      UUID modelId,
+      List<ChatMessage> conversation,
+      List<ToolSpec> tools,
+      ScopeFilter scope,
+      UUID subjectId,
+      ClassificationLevel clearance,
+      UUID conversationId,
+      List<UUID> kbIds,
+      Duration timeout,
+      Listener listener) {
+    return run(
+        modelId,
+        conversation,
+        tools,
+        scope,
+        subjectId,
+        clearance,
+        conversationId,
+        kbIds,
         timeout,
         listener,
         () -> false);
@@ -124,6 +156,7 @@ public final class ToolLoop {
    * ToolExecutor#cancel}，让阻塞的 {@code invoke} 尽快返回 {@code CANCELLED}。
    *
    * @param stopRequested 每次调用前/执行中轮询（{@code true} = 用户已停止）
+   * @param kbIds 这一轮对话绑定的知识库（图谱类工具据此决定查哪些库；不需要时传空列表）
    */
   public Result run(
       UUID modelId,
@@ -133,6 +166,7 @@ public final class ToolLoop {
       UUID subjectId,
       ClassificationLevel clearance,
       UUID conversationId,
+      List<UUID> kbIds,
       Duration timeout,
       Listener listener,
       BooleanSupplier stopRequested) {
@@ -213,6 +247,7 @@ public final class ToolLoop {
                 subjectId,
                 clearance,
                 conversationId,
+                kbIds,
                 seq,
                 listener,
                 stopRequested);
@@ -255,6 +290,7 @@ public final class ToolLoop {
       UUID subjectId,
       ClassificationLevel clearance,
       UUID conversationId,
+      List<UUID> kbIds,
       int seq,
       Listener listener,
       BooleanSupplier stopRequested) {
@@ -273,7 +309,7 @@ public final class ToolLoop {
     Map<String, Object> arguments = parseArguments(call.arguments());
     InvocationRequest request =
         new InvocationRequest(
-            call.id(), call.name(), arguments, subjectId, clearance, conversationId);
+            call.id(), call.name(), arguments, subjectId, clearance, conversationId, kbIds);
     InvocationResult result;
     Thread watcher = startCancelWatcher(call.id(), executor, stopRequested);
     try {

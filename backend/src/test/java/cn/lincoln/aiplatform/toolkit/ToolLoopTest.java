@@ -62,6 +62,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             listener);
 
@@ -104,6 +105,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             ToolLoop.Listener.noop());
 
@@ -134,6 +136,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             ToolLoop.Listener.noop());
 
@@ -164,6 +167,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             ToolLoop.Listener.noop());
 
@@ -187,6 +191,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             ToolLoop.Listener.noop(),
             () -> true);
@@ -233,6 +238,7 @@ class ToolLoopTest {
             USER,
             ClassificationLevel.PUBLIC,
             null,
+            List.<UUID>of(),
             Duration.ofSeconds(5),
             listener,
             stopped::get);
@@ -295,6 +301,7 @@ class ToolLoopTest {
                 USER,
                 ClassificationLevel.PUBLIC,
                 null,
+                List.of(),
                 Duration.ofSeconds(10),
                 ToolLoop.Listener.noop(),
                 stopped::get);
