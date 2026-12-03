@@ -568,9 +568,13 @@ M6 结束时基于 B1–B7 实测值做一次正式复盘：**H1 不成立**（�
 |---|---|---|
 | **可用阶段（本计划终点）** | §二 三张清单全绿 | M6 收口 |
 | **V0.2 可信化** | 分享链接撤回/过期（**前端已有**）· 反馈处理闭环（**前端已有**）· 迁移回滚 · 知识图谱 · **应用导出包格式版本化** | 可用阶段后 |
-| **0.10.x（半步 1）** | **工具调用链路**：`toolkit` 端口与注册表 · `ToolLoop` · 容器内执行 · `tool_invocation` / `artifact` 两表 · 运行时状态页 | `0.9.9` 修掉 `WORKFLOW` 静默降级后提前（`#294`）；计划 = `docs/Agent能力-0.10.x版本开发计划.md`，**不属 MVP** |
-| **0.11.x（Agent 跑起来）** | `AgentLoop`（计划 → 逐步执行 → 观察 → 汇总）· `AGENT` 应用类型 · `tk_task` 任务表 · 停止即暂停、从断点续跑 · 计划 `docs/AGENT-0.11.0设计.md` | 复用 0.10.x 的 `ToolLoop` / `ToolExecutor` / `tk_tool_invocation` / 两帧事件 / 停止信号；**不属 MVP** |
-| **0.12.x（补齐）** | 定向共享（`cv_share.shared_with`）· 产物落盘 `FileStorePort` + 配额/保留期 · 多步预算读数 · 跨轮目标 · 下载审计 | 0.11.x 之后单独验收；**不属 MVP** |
+| ✅ **0.10.x（半步 1）**<br>已交付（0.12.0） | **工具调用链路**：`toolkit` 端口与注册表 · `ToolLoop` · 容器内执行 · `tool_invocation` / `artifact` 两表 · 运行时状态页 | `0.9.9` 修掉 `WORKFLOW` 静默降级后提前（`#294`）；计划 = `docs/Agent能力-0.10.x版本开发计划.md`，**不属 MVP** |
+| ✅ **0.11.x（Agent 跑起来）**<br>已交付（0.12.0） | `AgentLoop`（计划 → 逐步执行 → 观察 → 汇总）· `AGENT` 应用类型 · `tk_task` 任务表 · 停止即暂停、从断点续跑 · 计划 `docs/AGENT-0.11.0设计.md` | 复用 0.10.x 的 `ToolLoop` / `ToolExecutor` / `tk_tool_invocation` / 两帧事件 / 停止信号；**不属 MVP** |
+| ✅ **0.12.x（补齐）**<br>已交付（0.12.0） | 定向共享（`cv_share.shared_with`）· 产物落盘 `FileStorePort` + 配额/保留期 · 多步预算读数 · 跨轮目标 · 下载审计 | 0.11.x 之后单独验收；**不属 MVP** |
+
+> **0.12.0 交付摘要（2026-12-03）**：三段合并发布为一个版本 —— 工具链路（`toolkit` 端口 / `DevToolRegistry` / `ToolLoop` / Docker 容器执行 / `tk_tool_invocation` 与 `tk_artifact`）、智能体（`AGENT` 应用类型 / `AgentLoop` 计划-执行-汇总 / `tk_task` / 停止即暂停与断点续跑 / 自动续跑上一轮未完成任务）、补齐（`cv_share.shared_with` 定向共享 / 产物落 `FileStorePort` + 会话配额与保留期 / 任务表记 token 与工具调用次数 / 下载审计 / 预算可配）。
+> 发布记录见 `CHANGELOG.md` 的 `0.12.0` 节；设计见 `docs/AGENT-0.11.0设计.md`。**这三段都不属 MVP**（`§二` 脚注），MVP 三张清单的定义不变。
+
 | **V1.0** | **`workflow` 执行引擎**（真实按图执行 + 条件分支运行时判定）· `toolkit` | 引擎是后端最重的一块 |
 | **V1.1** | PPT / 思维导图 / 图表生成（结构化输出的消费者）· `documentgen` | 先做好结构化输出基础设施 |
 | **V1.2** | 在线爬虫 · MCP 接入 · `crawler` | 知识采集是"进得来"的补充路径 |
