@@ -195,6 +195,11 @@ public final class ChatStreamWriter {
               item.put("kbId", ref.kbId());
               // ★ 枚举 ⇒ 枚举名（Jackson 的默认口径，与库里 varchar(16) 的机器码逐字同值）
               item.put("classification", ref.classification());
+              // ★ 命中通道（0.12.3）：阈值只对向量通道生效，界面要能显示"这条走的是哪一路"。
+              //   与 `stream-types.ts` 的 `retrievalSource?` 同名 —— 本方法就是那份契约的 Java 侧镜像。
+              if (ref.retrievalSource() != null) {
+                item.put("retrievalSource", ref.retrievalSource());
+              }
               return item;
             })
         .toList();
