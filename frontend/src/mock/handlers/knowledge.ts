@@ -372,7 +372,7 @@ export const knowledgeRoutes: MockRoute[] = [
 
   [
     'GET',
-    '/knowledge-bases/:kbId/entity-graph',
+    '/graph/knowledge-bases/:kbId/entity-graph',
     ({ path, token }) => {
       // 可见性走与其它读端点同一个判定：看不见的库一律 404（不是"返回空"）
       findKb(path.kbId, token)
@@ -381,7 +381,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'GET',
-    '/knowledge-bases/:kbId/entities',
+    '/graph/knowledge-bases/:kbId/entities',
     ({ path, query, token }) => {
       findKb(path.kbId, token)
       const type = String(query.type ?? '')
@@ -410,7 +410,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'POST',
-    '/knowledge-bases/:kbId/entities/:entityId/review',
+    '/graph/knowledge-bases/:kbId/entities/:entityId/review',
     ({ path, body, token }) => {
       findKb(path.kbId, token, PERM.knowledgeManage)
       const verdict = (body as { verdict?: string })?.verdict
@@ -423,7 +423,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'GET',
-    '/knowledge-bases/:kbId/entity-graph/issues',
+    '/graph/knowledge-bases/:kbId/entity-graph/issues',
     ({ path, token }) => {
       findKb(path.kbId, token)
       const issues = [
@@ -468,7 +468,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'GET',
-    '/knowledge-bases/:kbId/entity-graph/runs',
+    '/graph/knowledge-bases/:kbId/entity-graph/runs',
     ({ path, token }) => {
       findKb(path.kbId, token)
       return [
@@ -507,7 +507,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'POST',
-    '/knowledge-bases/:kbId/entity-graph/rebuild',
+    '/graph/knowledge-bases/:kbId/entity-graph/rebuild',
     ({ path, token }) => {
       findKb(path.kbId, token, PERM.knowledgeManage)
       rebuildStartedAt = Date.now()
@@ -516,7 +516,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'GET',
-    '/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
+    '/graph/knowledge-bases/:kbId/entity-graph/rebuild/:runId',
     ({ path, token }) => {
       findKb(path.kbId, token)
       // 3 秒跑完：够页面走一轮轮询，又不至于让人干等
@@ -540,7 +540,7 @@ export const knowledgeRoutes: MockRoute[] = [
   ],
   [
     'GET',
-    '/knowledge-bases/:kbId/relations',
+    '/graph/knowledge-bases/:kbId/relations',
     ({ path, query, token }) => {
       findKb(path.kbId, token)
       const page = Math.max(Number(query.page ?? 1) || 1, 1)

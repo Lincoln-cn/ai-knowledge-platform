@@ -117,11 +117,11 @@ final class CaliberShape {
           "knowledge/V65__knowledge_base_retrieval_multi_hop.sql",
           "knowledge/V70__knowledge_document_parse_expected_at.sql",
           "knowledge/V80__knowledge_document_attachment_id.sql",
-          "knowledge/V92__gr_entity.sql",
-          "knowledge/V94__gr_entity_merge.sql",
-          "knowledge/V95__gr_entity_mention.sql",
-          "knowledge/V96__gr_relation.sql",
-          "knowledge/V93__gr_entity_dict.sql",
+          "knowledge/V92__kb_entity.sql",
+          "knowledge/V94__kb_entity_merge.sql",
+          "knowledge/V95__kb_entity_mention.sql",
+          "knowledge/V96__kb_relation.sql",
+          "knowledge/V93__kb_entity_dict.sql",
           "assistant/V29__assistant_app.sql",
           "assistant/V30__assistant_access_credential.sql",
           "assistant/V47__assistant_prompt_catalog.sql",
@@ -176,20 +176,20 @@ final class CaliberShape {
           // 0.9.8：更正 gr_relation 的表注释（V96 那句「检索链路今天不消费它」已过时）。
           // ★ 为什么是单独一条迁移：已应用的迁移文件不可修改（改注释也会让 Flyway 校验和失配，
           //   后端直接起不来，2026-11-27 实测），所以更正说明只能新增一条 comment 迁移。
-          "knowledge/V116__gr_relation_comment.sql",
+          "knowledge/V116__kb_relation_comment.sql",
           // 0.9.8 可调参数声明（ai_model.param_schema）
           "modelcatalog/V117__modelcatalog_param_schema.sql",
           // 0.9.9 受控关系从四类扩到七类
-          "knowledge/V118__gr_relation_more_types.sql",
+          "knowledge/V118__kb_relation_more_types.sql",
           // 0.9.9 问答对接进检索：直答开关 + 问句分词索引（#78）
           "knowledge/V119__kb_qa_pair_direct_answer.sql",
           // 0.9.9 重排截断长度进配置页（可运行时改）
           "platform/V120__platform_retrieval_max_length.sql",
-          "knowledge/V121__gr_entity_mission_type.sql",
-          "knowledge/V122__gr_extraction_run.sql",
-          "knowledge/V123__gr_entity_anchor_allowed.sql",
-          "knowledge/V124__gr_entity_dict_person_kinds.sql",
-          "knowledge/V125__gr_entity_review_state.sql",
+          "knowledge/V121__kb_entity_mission_type.sql",
+          "knowledge/V122__kb_extraction_run.sql",
+          "knowledge/V123__kb_entity_anchor_allowed.sql",
+          "knowledge/V124__kb_entity_dict_person_kinds.sql",
+          "knowledge/V125__kb_entity_review_state.sql",
           // ── 以下为 S5–0.12 期间新增、此前漏登记的迁移（2026-12-03 补，MigrationInventoryTest 报红）──
           "assistant/V132__agent_type.sql",
           "conversation/V127__cv_message_retrieval_stages.sql",
@@ -203,7 +203,8 @@ final class CaliberShape {
           "toolkit/V135__agent_task_tool_calls.sql",
           "toolkit/V136__artifact_storage_key.sql",
           "toolkit/V138__agent_task_tokens.sql",
-          "knowledge/V126__gr_entity_merge_dismiss.sql");
+          "knowledge/V126__kb_entity_merge_dismiss.sql",
+          "graph/V139__graph_module.sql");
 
   private CaliberShape() {}
 
