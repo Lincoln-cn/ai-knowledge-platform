@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>★ 为什么开关放在登记表上、而不是另开一张表：{@code tk_tool.enabled} 本来就是"允许被放出"的名单 （{@code DevToolRegistry}
  * 一直按它过滤），只是此前没有管理入口 —— 再建一张 {@code tk_tool_enabled} 会让"这项工具到底开没开"有两个答案。这里只补入口，不改口径。
  *
- * <p>★ 权限用平台设置（{@code settings:view} / {@code settings:manage}）：工具登记是全局配置， 不是某个应用或某次对话的动作。
+ * <p>★ 权限复用平台系统管理（{@code system:manage}）：工具登记是全局配置， 不是某个应用或某次对话的动作。
  */
 @RestController
 @RequestMapping("/api/v1/tool-registry/tools")
@@ -33,7 +33,7 @@ public class ToolRegistryController {
 
   /** 全部登记项（含停用的）：管理端要能看到并重新打开。 */
   @GetMapping
-  @PreAuthorize("hasAuthority('settings:view')")
+  @PreAuthorize("hasAuthority('system:manage')")
   public ApiResponse<List<ToolCatalogPort.ToolEntry>> list() {
     return ApiResponse.ok(catalog.entries());
   }
@@ -47,7 +47,7 @@ public class ToolRegistryController {
    * @param body {@code {enabled: true|false}}
    */
   @PutMapping("/{code}/enabled")
-  @PreAuthorize("hasAuthority('settings:manage')")
+  @PreAuthorize("hasAuthority('system:manage')")
   public ApiResponse<ToolCatalogPort.ToolEntry> toggle(
       @PathVariable String code, @RequestBody ToggleBody body) {
     if (body == null) {

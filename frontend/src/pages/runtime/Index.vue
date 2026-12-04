@@ -172,7 +172,7 @@
         <el-table v-loading="toolsLoading" :data="tools" size="small" row-key="id">
           <template #empty>
             <div class="empty-hint">
-              登记表里还没有工具 —— 工具由代码注册（`DevToolRegistry`），这里只负责开与关。
+              {{ toolsError || '登记表里还没有工具 —— 工具由代码注册（`DevToolRegistry`），这里只负责开与关。' }}
             </div>
           </template>
           <el-table-column label="工具" width="200">
@@ -214,6 +214,7 @@ import { listRegisteredTools, setRegisteredToolEnabled, type ToolEntry } from '@
 const view = ref<RuntimeView | null>(null)
 /** 工具登记表（0.13.0 · D4 的管理面）：开关复用 tk_tool.enabled，不建第二张表 */
 const tools = ref<ToolEntry[]>([])
+const toolsError = ref('')
 const toolsLoading = ref(false)
 const savingTool = ref('')
 /**
@@ -257,9 +258,11 @@ async function loadTools() {
   toolsLoading.value = true
   try {
     tools.value = await listRegisteredTools()
-  } catch {
-    // 登记表读不到不该让整页报错：这一段是管理面，运行读数仍是主体
+    toolsError.value = ''
+  } catch (e) {
+    // 读不到（多为权限）要说明原因：空表与"无权限"长得很像，不能让人以为平台没有工具
     tools.value = []
+    toolsError.value = e instanceof Error ? e.message : String(e)
   } finally {
     toolsLoading.value = false
   }
