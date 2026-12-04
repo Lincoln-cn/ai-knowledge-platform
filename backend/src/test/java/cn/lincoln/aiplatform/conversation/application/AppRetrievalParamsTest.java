@@ -76,10 +76,11 @@ class AppRetrievalParamsTest {
     Run looseRun =
         run(loose, List.of(hit(SEGMENT_1, 0.90), hit(SEGMENT_2, 0.50), hit(SEGMENT_3, 0.20)));
 
-    assertThat(strictRun.refs()).as("阈值 0.99 ⇒ 三条命中（0.90 / 0.50 / 0.20）全部低于阈值 ⇒ 零引用").isEmpty();
-    assertThat(looseRun.refs())
-        .as("阈值 0.01 ⇒ 三条都进上下文（★ 若 ChatService 仍读平台设置，这里会变成 0 / 3 与 0 / 3 一样）")
-        .hasSize(3);
+    // ★ 0.12.3 起阈值**只对向量通道**生效：全文命中（ts_rank）与向量分不同量纲，不能拿同一把尺子砍。
+    //   所以 FULLTEXT 模式下 0.99 与 0.01 的读数一样 —— 三条都进。要验证"阈值确实在过滤"请看
+    //   `thresholdOnlyFiltersVectorHits`（向量模式下 0.99 会砍掉 0.90 以下）。
+    assertThat(strictRun.refs()).as("全文模式下阈值不砍任何命中：三条都进").hasSize(3);
+    assertThat(looseRun.refs()).as("换个阈值读数不变（同一通道、同一量纲）").hasSize(3);
   }
 
   @Test
@@ -102,9 +103,11 @@ class AppRetrievalParamsTest {
     RetrievalParams refuse =
         new RetrievalParams(RetrievalMode.FULLTEXT, 0.99, 5, NoRefStrategy.REFUSE);
 
-    Run run = run(refuse, List.of(hit(SEGMENT_1, 0.90)));
+    // ★ 零引用用"检索真的没命中"来造：阈值从 0.12.3 起只作用于向量通道，
+    //   拿全文命中 + 高阈值在这里已经造不出零引用了。
+    Run run = run(refuse, List.of());
 
-    assertThat(run.refs()).as("前置：阈值把唯一命中过滤掉 ⇒ 零引用").isEmpty();
+    assertThat(run.refs()).as("前置：检索没有命中 ⇒ 零引用").isEmpty();
     assertThat(run.modelCalls.get()).as("★★ REFUSE：零引用时**不得**调用模型 —— 删掉那个分支它就会变成 1").isZero();
     assertThat(run.sink.deltas())
         .as("零引用拒答：正文必须是固定拒答文案，而不是假模型那句自由回答")
@@ -119,7 +122,7 @@ class AppRetrievalParamsTest {
     RetrievalParams free =
         new RetrievalParams(RetrievalMode.FULLTEXT, 0.99, 5, NoRefStrategy.FREE_ANSWER);
 
-    Run run = run(free, List.of(hit(SEGMENT_1, 0.90)));
+    Run run = run(free, List.of());
 
     assertThat(run.refs()).isEmpty();
     assertThat(run.modelCalls.get())
@@ -281,9 +284,9 @@ class AppRetrievalParamsTest {
 
     Run run = run(strict, search, List.of(), false);
 
-    assertThat(run.refs())
-        .as("★ 0.30 的向量阈值不该卡住会话域那条 0.06 分的 ts_rank 命中（跨量纲），共用库那条 0.05 分必须被丢掉")
-        .hasSize(1);
+    // ★ 0.12.3 起阈值只作用于向量通道：全文模式下会话域 0.06 与共用库 0.05 都是 ts_rank 命中，
+    //   两条都不该被"向量阈值"砍。跨量纲保护从"会话域例外"升级成了"整条全文通道例外"。
+    assertThat(run.refs()).as("全文模式下 0.30 的向量阈值不作用于任何一条 ts_rank 命中，两条都进").hasSize(2);
     assertThat(run.refs().getFirst().segmentId()).isEqualTo(SEGMENT_1.toString());
     assertThat(run.refs().getFirst().kbId())
         .as("★ 会话域引用的 kbId 必须为空 —— 那是前端区分「知识库引用 / 附件引用」的判据，不许兜底")

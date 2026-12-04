@@ -91,10 +91,11 @@ class ChatDebugTurnTest {
             new RetrievalParams(RetrievalMode.FULLTEXT, 0.99, 5, NoRefStrategy.REFUSE));
     AtomicInteger modelCalls = new AtomicInteger();
 
+    // ★ 0.12.3 起阈值只作用于向量通道：这里用"检索没有命中"来造零引用。
     ChatService service =
         service(
             store,
-            List.of(new SegmentSearchPort.Scored(SEGMENT_ID, 0.90)),
+            List.of(),
             (modelId, prompt, timeout, callback) -> {
               modelCalls.incrementAndGet();
               callback.onEnd(ChatStreamPort.End.COMPLETE, null);
@@ -102,7 +103,7 @@ class ChatDebugTurnTest {
 
     ChatService.DebugAnswer answer = service.debugTurn(APP_ID, QUESTION);
 
-    assertThat(answer.refs()).as("前置：阈值 0.99 把唯一命中过滤掉").isEmpty();
+    assertThat(answer.refs()).as("前置：检索没有命中").isEmpty();
     assertThat(answer.answer()).isEqualTo(ChatService.NO_REF_REFUSAL);
     assertThat(modelCalls.get()).as("★ REFUSE 时调试也不调用模型（与正式轮同一判定）").isZero();
   }

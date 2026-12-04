@@ -96,7 +96,7 @@ class SourceRefSerializationTest {
 
     assertThat(node.properties().stream().map(java.util.Map.Entry::getKey).toList())
         .as(
-            "★ JSON 键名必须逐字等于契约 SourceRef 的 11 个字段名"
+            "★ JSON 键名必须逐字等于契约 SourceRef 的 12 个字段名"
                 + "（写成 doc_name / documentName 都不会报错，只是前端读不到；classification 同理）")
         .containsExactly(
             "index",
@@ -109,7 +109,8 @@ class SourceRefSerializationTest {
             "segmentId",
             "documentId",
             "kbId",
-            "classification");
+            "classification",
+            "retrievalSource");
   }
 
   // ────────────────────────── ② 可选字段：缺省就是缺省 ──────────────────────────

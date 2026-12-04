@@ -146,14 +146,14 @@ class AssistantDebugHttpTest {
     Fixture fixture = seedApp(0.99, "FREE_ANSWER");
     String token = login();
 
-    // ★ 这条问题有 5 个词元，而夹具分段只命中 3 个 ⇒ coverage = 0.6 < 0.99 ⇒ 引用必须为空。
-    //   若 ChatService 仍读平台阈值（没有平台设置时是 0），这里会拿到一条引用 ⇒ 立刻红。
+    // ★ 0.12.3 起阈值**只作用于向量通道**：这条是全文命中（coverage 0.6），应用阈值 0.99 不再砍它。
+    //   要验证"阈值确实在过滤"，得用向量命中（同一把尺子才可比）—— 见 AppRetrievalParamsTest 的相关用例。
     HttpResponse<String> response = postDebug(token, fixture.appId(), "差旅住宿标准 报销 发票");
 
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.body())
-        .as("★ 应用阈值 0.99 > coverage 0.6 ⇒ 零引用（平台阈值 0 时这里会有一条）")
-        .contains("\"refs\":[]");
+        .as("★ 全文命中不吃向量阈值：coverage 0.6 的那条照样进引用")
+        .contains("\"refs\":[{\"index\":1");
   }
 
   // ────────────────────────── 夹具 ──────────────────────────
