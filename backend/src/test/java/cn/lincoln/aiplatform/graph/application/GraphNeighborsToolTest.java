@@ -21,7 +21,8 @@ class GraphNeighborsToolTest {
   private static final UUID KB = UUID.randomUUID();
 
   @Test
-  void 没绑知识库时明确失败而不是返回空列表() {
+  void failsClearlyWithoutKnowledgeBase() {
+    // 没绑知识库时明确失败，而不是返回空列表
     GraphNeighborsTool tool = new GraphNeighborsTool((kbId, name, depth, limit) -> List.of());
     InvocationResult result = tool.invoke(request("张伟", Map.of("entity", "张伟"), List.of()));
 
@@ -31,7 +32,8 @@ class GraphNeighborsToolTest {
   }
 
   @Test
-  void 实体找不到时成功返回空集但要说明查了几个库() {
+  void returnsEmptyButSaysHowManyBasesWereSearched() {
+    // 实体找不到时成功返回空集，但要说明查了几个库
     GraphNeighborsTool tool = new GraphNeighborsTool((kbId, name, depth, limit) -> List.of());
     InvocationResult result = tool.invoke(request("张三", Map.of("entity", "张三"), List.of(KB)));
 
@@ -40,7 +42,8 @@ class GraphNeighborsToolTest {
   }
 
   @Test
-  void 有邻居时输出关系行且限制条数() {
+  void rendersRelationLinesAndRespectsLimit() {
+    // 有邻居时输出关系行，且限制条数
     GraphQueryPort fake =
         (kbId, name, depth, limit) ->
             List.of(

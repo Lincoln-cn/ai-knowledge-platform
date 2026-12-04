@@ -32,7 +32,8 @@ class GraphModuleMigrationTest {
   @Container static final PostgreSQLContainer POSTGRES = PostgresImage.container();
 
   @Test
-  void 空库迁移后只有gr表旧表名一个不剩() throws Exception {
+  void emptyDatabaseKeepsOnlyGraphTables() throws Exception {
+    // 空库迁移后只有 gr_ 表，旧表名一个不剩
     Flyway flyway =
         Flyway.configure()
             .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
