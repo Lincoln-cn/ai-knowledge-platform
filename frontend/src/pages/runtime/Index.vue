@@ -167,6 +167,38 @@
           全平台的动作记录在「审计与风险 → 审计记录」，两处不是同一个问题。
         </p>
       </el-tab-pane>
+
+      <el-tab-pane :label="`工具 ${tools.length}`" name="tools">
+        <el-table v-loading="toolsLoading" :data="tools" size="small" row-key="id">
+          <template #empty>
+            <div class="empty-hint">
+              登记表里还没有工具 —— 工具由代码注册（`DevToolRegistry`），这里只负责开与关。
+            </div>
+          </template>
+          <el-table-column label="工具" width="200">
+            <template #default="{ row }">
+              <span class="mono">{{ row.code }}</span>
+              <span class="tool-name">{{ row.name }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.description }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }">
+              <el-switch
+                :model-value="row.enabled"
+                :loading="savingTool === row.code"
+                @change="(v: boolean | string | number) => toggleTool(row, Boolean(v))"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="footnote">
+          停用不重启：注册表每次读登记表，下一轮对话就不再放出这个工具。已绑到应用/提示词上的名字保留，
+          重新打开即恢复；要"彻底不给用"请去应用的「工具」区取消勾选。
+        </p>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -177,8 +209,13 @@ import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import { downloadArtifact, loadRuntime, type ArtifactRow, type RuntimeView } from '@/api/runtime'
+import { listRegisteredTools, setRegisteredToolEnabled, type ToolEntry } from '@/api/tools'
 
 const view = ref<RuntimeView | null>(null)
+/** 工具登记表（0.13.0 · D4 的管理面）：开关复用 tk_tool.enabled，不建第二张表 */
+const tools = ref<ToolEntry[]>([])
+const toolsLoading = ref(false)
+const savingTool = ref('')
 /**
  * 页头说明带上窗口（0.13.0 · D3）：只显示近 N 天，N 来自服务端配置。
  * 未加载时按 7 天兜底 —— 与 application.yml 的默认值一致，避免"加载前写着别的数"。
@@ -208,10 +245,36 @@ async function reload() {
   error.value = ''
   try {
     view.value = await loadRuntime()
+    void loadTools()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadTools() {
+  toolsLoading.value = true
+  try {
+    tools.value = await listRegisteredTools()
+  } catch {
+    // 登记表读不到不该让整页报错：这一段是管理面，运行读数仍是主体
+    tools.value = []
+  } finally {
+    toolsLoading.value = false
+  }
+}
+
+async function toggleTool(row: ToolEntry, enabled: boolean) {
+  savingTool.value = row.code
+  try {
+    const updated = await setRegisteredToolEnabled(row.code, enabled)
+    row.enabled = updated.enabled
+    ElMessage.success(updated.enabled ? `已启用 ${row.name}` : `已停用 ${row.name}，下一轮对话生效`)
+  } catch (e) {
+    ElMessage.error(`改不动：${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    savingTool.value = ''
   }
 }
 
