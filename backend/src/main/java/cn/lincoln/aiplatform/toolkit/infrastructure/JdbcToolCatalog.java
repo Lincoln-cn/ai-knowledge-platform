@@ -28,4 +28,9 @@ public class JdbcToolCatalog implements ToolCatalogPort {
                 rs.getString("description"),
                 rs.getBoolean("enabled")));
   }
+
+  @Override
+  public boolean setEnabled(String code, boolean enabled) {
+    return jdbc.update("update tk_tool set enabled = ? where code = ?", enabled, code) > 0;
+  }
 }

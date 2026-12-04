@@ -17,6 +17,17 @@ public interface ToolCatalogPort {
   List<ToolEntry> entries();
 
   /**
+   * 开关一项工具（{@code 0.13.0} · D4）。
+   *
+   * <p>★ 停用后注册表下一轮就不再返回它 —— 模型看不到，而不是"看得见但点了报错"。
+   *
+   * @param code 稳定标识
+   * @param enabled 开 / 关
+   * @return 是否命中一行（未登记的工具返回 {@code false}，调用方据此回 400）
+   */
+  boolean setEnabled(String code, boolean enabled);
+
+  /**
    * 一条登记。
    *
    * @param id 主键
