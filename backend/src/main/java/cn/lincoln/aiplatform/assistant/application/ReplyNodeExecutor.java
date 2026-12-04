@@ -60,7 +60,7 @@ public class ReplyNodeExecutor implements NodeExecutor {
     if (content == null || content.isBlank()) {
       throw new IllegalStateException("回复节点的回复内容为空");
     }
-    ctx.state().write(REPLY_KEY, content, KeyUpdate.REPLACE);
+    ctx.state().write(REPLY_KEY, WorkflowVariables.render(content, ctx.state()), KeyUpdate.REPLACE);
   }
 
   /** 配置值是 {@code Object}（来自画布 JSON），统一收敛成 {@code String}；非字符串一律当没配。 */

@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 从暂停点恢复一次执行。
@@ -135,6 +137,9 @@ public class WorkflowResumeService {
     String key = answerKey(pause.nodeType());
     if (key != null && answer != null && !answer.isBlank()) {
       state.write(key, answer, KeyUpdate.REPLACE);
+      if ("FORM_NODE".equals(pause.nodeType())) {
+        writeFormFields(state, answer);
+      }
     }
 
     Instant began = Instant.now();
@@ -220,6 +225,40 @@ public class WorkflowResumeService {
 
   /** 单入口图的起点：一次恢复只带一个答案。 */
   static final Set<String> KNOWN_TYPES = Set.of("QUESTION_NODE", "FORM_NODE");
+
+  /** 表单字段的平铺键前缀：{@code form_data.name} 也认这个（见 {@link WorkflowVariables#resolve}）。 */
+  static final String FORM_FIELD_PREFIX = "form_data_";
+
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  /**
+   * 把表单答案拆成逐字段的平铺键（{@code form_data_<字段>}），整串仍保留在 {@code form_data}。
+   *
+   * <p>★ 为什么要拆：{@code FlowState} 是平铺的字符串表。只写整串时，画布上「下游用 {@code ${form_data.name}} 取值」这句设计无法成立 ——
+   * 复现出来的现象是下游拿到整串 JSON（或占位符原样）。 拆成平铺键后 {@link WorkflowVariables}
+   * 才能按点号形式取到值；整串继续留着，给"直接展示整张表单"的用法兼容。
+   *
+   * <p>★ 解析失败只当"用户填的是一段文本"处理（保留整串、不写子键），不抛 —— 表单节点也允许纯文本填写。
+   */
+  private static void writeFormFields(FlowState state, String answer) {
+    try {
+      JsonNode root = JSON.readTree(answer);
+      if (root == null || !root.isObject()) {
+        return;
+      }
+      root.properties()
+          .forEach(
+              entry -> {
+                JsonNode value = entry.getValue();
+                if (value != null && value.isValueNode() && !value.isNull()) {
+                  state.write(
+                      FORM_FIELD_PREFIX + entry.getKey(), value.asString(), KeyUpdate.REPLACE);
+                }
+              });
+    } catch (RuntimeException e) {
+      // 不是 JSON（用户填的整段文本）⇒ 只保留整串
+    }
+  }
 
   /** 便于测试：把快照读成一份普通 map。 */
   static Map<String, String> snapshotOf(WorkflowPause pause) {

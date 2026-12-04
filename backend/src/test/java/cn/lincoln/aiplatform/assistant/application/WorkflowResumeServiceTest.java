@@ -152,12 +152,23 @@ class WorkflowResumeServiceTest {
 
     FlowState resumed = captureStateHandedToExecutor(graphWithForm(), submitted);
 
-    assertThat(resumed.read("form_data"))
-        .as("FORM_NODE 的答复应原样落进 form_data（整串 JSON），FlowState 不做按字段解构")
-        .isEqualTo(submitted);
-    assertThat(resumed.asMap())
-        .as("没有点号路径解析 ⇒ 只该有一个 form_data 键，不该出现 form_data.name 这类子键")
-        .containsOnlyKeys("form_data");
+    assertThat(resumed.read("form_data")).as("整串仍然保留：直接展示整张表单的用法要能拿到原文").isEqualTo(submitted);
+    assertThat(resumed.read("form_data_name"))
+        .as("逐字段平铺写：下游 ${form_data.name} 靠它解析（FlowState 是平铺的字符串表）")
+        .isEqualTo("张三");
+    assertThat(resumed.read("form_data_days")).isEqualTo("3");
+  }
+
+  /** 表单答复不是 JSON（用户填了一段文本）⇒ 只保留整串，不写子键，也不抛。 */
+  @Test
+  void aNonJsonFormAnswerOnlyKeepsTheWholeString() {
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-form", "FORM_NODE", Map.of())));
+
+    FlowState resumed = captureStateHandedToExecutor(graphWithForm(), "这是一段普通文字");
+
+    assertThat(resumed.read("form_data")).isEqualTo("这是一段普通文字");
+    assertThat(resumed.asMap()).containsOnlyKeys("form_data");
   }
 
   /**
