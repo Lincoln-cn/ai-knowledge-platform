@@ -1,9 +1,6 @@
 <template>
   <div class="page">
-    <PageHeader
-      title="工具运行"
-      desc="工具调用与产物的只读读数，看最近跑过什么，不触发执行，也不会重试或取消"
-    >
+    <PageHeader title="工具运行" :desc="headerDesc">
       <template #actions>
         <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       </template>
@@ -182,6 +179,14 @@ import PageHeader from '@/components/PageHeader.vue'
 import { downloadArtifact, loadRuntime, type ArtifactRow, type RuntimeView } from '@/api/runtime'
 
 const view = ref<RuntimeView | null>(null)
+/**
+ * 页头说明带上窗口（0.13.0 · D3）：只显示近 N 天，N 来自服务端配置。
+ * 未加载时按 7 天兜底 —— 与 application.yml 的默认值一致，避免"加载前写着别的数"。
+ */
+const headerDesc = computed(
+  () =>
+    `工具调用与产物的只读读数，只显示近 ${view.value?.retentionDays ?? 7} 天，看最近跑过什么，不触发执行`,
+)
 const loading = ref(false)
 const error = ref('')
 const tab = ref<'calls' | 'artifacts' | 'tasks' | 'audits'>('calls')

@@ -133,6 +133,10 @@ app:
     # 回收先删文件后删行，删不掉的下一轮还会被选中。
     artifact-retention-days: ${TOOLKIT_ARTIFACT_RETENTION_DAYS:30}
     artifact-retention-cron: "${TOOLKIT_ARTIFACT_RETENTION_CRON:0 30 3 * * *}"
+
+  # 运行时状态页（/ops/runtime）看多远：只决定读数的默认窗口，不决定数据保留（保留由备份与清理策略管）
+  runtime:
+    retention-days: ${RUNTIME_RETENTION_DAYS:7}
     agent:
       # 一次智能体任务最多几步（AgentLoop 的计划步数上限）。
       # ★ 写在这里而不是常量：设计说"可按应用配置覆盖"，现在是全局默认。

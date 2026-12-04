@@ -60,6 +60,8 @@ export interface RuntimeAudit {
 }
 
 export interface RuntimeView {
+  /** 这一页看的天数（0.13.0 · D3：app.runtime.retention-days）。只决定读数窗口，不是数据保留策略 */
+  retentionDays: number
   summary: ToolRuntimeSummary
   invocations: ToolInvocationRow[]
   artifacts: ArtifactRow[]

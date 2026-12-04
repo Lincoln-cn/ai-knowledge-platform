@@ -19,7 +19,7 @@ public interface ToolRuntimeQueryPort {
    *
    * @return 总数、成功、失败（含超时/取消/起不来）、执行中、产物数
    */
-  Summary summary();
+  Summary summary(Instant since);
 
   /**
    * 最近的工具调用。
@@ -27,7 +27,7 @@ public interface ToolRuntimeQueryPort {
    * @param limit 条数（调用方负责夹到 1–200）
    * @return 时间倒序
    */
-  List<ToolInvocationRow> recentInvocations(int limit);
+  List<ToolInvocationRow> recentInvocations(int limit, Instant since);
 
   /**
    * 最近的产物。
@@ -35,7 +35,7 @@ public interface ToolRuntimeQueryPort {
    * @param limit 条数（调用方负责夹到 1–200）
    * @return 时间倒序
    */
-  List<ArtifactRow> recentArtifacts(int limit);
+  List<ArtifactRow> recentArtifacts(int limit, Instant since);
 
   /**
    * 最近的智能体任务（{@code 0.11.0} · A5）。
@@ -43,7 +43,7 @@ public interface ToolRuntimeQueryPort {
    * @param limit 条数（调用方负责夹到 1–200）
    * @return 时间倒序
    */
-  List<TaskRow> recentTasks(int limit);
+  List<TaskRow> recentTasks(int limit, Instant since);
 
   /**
    * 与工具/产物相关的最近审计（0.13.0 · D2 的第四段）。
@@ -54,7 +54,7 @@ public interface ToolRuntimeQueryPort {
    * @param limit 条数（调用方负责夹到 1–200）
    * @return 时间倒序
    */
-  List<AuditRow> recentAudits(int limit);
+  List<AuditRow> recentAudits(int limit, Instant since);
 
   /**
    * 汇总。

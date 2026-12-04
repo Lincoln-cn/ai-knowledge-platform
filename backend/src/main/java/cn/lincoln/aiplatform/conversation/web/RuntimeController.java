@@ -2,7 +2,10 @@ package cn.lincoln.aiplatform.conversation.web;
 
 import cn.lincoln.aiplatform.platform.web.ApiResponse;
 import cn.lincoln.aiplatform.toolkit.ToolRuntimeQueryPort;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,8 +26,13 @@ public class RuntimeController {
 
   private final ToolRuntimeQueryPort runtime;
 
-  public RuntimeController(ToolRuntimeQueryPort runtime) {
+  /** 运行读数的保留天数：与"要不要清理"无关，只决定这一页看多远（清理是保留策略的另一个问题）。 */
+  private final int retentionDays;
+
+  public RuntimeController(
+      ToolRuntimeQueryPort runtime, @Value("${app.runtime.retention-days:7}") int retentionDays) {
     this.runtime = runtime;
+    this.retentionDays = Math.max(1, retentionDays);
   }
 
   /**
@@ -39,18 +47,21 @@ public class RuntimeController {
   @PreAuthorize("hasAuthority('dashboard:view')")
   public ApiResponse<RuntimeView> load(@RequestParam(defaultValue = "50") int limit) {
     int safeLimit = Math.max(1, Math.min(200, limit));
+    Instant since = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
     return ApiResponse.ok(
         new RuntimeView(
-            runtime.summary(),
-            runtime.recentInvocations(safeLimit),
-            runtime.recentArtifacts(safeLimit),
-            runtime.recentTasks(safeLimit),
-            runtime.recentAudits(safeLimit)));
+            retentionDays,
+            runtime.summary(since),
+            runtime.recentInvocations(safeLimit, since),
+            runtime.recentArtifacts(safeLimit, since),
+            runtime.recentTasks(safeLimit, since),
+            runtime.recentAudits(safeLimit, since)));
   }
 
   /**
    * 状态页的返回体。
    *
+   * @param retentionDays 这一页看的天数（{@code app.runtime.retention-days}）
    * @param summary 汇总
    * @param invocations 最近的工具调用
    * @param artifacts 最近的产物
@@ -58,6 +69,7 @@ public class RuntimeController {
    * @param audits 与工具/产物相关的最近审计（{@code 0.13.0} · D2 第四段）
    */
   public record RuntimeView(
+      int retentionDays,
       ToolRuntimeQueryPort.Summary summary,
       List<ToolRuntimeQueryPort.ToolInvocationRow> invocations,
       List<ToolRuntimeQueryPort.ArtifactRow> artifacts,
