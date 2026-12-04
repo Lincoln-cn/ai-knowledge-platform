@@ -69,7 +69,10 @@ spring:
     openai:
       # ★ 开发期直连 Ollama 自带的 OpenAI 兼容端点（09 §3.13.5）。
       #   试用期换 JAiRouter 时只改这一行 —— 这也是"不用网关专有字段"这条纪律的用处。
-      base-url: ${AI_BASE_URL:http://localhost:11434/v1}
+      # ★ 用 127.0.0.1 而不是 localhost：JDK 在 IPv6 环境里会把 localhost 解析成 ::1，
+      #   而本地 Ollama / 桩（scripts/aip-stub.cmd）只绑 IPv4 ⇒ 连接失败报
+      #   "Permission denied: getsockopt"，看起来像网络被拦，实际是地址族不匹配。
+      base-url: ${AI_BASE_URL:http://127.0.0.1:11434/v1}
       # Ollama 不校验 key，但 Spring AI 的 OpenAI 自动配置要求它非空
       api-key: ${AI_API_KEY:ollama-local}
 
