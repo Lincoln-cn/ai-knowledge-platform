@@ -175,10 +175,12 @@
               {{ toolsError || '登记表里还没有工具 —— 工具由代码注册（`DevToolRegistry`），这里只负责开与关。' }}
             </div>
           </template>
-          <el-table-column label="工具" width="200">
+          <el-table-column label="工具" width="220">
             <template #default="{ row }">
-              <span class="mono">{{ row.code }}</span>
-              <span class="tool-name">{{ row.name }}</span>
+              <div class="tool-cell">
+                <span class="mono">{{ row.code }}</span>
+                <span class="tool-name">{{ row.name }}</span>
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="说明" min-width="260" show-overflow-tooltip>
@@ -427,5 +429,17 @@ onMounted(reload)
   padding: 24px 16px;
   color: var(--el-text-color-secondary);
   font-size: var(--el-font-size-base);
+}
+
+.tool-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.tool-name {
+  color: var(--fg-2);
+  font-size: var(--text-2xs);
 }
 </style>
