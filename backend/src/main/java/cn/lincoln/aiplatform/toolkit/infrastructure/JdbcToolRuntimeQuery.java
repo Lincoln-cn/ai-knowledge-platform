@@ -95,4 +95,22 @@ public class JdbcToolRuntimeQuery implements ToolRuntimeQueryPort {
                 rs.getTimestamp("created_at").toInstant()),
         limit);
   }
+
+  @Override
+  public List<AuditRow> recentAudits(int limit) {
+    return jdbc.query(
+        "select id, action, resource_type, resource_id, actor_name, detail, created_at"
+            + " from pf_audit_log where action in ('tool.invoke', 'artifact.download')"
+            + " order by created_at desc limit ?",
+        (rs, rowNum) ->
+            new AuditRow(
+                rs.getObject("id", java.util.UUID.class),
+                rs.getString("action"),
+                rs.getString("resource_type"),
+                rs.getString("resource_id"),
+                rs.getString("actor_name"),
+                rs.getString("detail"),
+                rs.getTimestamp("created_at").toInstant()),
+        limit);
+  }
 }

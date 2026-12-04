@@ -48,12 +48,25 @@ export interface RuntimeTask {
   createdAt: string
 }
 
+export interface RuntimeAudit {
+  id: string
+  action: string
+  resourceType: string
+  resourceId: string
+  actorName: string | null
+  /** 明细原始 JSON（页面只展示，不解析——解析口径变了不该让页面跟着变）。 */
+  detail: string | null
+  createdAt: string
+}
+
 export interface RuntimeView {
   summary: ToolRuntimeSummary
   invocations: ToolInvocationRow[]
   artifacts: ArtifactRow[]
   /** 智能体任务（0.11.0 · A5）：它说"这一轮在完成什么"，工具说"为了它调用了什么" */
   tasks: RuntimeTask[]
+  /** 与工具/产物相关的审计（0.13.0 · D2 第四段）：只含 tool.invoke 与 artifact.download */
+  audits: RuntimeAudit[]
 }
 
 /** 汇总 + 最近调用 + 最近产物 + 最近任务（一次读全，`limit` 由后端夹到 1–200）。 */

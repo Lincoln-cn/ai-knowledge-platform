@@ -137,6 +137,39 @@
           所以列表里看得到的产物，只有它所属会话的人能取到。
         </p>
       </el-tab-pane>
+
+      <el-tab-pane :label="`审计 ${view?.audits.length ?? 0}`" name="audits">
+        <el-table v-loading="loading" :data="view?.audits ?? []" size="small" row-key="id">
+          <template #empty>
+            <div class="empty-hint">
+              还没有运行侧审计 —— 跑过一次工具或下载过一次产物之后，这里会出现那两笔留痕。
+            </div>
+          </template>
+          <el-table-column label="时间" width="180">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="动作" width="150">
+            <template #default="{ row }">
+              <span class="mono">{{ row.action }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作人" width="120">
+            <template #default="{ row }">{{ row.actorName ?? '系统' }}</template>
+          </el-table-column>
+          <el-table-column label="对象" min-width="200">
+            <template #default="{ row }">
+              <span class="mono">{{ row.resourceType }} · {{ row.resourceId }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="明细" min-width="240" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.detail ?? '' }}</template>
+          </el-table-column>
+        </el-table>
+        <p class="footnote">
+          只列两笔：工具调用的终态（`tool.invoke`）与产物下载（`artifact.download`）。
+          全平台的动作记录在「审计与风险 → 审计记录」，两处不是同一个问题。
+        </p>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -151,7 +184,7 @@ import { downloadArtifact, loadRuntime, type ArtifactRow, type RuntimeView } fro
 const view = ref<RuntimeView | null>(null)
 const loading = ref(false)
 const error = ref('')
-const tab = ref<'calls' | 'artifacts' | 'tasks'>('calls')
+const tab = ref<'calls' | 'artifacts' | 'tasks' | 'audits'>('calls')
 const downloading = ref('')
 
 const stats = computed(() => {

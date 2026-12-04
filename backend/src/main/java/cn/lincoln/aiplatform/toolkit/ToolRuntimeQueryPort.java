@@ -46,6 +46,17 @@ public interface ToolRuntimeQueryPort {
   List<TaskRow> recentTasks(int limit);
 
   /**
+   * 与工具/产物相关的最近审计（0.13.0 · D2 的第四段）。
+   *
+   * <p>★ 只取两个动作：{@code tool.invoke} 与 {@code artifact.download}。运行页回答的是「这条链路发生过什么」，
+   * 不是「全平台谁改了什么」——后者在审计页，两处不是同一个问题，不合并成一张表。
+   *
+   * @param limit 条数（调用方负责夹到 1–200）
+   * @return 时间倒序
+   */
+  List<AuditRow> recentAudits(int limit);
+
+  /**
    * 汇总。
    *
    * @param total 总调用数
@@ -115,5 +126,25 @@ public interface ToolRuntimeQueryPort {
       String name,
       String mediaType,
       long sizeBytes,
+      Instant createdAt) {}
+
+  /**
+   * 一条运行侧审计。
+   *
+   * @param id 审计主键
+   * @param action 动作码（{@code tool.invoke} / {@code artifact.download}）
+   * @param resourceType 资源类型（{@code TOOL_INVOCATION} / {@code ARTIFACT}）
+   * @param resourceId 资源主键
+   * @param actorName 操作人快照（系统动作为空）
+   * @param detail 明细（原始 JSON 字符串；页面只展示，不解析）
+   * @param createdAt 发生时间
+   */
+  record AuditRow(
+      UUID id,
+      String action,
+      String resourceType,
+      String resourceId,
+      String actorName,
+      String detail,
       Instant createdAt) {}
 }

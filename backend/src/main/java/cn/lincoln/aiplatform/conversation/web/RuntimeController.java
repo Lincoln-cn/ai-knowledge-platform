@@ -44,7 +44,8 @@ public class RuntimeController {
             runtime.summary(),
             runtime.recentInvocations(safeLimit),
             runtime.recentArtifacts(safeLimit),
-            runtime.recentTasks(safeLimit)));
+            runtime.recentTasks(safeLimit),
+            runtime.recentAudits(safeLimit)));
   }
 
   /**
@@ -54,10 +55,12 @@ public class RuntimeController {
    * @param invocations 最近的工具调用
    * @param artifacts 最近的产物
    * @param tasks 最近的智能体任务（{@code 0.11.0} · A5）
+   * @param audits 与工具/产物相关的最近审计（{@code 0.13.0} · D2 第四段）
    */
   public record RuntimeView(
       ToolRuntimeQueryPort.Summary summary,
       List<ToolRuntimeQueryPort.ToolInvocationRow> invocations,
       List<ToolRuntimeQueryPort.ArtifactRow> artifacts,
-      List<ToolRuntimeQueryPort.TaskRow> tasks) {}
+      List<ToolRuntimeQueryPort.TaskRow> tasks,
+      List<ToolRuntimeQueryPort.AuditRow> audits) {}
 }
