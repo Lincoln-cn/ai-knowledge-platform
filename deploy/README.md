@@ -485,6 +485,7 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.toolkit.artifact-retention-cron`（`TOOLKIT_ARTIFACT_RETENTION_CRON`） | `0 30 3 * * *` | 回收作业的执行时刻（Spring 六段式）。配错会抛 cron 解析异常、服务起不来 —— 这一条是"配错就红"的少数例外 |
 | `app.toolkit.agent.max-steps`（`TOOLKIT_AGENT_MAX_STEPS`） | 8 | 一次智能体任务最多几步。★ 上限写死在 `AgentLoop` 的 `parseSteps` 里（超过就只取前 N 步），调大等于允许更长的自查循环，成本随之上升 |
 | `app.toolkit.dev-tools.enabled`（`TOOLKIT_DEV_TOOLS_ENABLED`） | false | 开发工具（`echo` / `slow` / `python`）是否装配。**生产不要打开 `python`**：它是"容器里跑任意代码"的入口，只该在演示/联调环境出现 |
+| `app.runtime.retention-days`（`RUNTIME_RETENTION_DAYS`） | 7 | 工具运行页只显示最近几天的读数。★ 这是**读数窗口**，不是数据保留策略：产物另由 `app.toolkit.artifact-retention-days` 回收，调小这个值不会删任何数据 |
 
 ### 数据库、端口与上游
 
