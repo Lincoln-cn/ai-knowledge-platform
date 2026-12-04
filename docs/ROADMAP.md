@@ -571,6 +571,9 @@ M6 结束时基于 B1–B7 实测值做一次正式复盘：**H1 不成立**（�
 | ✅ **0.10.x（半步 1）**<br>已交付（0.12.0） | **工具调用链路**：`toolkit` 端口与注册表 · `ToolLoop` · 容器内执行 · `tool_invocation` / `artifact` 两表 · 运行时状态页 | `0.9.9` 修掉 `WORKFLOW` 静默降级后提前（`#294`）；计划 = `docs/Agent能力-0.10.x版本开发计划.md`，**不属 MVP** |
 | ✅ **0.11.x（Agent 跑起来）**<br>已交付（0.12.0） | `AgentLoop`（计划 → 逐步执行 → 观察 → 汇总）· `AGENT` 应用类型 · `tk_task` 任务表 · 停止即暂停、从断点续跑 · 计划 `docs/AGENT-0.11.0设计.md` | 复用 0.10.x 的 `ToolLoop` / `ToolExecutor` / `tk_tool_invocation` / 两帧事件 / 停止信号；**不属 MVP** |
 | ✅ **0.12.x（补齐）**<br>已交付（0.12.0） | 定向共享（`cv_share.shared_with`）· 产物落盘 `FileStorePort` + 配额/保留期 · 多步预算读数 · 跨轮目标 · 下载审计 | 0.11.x 之后单独验收；**不属 MVP** |
+| ✅ **0.13.0（工具与配置模型）**<br>已交付（0.13.0） | 表单节点续跑（整串 + `form_data_<字段>` + 回复渲染 `${...}`）· 相似度阈值口径（只对向量通道）· 运行时读数窗口（`app.runtime.retention-days`）· 工具登记表开关入口 · `docs/工具运行时报文协议.md` | 工具与配置这一层的收口；**不属 MVP** |
+
+> **0.13.0 交付摘要（2026-12-04）**：表单节点续跑时把提交字段写进 `form_data_<字段>`，回复节点统一走 `WorkflowVariables.render`（此前 `${...}` 原样漏出）；相似度阈值说明统一为「只对向量通道生效（全文命中的匹配度不参与）」；`/runtime` 页加读数窗口并写明「窗口是看多远，不是删多少」；工具登记表补 `GET/PUT /api/v1/tool-registry/tools` 开关入口（复用既有 `tk_tool.enabled`，不建第二张开关表）；工具运行时报文协议落成文档。
 
 > **0.12.0 交付摘要（2026-12-03）**：三段合并发布为一个版本 —— 工具链路（`toolkit` 端口 / `DevToolRegistry` / `ToolLoop` / Docker 容器执行 / `tk_tool_invocation` 与 `tk_artifact`）、智能体（`AGENT` 应用类型 / `AgentLoop` 计划-执行-汇总 / `tk_task` / 停止即暂停与断点续跑 / 自动续跑上一轮未完成任务）、补齐（`cv_share.shared_with` 定向共享 / 产物落 `FileStorePort` + 会话配额与保留期 / 任务表记 token 与工具调用次数 / 下载审计 / 预算可配）。
 > 发布记录见 `CHANGELOG.md` 的 `0.12.0` 节；设计见 `docs/AGENT-0.11.0设计.md`。**这三段都不属 MVP**（`§二` 脚注），MVP 三张清单的定义不变。
