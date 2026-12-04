@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.assistant.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -135,6 +136,81 @@ class WorkflowResumeServiceTest {
         .isEqualTo("REPLY_NODE");
   }
 
+  /**
+   * 现状钉子：{@code FORM_NODE} 续跑时，用户提交的表单内容**整段字符串**写进 {@code form_data}。
+   *
+   * <p>★ 为什么这条值得钉住：{@link FlowState} 是平铺的 {@code Map<String,String>}，没有点号路径解析；而 {@code
+   * WorkflowResumeService#answerKey} 只按节点类型给出一个键名（{@code form_data}）。所以一次提交 <code>
+   * {"name":"张三","days":3}</code> 之后，下游看到的是**这一整串 JSON 文本**，不是 {@code form_data.name}
+   * 这类按字段拆开的键。断言逐字相等，就是为了让「有人把 form_data 改成按字段解构」这件事在测试里立刻变红。
+   */
+  @Test
+  void formAnswerIsWrittenToFormDataAsTheWholeSubmittedString() {
+    String submitted = "{\"name\":\"张三\",\"days\":3}";
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-form", "FORM_NODE", Map.of())));
+
+    FlowState resumed = captureStateHandedToExecutor(graphWithForm(), submitted);
+
+    assertThat(resumed.read("form_data"))
+        .as("FORM_NODE 的答复应原样落进 form_data（整串 JSON），FlowState 不做按字段解构")
+        .isEqualTo(submitted);
+    assertThat(resumed.asMap())
+        .as("没有点号路径解析 ⇒ 只该有一个 form_data 键，不该出现 form_data.name 这类子键")
+        .containsOnlyKeys("form_data");
+  }
+
+  /**
+   * 现状钉子：{@code QUESTION_NODE} 续跑时，这次的答复**覆盖**上一次的 {@code query}，旧值不残留。
+   *
+   * <p>★ 与表单那条的区别：{@code query} 在暂停快照里已经有一个旧值（原问题），续跑是 {@code KeyUpdate.REPLACE} 语义 —— 若被改成 {@code
+   * APPEND}，这里断言到的会是「旧问题」+「新答复」的拼接。
+   */
+  @Test
+  void questionAnswerReplacesTheOldQueryOnResume() {
+    String previous = "原来的问题";
+    String submitted = "住宿标准是多少";
+    when(pauses.find(executionId))
+        .thenReturn(
+            Optional.of(pause(null, 1, "n-ask", "QUESTION_NODE", Map.of("query", previous))));
+
+    FlowState resumed = captureStateHandedToExecutor(graphWithQuestion(), submitted);
+
+    assertThat(resumed.read("query")).as("续跑应把 query 换成这次答复，而不是与旧值拼接").isEqualTo(submitted);
+    assertThat(resumed.asMap()).as("旧值不残留：整张变量表里不再出现上一次的问题").doesNotContainValue(previous);
+  }
+
+  /**
+   * 走完 {@code resume} 的前置条件与状态装配，并把交给执行器的那份 {@link FlowState} 捉出来。
+   *
+   * <p>★ 用 mock 执行器是为了在「服务 → 执行器」这个边界上取样本：{@code resume} 不返回装配后的状态
+   * （成功时只把**原快照**标记成已恢复，最终状态不回存），直接断言服务交出去的那份 map 才钉得准。
+   */
+  private FlowState captureStateHandedToExecutor(WorkflowCompiler.Graph graph, String answer) {
+    when(executor.resumeAndReturn(any(), any(), anyString(), anyInt(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(4));
+
+    WorkflowResumeService.Result result = service.resume(assistantId, executionId, graph, answer);
+    assertThat(result.pausedAgain()).as("这张图没有第二个人工介入节点 ⇒ 不该再停一次").isFalse();
+
+    ArgumentCaptor<FlowState> state = ArgumentCaptor.forClass(FlowState.class);
+    verify(executor).resumeAndReturn(any(), any(), anyString(), anyInt(), state.capture());
+    return state.getValue();
+  }
+
+  /** 开始 → 表单 → 回复：暂停点是中间那一步（START 已跑完，所以 stepsDone=1）。 */
+  private WorkflowCompiler.Graph graphWithForm() {
+    return new WorkflowCompiler.Graph(
+        List.of(
+            new WorkflowCompiler.Node("n-start", "START_NODE"),
+            new WorkflowCompiler.Node("n-form", "FORM_NODE"),
+            new WorkflowCompiler.Node(
+                "n-reply", "REPLY_NODE", Map.of("config", Map.of("content", "已收到")))),
+        List.of(
+            new WorkflowCompiler.Edge("n-start", "n-form", null),
+            new WorkflowCompiler.Edge("n-form", "n-reply", null)));
+  }
+
   /** 开始 → 追问 → 回复：暂停点是中间那一步（START 已跑完，所以 stepsDone=1）。 */
   private WorkflowCompiler.Graph graphWithQuestion() {
     return new WorkflowCompiler.Graph(
@@ -153,12 +229,17 @@ class WorkflowResumeServiceTest {
   }
 
   private WorkflowPause pause(Instant resumedAt, int stepsDone) {
+    return pause(resumedAt, stepsDone, "n-ask", "QUESTION_NODE", Map.of("query", "原来的问题"));
+  }
+
+  private WorkflowPause pause(
+      Instant resumedAt, int stepsDone, String nodeId, String nodeType, Map<String, String> state) {
     return new WorkflowPause(
         executionId,
         assistantId,
-        "n-ask",
-        "QUESTION_NODE",
-        Map.of("query", "原来的问题"),
+        nodeId,
+        nodeType,
+        state,
         stepsDone,
         Instant.now().minusSeconds(60),
         resumedAt);

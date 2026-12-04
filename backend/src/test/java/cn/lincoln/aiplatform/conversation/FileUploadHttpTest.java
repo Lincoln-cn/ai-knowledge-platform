@@ -129,6 +129,33 @@ class FileUploadHttpTest {
     assertThat(countFiles()).as("被拒的请求不许留下元数据").isEqualTo(before);
   }
 
+  // ─────────────────────── 2.5 · 类型白名单 ───────────────────────
+
+  /**
+   * 不在白名单里的类型 ⇒ 400，且库里不留行。
+   *
+   * <p>★ 这条钉的是<strong>服务端</strong>那道门（2026-12-04 真栈复验发现的缺口）：前端 {@code Composer.vue} 的 {@code
+   * ACCEPT_EXTENSIONS} 只拦界面（拖拽与选择框），直接调本端点能传任意类型 —— 于是"界面上说只收 5 种"只是一句提示。
+   *
+   * <p>同源纪律：改白名单必须同时改前端 {@code ACCEPT_EXTENSIONS}，两边判据是同一组扩展名。
+   */
+  @Test
+  void anUnsupportedFileTypeIsRejected() throws Exception {
+    String token = login("admin", "admin");
+    long before = countFiles();
+
+    HttpResponse<String> response = upload(token, "截图.png", "image/png", new byte[] {1, 2, 3});
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body())
+        .as("要说清是类型问题，并列出能传什么")
+        .contains("不支持的附件类型")
+        .contains(".png")
+        .contains(".docx")
+        .contains(".pdf");
+    assertThat(countFiles()).as("被拒的请求不许留下元数据").isEqualTo(before);
+  }
+
   // ─────────────────────── 3 · 超限 ───────────────────────
 
   /**
@@ -143,7 +170,7 @@ class FileUploadHttpTest {
     long before = countFiles();
     byte[] tooBig = new byte[25 * 1024 * 1024];
 
-    HttpResponse<String> response = upload(token, "大文件.bin", "application/octet-stream", tooBig);
+    HttpResponse<String> response = upload(token, "大文件.txt", "text/plain", tooBig);
 
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(response.body()).contains("文件超过上限").contains("26214400").contains("20971520");

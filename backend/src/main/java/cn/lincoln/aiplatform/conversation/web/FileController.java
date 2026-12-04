@@ -25,10 +25,12 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * <h3>★★ 今天能做到哪一步（诚实边界）</h3>
  *
- * <p>这个端点把字节存好、元数据记下、返回 {@code {id,name,size,mime?}}。<strong>然后就结束了</strong>： {@code
- * ChatController} 收下 {@code attachmentIds} 但<strong>不消费</strong>，所以"上传一份文档再问关于它的问题"这条路径
- * <strong>今天走不通</strong> —— 检索不到它。绑定与入库是下一批（{@code 13 §11.2–11.4.1}）。
- * 写在这里的理由：把"能上传"读成"附件能用了"的人，会先怀疑检索、再怀疑模型，最后才发现这层没接线。
+ * <p>这个端点把字节存好、元数据记下、返回 {@code {id,name,size,mime?}}。返回的 id 由 {@code ChatController} 收进 {@code
+ * attachmentIds}，再交给 {@code AttachmentRegistrar} 与本轮问题一起登记、进检索的"会话域" （2026-12
+ * 起已接线）。<strong>它不会进知识库</strong>（共享库那块要用户显式上传到某个库）。 写在这里的理由：把"能上传"读成"附件已经进了知识库"的人，会在检索结果里找不到它。
+ *
+ * <p>★ 类型白名单在 {@link FileService#upload}（服务端也判一次）：前端 {@code Composer.vue} 的 {@code
+ * ACCEPT_EXTENSIONS} 只拦界面，直接调本端点能绕过它 —— 所以两处是同源的两道门。
  *
  * <h3>★ 表单字段名是 {@code file}</h3>
  *

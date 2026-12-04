@@ -6,6 +6,7 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.domain.FileStorePort;
 import java.time.Clock;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -21,14 +22,27 @@ import org.springframework.stereotype.Service;
  *
  * <h3>★ 今天的边界</h3>
  *
- * <p>上传完就结束了：返回的 id <strong>还没有任何代码消费</strong>（{@code ChatController} 收下 {@code attachmentIds}
- * 但不用）。 那一步（绑定 + 落 {@code kb_document} 让附件进检索）是下一批，见 {@code 13 §11.2–11.4.1}。
+ * <p>上传完返回 {@code {id,name,size,mime}}；这个 id 由 {@code ChatController} 收进 {@code attachmentIds}， 再交给
+ * {@code AttachmentRegistrar} 与本轮问题一起登记、进检索的"会话域"（2026-12 起已接线）。
+ * 附件<strong>不会</strong>进知识库、也不会写进{@code kb_document} —— 那是共享库那块的事。
  */
 @Service
 public class FileService {
 
   /** 展示用文件名的长度上限：够放下中文长标题，又不至于让列表撑爆。 */
   private static final int MAX_NAME_LENGTH = 200;
+
+  /**
+   * ★ 附件类型的<strong>服务端</strong>白名单（与前端 {@code Composer.vue} 的 {@code ACCEPT_EXTENSIONS} 同源）。
+   *
+   * <p>为什么服务端也要判（2026-12-04 真栈复验）：前端那份只拦住界面上的拖拽与选择框，直接调 {@code POST /api/v1/files} 可以传任意类型 ——
+   * 纵深防御缺这一层，"界面上说只收 5 种"就只是一句提示。
+   *
+   * <p>同源纪律：改这里必须同时改 {@code frontend/src/pages/conversation/components/Composer.vue}，判据见 {@code
+   * FileUploadHttpTest#anUnsupportedFileTypeIsRejected}。
+   */
+  private static final Set<String> ALLOWED_EXTENSIONS =
+      Set.of(".docx", ".txt", ".md", ".pptx", ".pdf");
 
   private final FileRefRepository files;
   private final FileStorePort store;
@@ -57,6 +71,13 @@ public class FileService {
    */
   public FileView upload(String originalName, String contentType, byte[] content, UUID ownerId) {
     String name = displayName(originalName);
+    String extension = extensionOf(name);
+    if (!ALLOWED_EXTENSIONS.contains(extension)) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST,
+          "不支持的附件类型：" + (extension.isEmpty() ? "没有扩展名" : extension),
+          "目前只接受 .docx / .txt / .md / .pptx / .pdf —— 问答链路要能从附件里解析正文并给出引用；" + "图片、表格、音视频还不支持");
+    }
     if (content == null || content.length == 0) {
       throw new BusinessException(
           ErrorCode.BAD_REQUEST, "文件内容为空（0 字节）", "请确认选中的不是占位文件或空文档；有些系统导出的空文件看着有大小，其实没有内容");
@@ -118,5 +139,11 @@ public class FileService {
 
   private static String blankToNull(String value) {
     return value == null || value.isBlank() ? null : value.trim();
+  }
+
+  /** 取小写扩展名（含点）；没有点或点在末尾时返回空串 —— 由调用方决定怎么报。 */
+  private static String extensionOf(String name) {
+    int dot = name.lastIndexOf('.');
+    return dot >= 0 ? name.substring(dot).toLowerCase(java.util.Locale.ROOT) : "";
   }
 }

@@ -8,7 +8,7 @@
   >
     <!-- 拖拽经过时给一层说明：只靠边框变色，用户不知道"松手会发生什么" -->
     <div v-if="dropActive" class="drop-hint">
-      松开即添加附件（.docx / .txt / .md / .pptx / .pdf）
+      松开即添加附件（{{ ACCEPT_LABEL }}）
     </div>
     <!-- 附件标签：展示在输入框上方，可移除；上传中/失败有可读状态 -->
     <div v-if="attachments.length" class="atts">
@@ -41,7 +41,7 @@
             type="file"
             class="hidden-file"
             multiple
-            accept=".docx,.txt,.md,.pptx,.pdf"
+            :accept="ACCEPT_ATTR"
             :disabled="disabled"
             @change="onPickFiles"
           />
@@ -98,6 +98,19 @@ import {
   formatBytes,
   type AttachmentDraft
 } from '../composables/useChatSession'
+
+/*
+ * ★ 附件类型的**唯一**白名单：提示文案 / input.accept / 上传前的校验三处必须同源。
+ *
+ *   为什么不能只靠 input 的 `accept`（2026-12-04 复验实测）：accept 只过滤
+ *   **文件选择对话框**，用户把系统对话框切到"所有文件"就能选进任意类型；
+ *   而**拖拽根本不经过 input** —— 拖一个 .png 进来会直接走 uploadFile，后端也不校验
+ *   扩展名（FileController 只判空/超限），结果是图片以 `att ready` 出现在待发列表里，
+ *   用户以为"支持了"，实际它不会有任何用途。
+ */
+const ACCEPT_EXTENSIONS = ['.docx', '.txt', '.md', '.pptx', '.pdf'] as const
+const ACCEPT_ATTR = ACCEPT_EXTENSIONS.join(',')
+const ACCEPT_LABEL = ACCEPT_EXTENSIONS.join(' / ')
 
 const props = defineProps<{
   generating: boolean
@@ -157,7 +170,25 @@ async function onPickFiles(e: Event) {
 async function uploadFiles(picked: File[]) {
   if (!picked.length) return
 
+  // ★ 白名单在这里判（共享入口），不在 onDrop / onPickFiles 各写一份：
+  //   两条路各判一份，迟早一处改了另一处没改 —— 用户看到的就是"拖拽能传、点击不能传"。
+  const accepted: File[] = []
+  const rejected: string[] = []
   for (const file of picked) {
+    const dot = file.name.lastIndexOf('.')
+    const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : ''
+    if ((ACCEPT_EXTENSIONS as readonly string[]).includes(ext)) accepted.push(file)
+    else rejected.push(file.name)
+  }
+  if (rejected.length) {
+    // ★ 必须说出来：静默丢弃会被当成"拖拽没反应"，用户会反复拖同一个文件
+    const shown = rejected.slice(0, 3).join('、')
+    const more = rejected.length > 3 ? ` 等 ${rejected.length} 个文件` : ''
+    ElMessage.warning(`已忽略不支持的文件：${shown}${more}；仅支持 ${ACCEPT_LABEL}`)
+  }
+  if (!accepted.length) return
+
+  for (const file of accepted) {
     const localId = `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
     const draft: AttachmentDraft = {
       id: localId,
