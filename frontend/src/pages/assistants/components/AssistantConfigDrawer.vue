@@ -173,7 +173,7 @@
             show-input
             :show-input-controls="false"
           />
-          <span class="micro muted">先过滤后取 TopN —— 顺序反了会把噪声带进上下文</span>
+          <span class="micro muted">只对向量通道生效（全文命中的匹配度不参与）；先过滤后取 TopN —— 顺序反了会把噪声带进上下文</span>
         </el-form-item>
 
         <el-form-item label="TopN">

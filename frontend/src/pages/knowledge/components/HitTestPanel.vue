@@ -133,7 +133,7 @@
         <span v-if="singleResult.detected.note" class="d-note">{{ singleResult.detected.note }}</span>
       </div>
       <div v-if="!singleResult.items.length" class="notice warn">
-        没有命中任何分段。可降低相似度阈值、改用混合检索，或确认知识库已启用且分段已向量化。
+        没有命中任何分段。向量模式可降低相似度阈值（阈值只作用于向量通道），或改用混合检索；也确认知识库已启用且分段已向量化。
       </div>
       <div v-else class="hit-grid">
         <div v-for="item in singleResult.items" :key="item.segmentId" class="hit-card panel">

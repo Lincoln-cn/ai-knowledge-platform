@@ -75,7 +75,7 @@
         </el-form-item>
         <el-form-item label="相似度阈值">
           <el-slider v-model="retrieval.threshold" :min="0" :max="1" :step="0.05" show-input :disabled="!canManage" style="width: 280px" />
-          <div class="hint micro">先过滤后取 TopN —— 顺序反了会把噪声带进上下文</div>
+          <div class="hint micro">只对向量通道生效（全文命中的匹配度不参与）；先过滤后取 TopN —— 顺序反了会把噪声带进上下文</div>
         </el-form-item>
         <el-form-item label="TopN">
           <el-input-number v-model="retrieval.topN" :min="1" :max="20" :disabled="!canManage" />
