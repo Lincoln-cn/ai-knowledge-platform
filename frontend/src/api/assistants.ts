@@ -281,14 +281,27 @@ export interface AssistantToolItem {
   bound: boolean
 }
 
-/** 工具视图：平台有哪些 + 这个应用绑了哪些（含工具包）。 */
+/** 一件由「选用的角色提示词」带入的工具（0.13.2 · A1），只读。 */
+export interface AssistantPromptTool {
+  code: string
+  name: string
+  promptId: string
+  promptName: string
+}
+
+/** 工具视图：平台有哪些 + 这个应用绑了哪些（含工具包与提示词带入）。 */
 export interface AssistantToolsView {
   available: AssistantToolItem[]
+  /** 应用**直接**绑定的工具名（可勾选、可取消的那一层）。 */
   bound: string[]
   /** 全部工具包（0.13.x 加；老后端没有这个字段时前端按空数组处理）。 */
   bundles?: ToolBundle[]
   /** 这个应用绑定过的包。 */
   boundBundleIds?: string[]
+  /** 选用的角色提示词带入的工具；只读，取消要去提示词配置里改。 */
+  promptTools?: AssistantPromptTool[]
+  /** 运行期真正生效的集合 = `bound` ∪ `promptTools` 的工具名。 */
+  effective?: string[]
 }
 
 export const getAssistantTools = (id: string) =>

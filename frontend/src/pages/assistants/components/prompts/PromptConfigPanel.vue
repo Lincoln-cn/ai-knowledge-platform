@@ -22,7 +22,7 @@
       </div>
     </div>
 
-    <!-- 六列对齐 workBench/markedSystem/markedConfig.vue 基准 -->
+    <!-- 列对齐 workBench/markedSystem/markedConfig.vue 基准；工具列只在角色指令上出现（0.13.2） -->
     <el-table v-loading="loading" :data="list" size="small">
       <!-- 空态要说下一步：一条都没有时「暂无数据」不告诉用户该做什么；
            搜索无结果与真的没有，是两件事，提示也该不同 -->
@@ -56,6 +56,14 @@
       <el-table-column label="类别" width="110">
         <template #default="{ row }">
           <el-tag size="small" effect="plain">{{ row.typeName }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="!isQuestion" label="工具" width="96">
+        <template #default="{ row }">
+          <el-tag v-if="row.toolCodes?.length" size="small" effect="plain">
+            {{ row.toolCodes.length }} 件
+          </el-tag>
+          <span v-else class="micro muted">不挂工具</span>
         </template>
       </el-table-column>
       <el-table-column label="描述" prop="description" min-width="140" show-overflow-tooltip />

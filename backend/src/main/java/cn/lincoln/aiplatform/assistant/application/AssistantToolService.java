@@ -5,7 +5,6 @@ import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.toolkit.ToolBundlePort;
 import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -28,15 +27,25 @@ public class AssistantToolService {
   private final JdbcTemplate jdbc;
   private final ToolCatalogPort catalog;
   private final ToolBundlePort bundlePort;
+  private final ToolBindingSupport bindingSupport;
 
   public AssistantToolService(
-      JdbcTemplate jdbc, ToolCatalogPort catalog, ToolBundlePort bundlePort) {
+      JdbcTemplate jdbc,
+      ToolCatalogPort catalog,
+      ToolBundlePort bundlePort,
+      ToolBindingSupport bindingSupport) {
     this.jdbc = jdbc;
     this.catalog = catalog;
     this.bundlePort = bundlePort;
+    this.bindingSupport = bindingSupport;
   }
 
-  /** 平台有哪些工具（含停用的）、这个应用绑了哪些、以及全部工具包与该应用绑过的包。 */
+  /**
+   * 平台有哪些工具（含停用的）、这个应用直接绑了哪些、以及全部工具包与该应用绑过的包。
+   *
+   * <p>★ {@code bound} 仍然只表示<strong>应用自己的</strong>绑定（勾选框读它，取消勾选才取消得掉）；角色提示词带入的工具另列在 {@code
+   * promptTools}，运行期取二者并集。
+   */
   public View view(UUID assistantId) {
     requireAssistant(assistantId);
     Set<String> bound = bound(assistantId);
@@ -48,7 +57,30 @@ public class AssistantToolService {
                         e.code(), e.name(), e.description(), e.enabled(), bound.contains(e.code())))
             .toList();
     List<UUID> boundBundleIds = bundlePort.bundleIdsOf(assistantId);
-    return new View(available, bound, bundlePort.list(), boundBundleIds);
+    List<PromptTool> promptTools = promptTools(assistantId);
+    Set<String> effective = new java.util.LinkedHashSet<>(bound);
+    promptTools.forEach(t -> effective.add(t.code()));
+    return new View(
+        available, bound, bundlePort.list(), boundBundleIds, promptTools, Set.copyOf(effective));
+  }
+
+  /** 应用所选角色提示词带入的工具（按提示词与工具名排序，供界面只读展示）。 */
+  private List<PromptTool> promptTools(UUID assistantId) {
+    return jdbc.query(
+        "select pt.tool_code, t.name, pc.id as prompt_id, pc.role_name"
+            + " from as_assistant_prompt ap"
+            + " join as_prompt_config pc on pc.id = ap.prompt_config_id"
+            + " join as_prompt_tool pt on pt.prompt_config_id = pc.id and pt.enabled"
+            + " join tk_tool t on t.code = pt.tool_code and t.enabled"
+            + " where ap.assistant_id = ? and pc.kind = 'ROLE'"
+            + " order by pc.role_name, pt.tool_code",
+        (rs, n) ->
+            new PromptTool(
+                rs.getString("tool_code"),
+                rs.getString("name"),
+                rs.getObject("prompt_id", UUID.class),
+                rs.getString("role_name")),
+        assistantId);
   }
 
   /** 兼容旧调用（只给工具名）：等价于没有选任何包。 */
@@ -68,26 +100,9 @@ public class AssistantToolService {
   @Transactional
   public Set<String> bind(UUID assistantId, List<String> codes, Collection<UUID> bundleIds) {
     requireAssistant(assistantId);
-    List<UUID> wantedBundles =
-        bundleIds == null
-            ? List.of()
-            : bundleIds.stream().filter(x -> x != null).distinct().toList();
-    Set<String> wantedSet = new LinkedHashSet<>();
-    if (codes != null) {
-      codes.stream().filter(c -> c != null && !c.isBlank()).forEach(wantedSet::add);
-    }
-    wantedSet.addAll(bundlePort.expand(wantedBundles));
-    List<String> wanted = List.copyOf(wantedSet);
-    Set<String> known =
-        catalog.entries().stream()
-            .filter(ToolCatalogPort.ToolEntry::enabled)
-            .map(ToolCatalogPort.ToolEntry::code)
-            .collect(java.util.stream.Collectors.toSet());
-    List<String> unknown = wanted.stream().filter(c -> !known.contains(c)).toList();
-    if (!unknown.isEmpty()) {
-      throw new BusinessException(
-          ErrorCode.BAD_REQUEST, "这些工具不存在或已停用：" + String.join("、", unknown), "刷新工具列表后重试");
-    }
+    ToolBindingSupport.Resolution resolved = bindingSupport.resolve(codes, bundleIds);
+    List<String> wanted = resolved.toolCodes();
+    List<UUID> wantedBundles = resolved.bundleIds();
     jdbc.update("delete from as_assistant_tool where assistant_id = ?", assistantId);
     for (String code : wanted) {
       jdbc.update(
@@ -105,7 +120,7 @@ public class AssistantToolService {
     return Set.copyOf(wanted);
   }
 
-  /** 已绑定的 code。 */
+  /** 应用<strong>直接</strong>绑定的 code（不含提示词带入的）。 */
   public Set<String> bound(UUID assistantId) {
     return Set.copyOf(
         jdbc.queryForList(
@@ -126,16 +141,30 @@ public class AssistantToolService {
   /**
    * 工具视图。
    *
-   * @param available 平台工具（带"这个应用绑没绑"）
-   * @param bound 这个应用绑定的 code（已经包含从包展开出来的）
-   * @param bundles 全部工具包（含"被 N 个应用引用"）
+   * @param available 平台工具（带"这个应用直接绑没绑"）
+   * @param bound 这个应用直接绑定的 code（已经包含从包展开出来的；不含提示词带入的）
+   * @param bundles 全部工具包（含"被 N 个应用 / N 个提示词引用"）
    * @param boundBundleIds 这个应用绑定过的包
+   * @param promptTools 所选角色提示词带入的工具（只读来源）
+   * @param effective 运行期实际可用的并集（bound ∪ promptTools）
    */
   public record View(
       List<Available> available,
       Set<String> bound,
       List<ToolBundlePort.BundleView> bundles,
-      List<UUID> boundBundleIds) {}
+      List<UUID> boundBundleIds,
+      List<PromptTool> promptTools,
+      Set<String> effective) {}
+
+  /**
+   * 一件由提示词带入的工具。
+   *
+   * @param code 工具 code
+   * @param name 工具显示名
+   * @param promptId 来源提示词 id
+   * @param promptName 来源提示词名称
+   */
+  public record PromptTool(String code, String name, UUID promptId, String promptName) {}
 
   /**
    * 一件可用工具。

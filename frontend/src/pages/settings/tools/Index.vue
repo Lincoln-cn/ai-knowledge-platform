@@ -102,10 +102,11 @@ const save = async () => {
 }
 
 const remove = async (bundle: ToolBundle) => {
+  const promptRefs = bundle.promptRefCount ?? 0
   const hint =
-    bundle.refCount > 0
-      ? `这个包被 ${bundle.refCount} 个应用引用；删包不会动它们已展开的工具，只是以后不能再整包勾选。`
-      : '删包不影响任何应用（还没有应用引用它）。'
+    bundle.refCount > 0 || promptRefs > 0
+      ? `这个包被 ${bundle.refCount} 个应用、${promptRefs} 件提示词引用；删包不会动它们已展开的工具，只是以后不能再整包勾选。`
+      : '删包不影响任何应用或提示词（还没有人引用它）。'
   try {
     await ElMessageBox.confirm(hint, `删除工具包「${bundle.name}」？`, {
       confirmButtonText: '删除',
@@ -187,8 +188,10 @@ onMounted(load)
             </template>
           </el-table-column>
           <el-table-column prop="description" label="说明" min-width="160" show-overflow-tooltip />
-          <el-table-column label="引用" width="80" align="center">
-            <template #default="{ row }">{{ row.refCount }} 个应用</template>
+          <el-table-column label="引用" width="130" align="center">
+            <template #default="{ row }">
+              {{ row.refCount }} 应用 / {{ row.promptRefCount ?? 0 }} 提示词
+            </template>
           </el-table-column>
           <el-table-column v-if="canManage" label="操作" width="110" align="right">
             <template #default="{ row }">
@@ -201,7 +204,7 @@ onMounted(load)
           </template>
         </el-table>
         <p class="footnote">
-          包只是编辑期的便利：应用选包后，包内工具会在保存时展开成单个工具名；删包不影响已引用它的应用。
+          包只是编辑期的便利：应用或角色提示词选包后，包内工具会在保存时展开成单个工具名；删包不影响已引用它的应用或提示词。
         </p>
       </section>
     </div>

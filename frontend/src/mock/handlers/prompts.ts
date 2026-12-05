@@ -156,6 +156,9 @@ export const promptRoutes: MockRoute[] = [
         typeName: type.typeName,
         description: input.description,
         icon: input.icon,
+        // 提问模板不挂工具（与后端同口径）；角色提示词的绑定原样回显。
+        toolCodes: input.kind === 'QUESTION' ? [] : [...(input.toolCodes ?? [])],
+        bundleIds: input.kind === 'QUESTION' ? [] : [...(input.bundleIds ?? [])],
         usageCount: 0,
         createdAt: new Date().toISOString()
       }
@@ -179,6 +182,10 @@ export const promptRoutes: MockRoute[] = [
       if (input.callWord !== undefined) item.callWord = input.callWord
       if (input.description !== undefined) item.description = input.description
       if (input.icon) item.icon = input.icon
+      if (input.toolCodes !== undefined || input.bundleIds !== undefined) {
+        item.toolCodes = item.kind === 'QUESTION' ? [] : [...(input.toolCodes ?? [])]
+        item.bundleIds = item.kind === 'QUESTION' ? [] : [...(input.bundleIds ?? [])]
+      }
       if (input.typeId && input.typeId !== item.typeId) {
         const type = findType(input.typeId)
         const old = item.typeId

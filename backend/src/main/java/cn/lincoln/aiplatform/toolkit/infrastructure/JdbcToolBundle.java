@@ -46,6 +46,13 @@ public class JdbcToolBundle implements ToolBundlePort {
           refs.put(rs.getObject("bundle_id", UUID.class), rs.getInt("n"));
           return null;
         });
+    Map<UUID, Integer> promptRefs = new LinkedHashMap<>();
+    jdbc.query(
+        "select bundle_id, count(*) as n from as_prompt_bundle group by bundle_id",
+        (rs, n) -> {
+          promptRefs.put(rs.getObject("bundle_id", UUID.class), rs.getInt("n"));
+          return null;
+        });
     return jdbc.query(
         "select id, code, name, description from tk_tool_bundle order by created_at, id",
         (rs, rowNum) -> {
@@ -56,7 +63,8 @@ public class JdbcToolBundle implements ToolBundlePort {
               rs.getString("name"),
               rs.getString("description"),
               List.copyOf(items.getOrDefault(id, List.of())),
-              refs.getOrDefault(id, 0));
+              refs.getOrDefault(id, 0),
+              promptRefs.getOrDefault(id, 0));
         });
   }
 
@@ -99,8 +107,8 @@ public class JdbcToolBundle implements ToolBundlePort {
   @Override
   public void delete(UUID id) {
     requireExists(id);
-    // 级联删 tk_tool_bundle_item；as_assistant_bundle 的外键也是 cascade —— 但应用已展开的
-    // as_assistant_tool 行刻意不删（"删包不影响已引用该包的应用"）。
+    // 级联删 tk_tool_bundle_item；as_assistant_bundle / as_prompt_bundle 的外键也是 cascade —— 但应用与
+    // 提示词已展开的 as_assistant_tool / as_prompt_tool 行刻意不删（"删包不影响已引用它的应用/提示词"）。
     jdbc.update("delete from tk_tool_bundle where id = ?", id);
   }
 
@@ -129,6 +137,23 @@ public class JdbcToolBundle implements ToolBundlePort {
         "select bundle_id from as_assistant_bundle where assistant_id = ?",
         UUID.class,
         assistantId);
+  }
+
+  @Override
+  public Set<UUID> existing(Collection<UUID> bundleIds) {
+    if (bundleIds == null || bundleIds.isEmpty()) {
+      return Set.of();
+    }
+    List<UUID> ids = bundleIds.stream().filter(x -> x != null).distinct().toList();
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    String placeholders = String.join(",", ids.stream().map(x -> "?").toList());
+    return new LinkedHashSet<>(
+        jdbc.queryForList(
+            "select id from tk_tool_bundle where id in (" + placeholders + ")",
+            UUID.class,
+            ids.toArray()));
   }
 
   private BundleView view(UUID id) {

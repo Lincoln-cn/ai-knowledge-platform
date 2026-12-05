@@ -164,8 +164,26 @@
                 <span v-if="!t.enabled" class="micro muted">（平台已停用）</span>
               </el-checkbox>
             </el-checkbox-group>
+            <!-- 提示词带入的工具（0.13.2 · A1）：只读。它们与上面勾选的工具**合并**生效，
+                 要取消只能去提示词配置里移除，或在这里取消选用那条提示词。 -->
+            <div v-if="promptTools.length" class="prompt-tool-row">
+              <span class="micro muted">提示词带入（只读）：</span>
+              <el-tag
+                v-for="pt in promptTools"
+                :key="`${pt.promptId}:${pt.code}`"
+                size="small"
+                type="info"
+                effect="plain"
+              >{{ pt.name }} <span class="micro">· {{ pt.promptName }}</span></el-tag>
+            </div>
+            <div v-if="promptTools.length" class="hint micro">
+              这些工具来自选用的角色提示词，运行时与应用直接勾选的工具合并生效；
+              要取消，去「提示词」里改，或在这里取消选用该提示词。
+            </div>
             <div class="hint micro">
-              勾选后模型在对话里可以调用它们；一件都不勾 = 这个应用不挂工具。
+              勾选后模型在对话里可以调用它们；一件都不勾 = 这个应用不挂「直接绑定」的工具{{
+                promptTools.length ? '（提示词带入的仍生效）' : ''
+              }}。
               工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
             </div>
           </div>
@@ -321,7 +339,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { assistantsApi, modelsApi, knowledgeApi, promptsApi } from '@/api'
 import { ApiError, ErrorCode } from '@/api/types'
-import type { Assistant, AssistantToolItem, PublishCheckItem } from '@/api/assistants'
+import type { Assistant, AssistantPromptTool, AssistantToolItem, PublishCheckItem } from '@/api/assistants'
 import type { RetrievalMode, RetrievalParams } from '@/api/retrieval'
 import type { ModelInfo, ThinkingMode } from '@/api/models'
 import type { KnowledgeBase } from '@/api/knowledge'
@@ -353,6 +371,8 @@ const toolsSnapshot = ref<string[]>([])
 const availableBundles = ref<ToolBundle[]>([])
 const boundBundles = ref<string[]>([])
 const bundleSnapshot = ref<string[]>([])
+// ★ 提示词带入（0.13.2 · A1）：只读。运行期 = 应用直接绑定 ∪ 这些工具。
+const promptTools = ref<AssistantPromptTool[]>([])
 const toolsDirty = computed(
   () =>
     JSON.stringify([...boundTools.value].sort()) !==
@@ -375,6 +395,7 @@ async function loadTools() {
     availableBundles.value = []
     boundBundles.value = []
     bundleSnapshot.value = []
+    promptTools.value = []
     return
   }
   try {
@@ -388,6 +409,7 @@ async function loadTools() {
     availableBundles.value = bundles ?? []
     boundBundles.value = [...(view.boundBundleIds ?? [])]
     bundleSnapshot.value = [...(view.boundBundleIds ?? [])]
+    promptTools.value = [...(view.promptTools ?? [])]
   } catch {
     availableTools.value = []
     boundTools.value = []
@@ -395,6 +417,7 @@ async function loadTools() {
     availableBundles.value = []
     boundBundles.value = []
     bundleSnapshot.value = []
+    promptTools.value = []
   }
 }
 
@@ -802,5 +825,13 @@ defineExpose({ open })
 
 .bundle-select {
   min-width: 260px;
+}
+
+.prompt-tool-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
 }
 </style>

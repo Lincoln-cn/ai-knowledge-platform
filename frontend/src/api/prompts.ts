@@ -43,6 +43,15 @@ export interface PromptConfig {
   typeName: string
   description: string
   icon: string
+  /**
+   * 这件提示词会带入的工具（0.13.2 · A1）。
+   *
+   * ★ 只有 `ROLE` 能有；应用选用它之后，运行期的工具集合是「应用直接绑定 ∪ 这些工具」——
+   *   不是覆盖。取消选用或从提示词里移除才会消失。
+   */
+  toolCodes?: string[]
+  /** 选过哪些工具包，只用于界面回显（落库已展开成 `toolCodes`）。 */
+  bundleIds?: string[]
   /** 被多少个应用引用 */
   usageCount: number
   createdAt: string
@@ -73,6 +82,9 @@ export interface UpsertPromptConfigBody {
   typeId: string
   description: string
   icon: string
+  /** 只对 ROLE 生效；传空数组 = 清空。任一非 null 时后端按这一对全量替换。 */
+  toolCodes?: string[]
+  bundleIds?: string[]
 }
 
 /* ────────────────────────── 接口 ────────────────────────── */

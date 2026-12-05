@@ -45,6 +45,39 @@
           show-word-limit
         />
       </el-form-item>
+      <!-- 工具（0.13.2 · A1）：只有角色提示词能挂。选用这件提示词的应用会把这些工具**并入**
+           自己的工具集（并集，不覆盖应用直接勾的那一层）。 -->
+      <el-form-item v-if="!isQuestion" label="工具">
+        <div class="tool-box">
+          <el-select
+            v-if="bundles.length"
+            :model-value="form.bundleIds"
+            multiple
+            collapse-tags
+            placeholder="选工具包 = 一次勾选包内工具"
+            class="bundle-select"
+            @update:model-value="(v: string[]) => applyBundles(v)"
+          >
+            <el-option
+              v-for="b in bundles"
+              :key="b.id"
+              :label="`${b.name}（${b.toolCodes.length} 件）`"
+              :value="b.id"
+            />
+          </el-select>
+          <el-checkbox-group v-model="form.toolCodes">
+            <el-checkbox v-for="t in tools" :key="t.code" :value="t.code">
+              {{ t.name }} <code class="micro muted">{{ t.code }}</code>
+              <span v-if="!t.enabled" class="micro muted">（平台已停用）</span>
+            </el-checkbox>
+          </el-checkbox-group>
+          <div class="hint micro">
+            选用这件提示词的应用会把这些工具<strong>并入</strong>它的工具集，不会覆盖应用自己勾选的工具。
+            要收回，从这里移除，或让应用取消选用。
+          </div>
+        </div>
+      </el-form-item>
+
       <el-form-item label="图标">
         <div class="icons">
           <button
@@ -72,6 +105,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { promptsApi } from '@/api'
 import { ApiError } from '@/api/types'
 import type { PromptConfig, PromptKind, PromptType, UpsertPromptConfigBody } from '@/api/prompts'
+import { listRegisteredTools, listToolBundles, type ToolBundle, type ToolEntry } from '@/api/tools'
 
 const props = defineProps<{
   types: PromptType[]
@@ -93,8 +127,42 @@ const form = reactive({
   callWord: '',
   typeId: '',
   description: '',
-  icon: ICONS[0]
+  icon: ICONS[0],
+  // ★ 工具只在 ROLE 上有意义；编辑 QUESTION 时这两格始终为空。
+  toolCodes: [] as string[],
+  bundleIds: [] as string[]
 })
+
+// 工具登记表与工具包：打开对话框时拉一次。失败不阻断写提示词（工具区留空），
+// 但编辑已有条目时不能因为一次读失败就把已绑工具清空 —— 所以失败时**保留**回填值。
+const tools = ref<ToolEntry[]>([])
+const bundles = ref<ToolBundle[]>([])
+
+async function loadTools() {
+  const [catalog, packs] = await Promise.all([
+    listRegisteredTools().catch(() => null),
+    listToolBundles().catch(() => null)
+  ])
+  if (catalog) tools.value = catalog
+  if (packs) bundles.value = packs
+}
+
+/** 选/取消一包：把包内工具并入或移出勾选集（与「应用配置」里的工具区同一语义）。 */
+function applyBundles(next: string[]) {
+  const before = new Set(
+    bundles.value.filter((b) => form.bundleIds.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
+  )
+  const after = new Set(
+    bundles.value.filter((b) => next.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
+  )
+  const current = new Set(form.toolCodes)
+  before.forEach((code) => {
+    if (!after.has(code)) current.delete(code)
+  })
+  after.forEach((code) => current.add(code))
+  form.bundleIds = next
+  form.toolCodes = [...current]
+}
 
 /** 编辑既有条目时跟着那一行走；新建时跟着当前档位 */
 const effectiveKind = computed<PromptKind>(() => editing.value?.kind ?? props.kind)
@@ -120,6 +188,8 @@ const reset = () => {
   form.typeId = ''
   form.description = ''
   form.icon = ICONS[0]
+  form.toolCodes = []
+  form.bundleIds = []
   editing.value = null
 }
 
@@ -131,10 +201,15 @@ const openConfig = (row?: PromptConfig) => {
     form.typeId = row.typeId
     form.description = row.description
     form.icon = row.icon
+    form.toolCodes = [...(row.toolCodes ?? [])]
+    form.bundleIds = [...(row.bundleIds ?? [])]
   } else if (props.types.length) {
     form.typeId = props.types[0].id
     form.icon = '⚖️'
+    form.toolCodes = []
+    form.bundleIds = []
   }
+  void loadTools()
   visible.value = true
 }
 
@@ -149,7 +224,10 @@ const submit = async () => {
       callWord: form.callWord,
       typeId: form.typeId,
       description: form.description,
-      icon: form.icon
+      icon: form.icon,
+      // 提问模板不挂工具；后端也会拒绝非空选择（这里传空是明确的"清空"）。
+      toolCodes: isQuestion.value ? [] : [...form.toolCodes],
+      bundleIds: isQuestion.value ? [] : [...form.bundleIds]
     }
     const savedConfig = editing.value
       ? await promptsApi.updatePromptConfig(editing.value.id, body)
@@ -193,5 +271,16 @@ defineExpose({ openConfig })
 .icon-btn.on {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
+}
+
+.tool-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  width: 100%;
+}
+
+.bundle-select {
+  width: 100%;
 }
 </style>

@@ -42,6 +42,8 @@ export interface ToolBundle {
   toolCodes: string[]
   /** 被多少个应用引用（只作提示，不是权限来源）。 */
   refCount: number
+  /** 被多少个角色提示词引用（0.13.2 加；老后端没有时按 0）。 */
+  promptRefCount?: number
 }
 
 export const listToolBundles = () =>

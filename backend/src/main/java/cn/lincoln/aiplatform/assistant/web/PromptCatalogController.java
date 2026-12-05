@@ -6,6 +6,7 @@ import cn.lincoln.aiplatform.assistant.application.PromptCatalogService.PromptTy
 import cn.lincoln.aiplatform.assistant.domain.PromptKind;
 import cn.lincoln.aiplatform.platform.web.ApiResponse;
 import cn.lincoln.aiplatform.platform.web.PageResult;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -90,7 +91,9 @@ public class PromptCatalogController {
             body.callWord(),
             body.typeId(),
             body.description(),
-            body.icon()));
+            body.icon(),
+            body.toolCodes(),
+            body.bundleIds()));
   }
 
   @PutMapping("/prompt-configs/{id}")
@@ -109,6 +112,8 @@ public class PromptCatalogController {
             body.typeId(),
             body.description(),
             body.icon(),
+            body.toolCodes(),
+            body.bundleIds(),
             UUID.fromString(jwt.getSubject())));
   }
 
@@ -152,5 +157,7 @@ public class PromptCatalogController {
       String callWord,
       UUID typeId,
       String description,
-      String icon) {}
+      String icon,
+      List<String> toolCodes,
+      List<UUID> bundleIds) {}
 }

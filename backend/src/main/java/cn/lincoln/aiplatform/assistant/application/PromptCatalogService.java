@@ -11,6 +11,8 @@ import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.web.PageResult;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,8 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 提示词类型与模板的管理服务（#196）。
  *
- * <p>两张表都只是“管理端资产”：应用侧仍只读 {@code as_assistant_prompt.prompt_config_id}，本服务不参与问答链路。
- * 类型/模板的删除都做引用检查——删除被引用的类型或模板会把应用指向空，属于“静默破坏”，必须 400 拒绝。
+ * <p>类型/模板的删除都做引用检查——删除被引用的类型或模板会把应用指向空，属于“静默破坏”，必须 400 拒绝。
+ *
+ * <p>★ {@code 0.13.2} 起角色提示词还能绑定工具：应用选用该提示词后，运行期工具集 = 应用直接绑定 ∪ 提示词绑定（见 {@code
+ * JdbcAssistantToolLookup}）。绑定按单个工具名落 {@code as_prompt_tool}，包只用于回显与引用计数，不参与权限判定。
  */
 @Service
 public class PromptCatalogService {
@@ -36,16 +40,19 @@ public class PromptCatalogService {
   private final JpaPromptConfigRepository configs;
   private final JpaPromptConfigVersionRepository versions;
   private final JdbcTemplate jdbc;
+  private final ToolBindingSupport bindingSupport;
 
   public PromptCatalogService(
       JpaPromptTypeRepository types,
       JpaPromptConfigRepository configs,
       JpaPromptConfigVersionRepository versions,
-      JdbcTemplate jdbc) {
+      JdbcTemplate jdbc,
+      ToolBindingSupport bindingSupport) {
     this.types = types;
     this.configs = configs;
     this.versions = versions;
     this.jdbc = jdbc;
+    this.bindingSupport = bindingSupport;
   }
 
   /** 类型列表（分页）。 */
@@ -126,6 +133,8 @@ public class PromptCatalogService {
     int safeSize = size == null || size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE);
     Map<UUID, PromptType> typeMap =
         types.findAll().stream().collect(Collectors.toMap(PromptType::id, Function.identity()));
+    Map<UUID, List<String>> toolMap = allToolCodes();
+    Map<UUID, List<UUID>> bundleMap = allBundleIds();
     String kw = keyword == null ? null : keyword.strip().toLowerCase(Locale.ROOT);
     List<PromptConfigView> all =
         configs.findAllByOrderByCreatedAtDesc().stream()
@@ -154,6 +163,8 @@ public class PromptCatalogService {
                       t == null ? "未分类" : t.typeName(),
                       c.description(),
                       c.icon(),
+                      toolMap.getOrDefault(c.id(), List.of()),
+                      bundleMap.getOrDefault(c.id(), List.of()),
                       usageCount(c.id()),
                       c.createdAt());
                 })
@@ -171,8 +182,18 @@ public class PromptCatalogService {
       String callWord,
       UUID typeId,
       String description,
-      String icon) {
+      String icon,
+      List<String> toolCodes,
+      Collection<UUID> bundleIds) {
     requireType(typeId);
+    PromptKind effectiveKind = kind == null ? PromptKind.ROLE : kind;
+    requireToolSelectionAllowed(effectiveKind, toolCodes, bundleIds);
+    ToolBindingSupport.Resolution resolved =
+        effectiveKind == PromptKind.ROLE
+            ? bindingSupport.resolve(
+                toolCodes == null ? List.of() : toolCodes,
+                bundleIds == null ? List.of() : bundleIds)
+            : null;
     PromptConfig config =
         new PromptConfig(
             UUID.randomUUID(),
@@ -185,9 +206,14 @@ public class PromptCatalogService {
             icon,
             Instant.now());
     try {
-      configs.save(config);
+      // ★ 必须 flush：工具绑定表用 JdbcTemplate 写，JPA 的 INSERT 默认拖到事务提交才发，
+      //   不先落库会撞 as_prompt_tool 的外键（提示词行还不存在）。
+      configs.saveAndFlush(config);
     } catch (IllegalArgumentException e) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, e.getMessage(), "检查名称、正文与图标");
+    }
+    if (resolved != null) {
+      replaceTools(config.id(), resolved.toolCodes(), resolved.bundleIds());
     }
     PromptType t = types.findById(typeId).orElse(null);
     return new PromptConfigView(
@@ -200,6 +226,8 @@ public class PromptCatalogService {
         t == null ? "未分类" : t.typeName(),
         config.description(),
         config.icon(),
+        toolCodesOf(config.id()),
+        bundleIdsOf(config.id()),
         0,
         config.createdAt());
   }
@@ -296,6 +324,8 @@ public class PromptCatalogService {
         v.typeId(),
         v.description(),
         v.icon(),
+        null,
+        null,
         actorId);
   }
 
@@ -321,6 +351,12 @@ public class PromptCatalogService {
     return text.length() <= 60 ? text : text.substring(0, 60) + "…";
   }
 
+  /**
+   * 改一条提示词；内容真的变了才把<strong>旧值</strong>追加成一版历史（ROADMAP §11.62）。
+   *
+   * <p>★ 工具绑定（{@code 0.13.2}）：{@code toolCodes}/{@code bundleIds} 传 null 表示不动；任一非 null
+   * 即按<strong>这一对</strong>全量替换 —— 另一个 null 视为空列表。回滚历史版本（{@link #restoreVersion}）只回文本与元数据，不动工具绑定。
+   */
   @Transactional
   public PromptConfigView updateConfig(
       UUID id,
@@ -331,6 +367,8 @@ public class PromptCatalogService {
       UUID typeId,
       String description,
       String icon,
+      List<String> toolCodes,
+      Collection<UUID> bundleIds,
       UUID actorId) {
     PromptConfig config =
         configs
@@ -339,6 +377,15 @@ public class PromptCatalogService {
     if (typeId != null) {
       requireType(typeId);
     }
+    PromptKind nextKind = kind == null ? config.kind() : kind;
+    boolean replaceTools = toolCodes != null || bundleIds != null;
+    requireToolSelectionAllowed(nextKind, toolCodes, bundleIds);
+    ToolBindingSupport.Resolution resolved =
+        nextKind == PromptKind.ROLE && replaceTools
+            ? bindingSupport.resolve(
+                toolCodes == null ? List.of() : toolCodes,
+                bundleIds == null ? List.of() : bundleIds)
+            : null;
     snapIfChanged(config, kind, appId, roleName, callWord, typeId, description, icon, actorId);
     try {
       config.update(
@@ -354,6 +401,12 @@ public class PromptCatalogService {
       throw new BusinessException(ErrorCode.BAD_REQUEST, e.getMessage(), "检查名称、正文与图标");
     }
     configs.save(config);
+    if (nextKind == PromptKind.QUESTION) {
+      // 从角色指令改成提问模板：旧工具绑定必须清掉，否则运行期虽然不消费，但界面回显会自相矛盾。
+      replaceTools(id, List.of(), List.of());
+    } else if (resolved != null) {
+      replaceTools(id, resolved.toolCodes(), resolved.bundleIds());
+    }
     PromptType t = types.findById(config.typeId()).orElse(null);
     return new PromptConfigView(
         config.id(),
@@ -365,8 +418,79 @@ public class PromptCatalogService {
         t == null ? "未分类" : t.typeName(),
         config.description(),
         config.icon(),
+        toolCodesOf(config.id()),
+        bundleIdsOf(config.id()),
         usageCount(config.id()),
         config.createdAt());
+  }
+
+  /** 提问模板不挂工具：工具只在角色提示词上配置，运行期也只并入 ROLE 提示词。 */
+  private void requireToolSelectionAllowed(
+      PromptKind kind, List<String> toolCodes, Collection<UUID> bundleIds) {
+    boolean hasTools =
+        toolCodes != null && toolCodes.stream().anyMatch(c -> c != null && !c.isBlank());
+    boolean hasBundles = bundleIds != null && bundleIds.stream().anyMatch(id -> id != null);
+    if (kind != PromptKind.ROLE && (hasTools || hasBundles)) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, "提问模板不能绑定工具", "工具只在角色提示词上配置");
+    }
+  }
+
+  /** 全量替换提示词的工具绑定（空列表 = 一件都不给）。 */
+  private void replaceTools(UUID configId, List<String> toolCodes, List<UUID> bundleIds) {
+    jdbc.update("delete from as_prompt_tool where prompt_config_id = ?", configId);
+    for (String code : toolCodes) {
+      jdbc.update(
+          "insert into as_prompt_tool (prompt_config_id, tool_code) values (?, ?)", configId, code);
+    }
+    jdbc.update("delete from as_prompt_bundle where prompt_config_id = ?", configId);
+    for (UUID bundleId : bundleIds) {
+      jdbc.update(
+          "insert into as_prompt_bundle (prompt_config_id, bundle_id) values (?, ?)",
+          configId,
+          bundleId);
+    }
+  }
+
+  private List<String> toolCodesOf(UUID configId) {
+    return jdbc.queryForList(
+        "select tool_code from as_prompt_tool where prompt_config_id = ? and enabled order by"
+            + " tool_code",
+        String.class,
+        configId);
+  }
+
+  private List<UUID> bundleIdsOf(UUID configId) {
+    return jdbc.queryForList(
+        "select bundle_id from as_prompt_bundle where prompt_config_id = ? order by created_at",
+        UUID.class,
+        configId);
+  }
+
+  /** 列表页一次查完（提示词数量有限，避免按行 N+1）。 */
+  private Map<UUID, List<String>> allToolCodes() {
+    Map<UUID, List<String>> map = new LinkedHashMap<>();
+    jdbc.query(
+        "select prompt_config_id, tool_code from as_prompt_tool where enabled order by tool_code",
+        (rs, n) -> {
+          map.computeIfAbsent(
+                  rs.getObject("prompt_config_id", UUID.class), k -> new java.util.ArrayList<>())
+              .add(rs.getString("tool_code"));
+          return null;
+        });
+    return map;
+  }
+
+  private Map<UUID, List<UUID>> allBundleIds() {
+    Map<UUID, List<UUID>> map = new LinkedHashMap<>();
+    jdbc.query(
+        "select prompt_config_id, bundle_id from as_prompt_bundle order by created_at",
+        (rs, n) -> {
+          map.computeIfAbsent(
+                  rs.getObject("prompt_config_id", UUID.class), k -> new java.util.ArrayList<>())
+              .add(rs.getObject("bundle_id", UUID.class));
+          return null;
+        });
+    return map;
   }
 
   @Transactional
@@ -445,6 +569,8 @@ public class PromptCatalogService {
       String typeName,
       String description,
       String icon,
+      List<String> toolCodes,
+      List<UUID> bundleIds,
       long usageCount,
       Instant createdAt) {}
 }
