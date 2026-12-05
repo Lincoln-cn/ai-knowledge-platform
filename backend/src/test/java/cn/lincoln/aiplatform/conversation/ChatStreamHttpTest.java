@@ -1295,12 +1295,12 @@ class ChatStreamHttpTest {
     /**
      * ★★ 重写点必须钉在<strong>所有重载的终点</strong>上。
      *
-     * <p>这条用例此前重写的是五参 {@code streamTurn}。0.11.0 的 A6 加了"续跑"那一维之后，五参、六参、
-     * 七参三个重载都委托到<strong>七参</strong>（{@code ChatService.streamTurn(turn, question, continueFrom,
-     * continueRefs, resumeTaskId, sink)}）—— 五参已不再是终点。装配器调哪一参都会被"往下走一层"， 只重写中间层就会出现 2026-12-03
-     * 那次静默失效：注入一次没发生、前置断言红、看起来像产品把 DISCONNECT 判成了 COMPLETE。
+     * <p>这条用例此前重写的是五参 {@code streamTurn}。0.11.0 的 A6
+     * 加了"续跑"那一维之后，五参、六参、七参三个重载都委托到<strong>七参</strong>； 0.14.0 的 B2 又加了 {@code
+     * mountedArtifactIds}，终点变成<strong>八参</strong>（带 mounted 列表）。装配器现在直接调八参，若这里仍停在七参，包装就会被绕过——
+     * 症状正是"注入一次没发生、前置断言红，看起来像产品把 DISCONNECT 判成了 COMPLETE"。
      *
-     * <p>⇒ 改重写七参：它是所有入口的汇合点，无论装配器从哪个重载进来，包装都在。
+     * <p>⇒ 重写八参：它是所有入口的汇合点，无论装配器从哪个重载进来，包装都在。
      */
     @Override
     public void streamTurn(
@@ -1309,6 +1309,7 @@ class ChatStreamHttpTest {
         String continueFrom,
         java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs,
         java.util.UUID resumeTaskId,
+        java.util.List<java.util.UUID> mountedArtifactIds,
         ChatService.EventSink sink) {
       int failAfter = failAfterFrames.get();
       AtomicBoolean broken = new AtomicBoolean(false);
@@ -1318,6 +1319,7 @@ class ChatStreamHttpTest {
           continueFrom,
           continueRefs,
           resumeTaskId,
+          mountedArtifactIds,
           event -> {
             attemptedFrames.add(event.kind().wireName());
             if (failAfter > 0 && !broken.get() && attemptedFrames.size() > failAfter) {
