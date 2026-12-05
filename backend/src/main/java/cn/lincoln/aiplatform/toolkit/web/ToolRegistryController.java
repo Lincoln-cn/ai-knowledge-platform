@@ -31,9 +31,14 @@ public class ToolRegistryController {
     this.catalog = catalog;
   }
 
-  /** 全部登记项（含停用的）：管理端要能看到并重新打开。 */
+  /**
+   * 全部登记项（含停用的）。
+   *
+   * <p>★ 0.13.3：读权限放宽到 {@code assistant:view} / {@code assistant:edit} —— 应用配置与角色提示词的编辑者（CREATOR 只有
+   * {@code assistant:edit}）要能挑工具；工具清单本身不含敏感数据。写（启停）仍是 {@code system:manage}。
+   */
   @GetMapping
-  @PreAuthorize("hasAuthority('system:manage')")
+  @PreAuthorize("hasAnyAuthority('system:manage', 'assistant:view', 'assistant:edit')")
   public ApiResponse<List<ToolCatalogPort.ToolEntry>> list() {
     return ApiResponse.ok(catalog.entries());
   }

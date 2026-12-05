@@ -509,7 +509,9 @@ const openPromptPicker = () => promptPickerRef.value?.open()
  * <p>同一段正文只追加一次：反复打开弹窗点确定不会把话叠两遍。
  */
 const onPromptsPicked = (rows: PromptConfig[]) => {
-  form.promptIds = rows.map((r) => r.id)
+  // ★ 不能 `form.promptIds = rows.map(...)`：`rows` 只是**当前搜索结果**里的已选项，
+  //   重写会把"已选但被搜索/类型筛选挡在外面"的提示词静默取消（v-model 已经更新过 id 列表）。
+  //   这里只负责把新选中的角色指令正文追加进角色设定，正文按 callWord 去重。
   const extra = rows
     .map((r) => r.callWord)
     .filter((text) => text && !form.rolePrompt.includes(text))
@@ -616,6 +618,9 @@ const saveDraft = async () => {
     await assistantsApi.updateAssistant(props.assistant.id, toBody())
     // ★ 工具是独立端点（全量替换）：只有勾选变化时才写，避免每次保存都重写一遍绑定。
     await syncTools()
+    // ★ 提示词引用变了，它带入的工具也会变；必须重读，否则「来自提示词」停在旧快照 ——
+    //   用户会以为提示词工具没生效（或已取消），而实际运行时是新的。
+    await loadTools()
     snapshot.value = JSON.stringify(toBody())
     ElMessage.success('草稿已保存')
     emit('saved')
@@ -649,6 +654,8 @@ const publish = async () => {
     // 先存草稿再校验，避免用旧配置校验
     await assistantsApi.updateAssistant(props.assistant.id, toBody())
     await syncTools()
+    // 发布前也要刷新：发布的是这份配置，提示词带入工具同样以最新引用为准。
+    await loadTools()
     const check = await assistantsApi.checkAssistantBeforePublish(props.assistant.id)
     if (!check.passed) {
       publishWarnings.value = check.items

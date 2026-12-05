@@ -32,9 +32,14 @@ public class ToolBundleController {
     this.bundles = bundles;
   }
 
-  /** 全部包（含包内工具与"被 N 个应用引用"）。 */
+  /**
+   * 全部包（含包内工具与"被 N 个应用引用"）。
+   *
+   * <p>★ 0.13.3：读权限放宽到 {@code assistant:view} / {@code assistant:edit}（理由同 {@code
+   * ToolRegistryController#list}）；写仍是 {@code system:manage}。
+   */
   @GetMapping
-  @PreAuthorize("hasAuthority('system:manage')")
+  @PreAuthorize("hasAnyAuthority('system:manage', 'assistant:view', 'assistant:edit')")
   public ApiResponse<List<ToolBundlePort.BundleView>> list() {
     return ApiResponse.ok(bundles.list());
   }

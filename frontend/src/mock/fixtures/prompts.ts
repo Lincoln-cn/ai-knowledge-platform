@@ -27,6 +27,9 @@ const promptConfigSeed: Array<Omit<PromptConfig, 'kind' | 'appId'>> = [
     typeName: '合同法务',
     description: '采购/销售合同风险审查，输出结构化风险清单',
     icon: '⚖️',
+    // 0.13.2 · A1：角色提示词也能带工具；应用选它时运行期并集生效。
+    toolCodes: ['echo'],
+    bundleIds: [],
     usageCount: 2,
     createdAt: '2026-01-12T09:20:00Z'
   },
@@ -60,6 +63,8 @@ const promptConfigSeed: Array<Omit<PromptConfig, 'kind' | 'appId'>> = [
     typeName: '制度咨询',
     description: '报销限额、票据与审批流程答疑',
     icon: '🧾',
+    toolCodes: ['python'],
+    bundleIds: [],
     usageCount: 1,
     createdAt: '2026-01-20T10:15:00Z'
   },

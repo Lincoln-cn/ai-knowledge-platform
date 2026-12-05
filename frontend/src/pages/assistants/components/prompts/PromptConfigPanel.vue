@@ -58,12 +58,13 @@
           <el-tag size="small" effect="plain">{{ row.typeName }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="!isQuestion" label="工具" width="96">
+      <el-table-column v-if="!isQuestion" label="工具" width="110">
         <template #default="{ row }">
           <el-tag v-if="row.toolCodes?.length" size="small" effect="plain">
             {{ row.toolCodes.length }} 件
           </el-tag>
           <span v-else class="micro muted">不挂工具</span>
+          <div v-if="row.bundleIds?.length" class="sub muted">含 {{ row.bundleIds.length }} 个包</div>
         </template>
       </el-table-column>
       <el-table-column label="描述" prop="description" min-width="140" show-overflow-tooltip />
@@ -198,5 +199,10 @@ const clearKeyword = () => {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-xs);
+}
+
+.sub {
+  font-size: var(--text-2xs);
+  line-height: 1.4;
 }
 </style>
