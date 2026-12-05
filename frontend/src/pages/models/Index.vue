@@ -43,6 +43,36 @@
     </div>
 
     <!--
+      本地 ONNX 运行时（#191 / #397）：状态与释放属于模型管理，不放在「检索引擎」参数页。
+      ★ 三个进程内模型共用一套释放动作；向量化模型常驻（close 是 no-op），只有重排与实体识别可释放。
+    -->
+    <div class="onnx-release panel">
+      <div class="onnx-release-text">
+        <div class="card-title">本地 ONNX 运行时</div>
+        <div class="micro muted">
+          三个进程内模型都是首次用到时加载；释放后下次用到会自动重新加载。向量化模型常驻，不参与释放。
+        </div>
+      </div>
+      <div class="onnx-release-actions">
+        <span v-if="onnxError" class="micro err-text">读取失败：{{ onnxError }}</span>
+        <span v-else class="micro muted">
+          已加载 {{ loadedOnnxCount }} · 可释放 {{ releasableOnnxCount }}
+        </span>
+        <el-button size="small" :loading="onnxLoading" @click="fetchOnnxModels">刷新</el-button>
+        <el-button
+          size="small"
+          type="warning"
+          plain
+          :disabled="!releasableOnnxCount"
+          :loading="releasingOnnx"
+          @click="releaseOnnx"
+        >
+          释放可释放的
+        </el-button>
+      </div>
+    </div>
+
+    <!--
       本地 ONNX（进程内）向量模型（#191 的说明补齐）。
       ★ 它不是 `ai_model` 里的一行：进程内懒加载，没有上游 load 生命周期。
         所以它不放进模型卡片网格（那张卡片的高度会把整行模型卡都撑高），
@@ -460,7 +490,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Loading, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import { modelsApi, providersApi } from '@/api'
-import type { LocalOnnxStatus, ModelInfo, ModelKind, ModelReference, ModelStatus, NerStatus, RerankStatus } from '@/api/models'
+import type { LocalOnnxStatus, ModelInfo, ModelKind, ModelReference, ModelStatus, NerStatus, OnnxModelStatus, RerankStatus } from '@/api/models'
 import { ApiError } from '@/api/types'
 import PageHeader from '@/components/PageHeader.vue'
 import ModelFormDialog from './components/ModelFormDialog.vue'
@@ -569,6 +599,16 @@ const rerank = ref<RerankStatus | null>(null)
 const rerankError = ref<string | null>(null)
 const ner = ref<NerStatus | null>(null)
 const nerError = ref<string | null>(null)
+
+/** 三个运行时模型的加载/可释放状态（#397：释放是运维动作，归模型管理） */
+const onnxModels = ref<OnnxModelStatus[]>([])
+const onnxError = ref<string | null>(null)
+const onnxLoading = ref(false)
+const releasingOnnx = ref(false)
+const loadedOnnxCount = computed(() => onnxModels.value.filter((m) => m.loaded).length)
+const releasableOnnxCount = computed(
+  () => onnxModels.value.filter((m) => m.loaded && m.releasable).length
+)
 
 /** 筛选/分页入 URL —— 刷新与直链不丢状态（一.2） */
 const query = reactive({
@@ -749,6 +789,46 @@ const nerFilesText = computed(() => {
   return missing.length ? `缺 ${missing.join(' / ')}` : '已就位'
 })
 
+/**
+ * 三个运行时模型的状态（#397）。
+ *
+ * ★ 释放是**运维动作**：后端一次释放所有可释放的模型，常驻的跳过。
+ * 所以这里只给一个动作，不给每个模型单独的「释放」——那会暗示可以只放一个。
+ */
+const fetchOnnxModels = async () => {
+  onnxLoading.value = true
+  try {
+    onnxModels.value = await modelsApi.getOnnxModels()
+    onnxError.value = null
+  } catch (e) {
+    onnxModels.value = []
+    onnxError.value = e instanceof ApiError ? e.message : '读取运行状态失败（接口不可达）'
+  } finally {
+    onnxLoading.value = false
+  }
+}
+
+const releaseOnnx = async () => {
+  releasingOnnx.value = true
+  try {
+    const result = await modelsApi.releaseOnnxModels()
+    onnxModels.value = result.models
+    if (result.released > 0) {
+      ElMessage.success(`已释放 ${result.released} 个模型；下次用到时会自动重新加载`)
+    } else if (result.skipped > 0) {
+      ElMessage.warning(`${result.skipped} 个模型正在使用中，已跳过；等这次任务跑完再试`)
+    } else {
+      ElMessage.info('没有可释放的模型（都没加载，或都常驻）')
+    }
+    // 重排 / 实体识别的卡片也读「已加载」，释放后一起刷新，避免卡片还写着"已用过"
+    await Promise.all([fetchRerank(), fetchNer()])
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? e.message : '释放失败')
+  } finally {
+    releasingOnnx.value = false
+  }
+}
+
 const localOnnxStateLabel = computed(() => {
   const s = localOnnx.value
   if (!s) return localOnnxError.value ? '状态未知（读取失败）' : '读取中…'
@@ -862,7 +942,8 @@ const schedule = () => {
       fetchGlobalLoadingCount(),
       fetchLocalOnnx(),
       fetchRerank(),
-      fetchNer()
+      fetchNer(),
+      fetchOnnxModels()
     ])
     schedule()
   }, interval)
@@ -879,7 +960,8 @@ const onVisibility = () => {
     fetchGlobalLoadingCount(),
     fetchLocalOnnx(),
     fetchRerank(),
-    fetchNer()
+    fetchNer(),
+    fetchOnnxModels()
   ]).then(schedule)
 }
 
@@ -905,7 +987,8 @@ onMounted(() => {
     fetchGlobalLoadingCount(),
     fetchLocalOnnx(),
     fetchRerank(),
-    fetchNer()
+    fetchNer(),
+    fetchOnnxModels()
   ]).then(schedule)
   fetchProviders()
 })
@@ -1139,6 +1222,36 @@ const forceRemove = async () => {
 .live {
   color: var(--color-accent);
   font-weight: 500;
+}
+
+/* 本地 ONNX 运行时：状态与释放的入口（#397），放在三张运行时卡片之前 */
+.onnx-release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-sunken);
+}
+
+.onnx-release-text {
+  min-width: 0;
+}
+
+.onnx-release-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.err-text {
+  color: var(--color-danger);
 }
 
 /* 本地 ONNX：网格上方的一条「运行时模型」，不参与模型卡片的行高 */
