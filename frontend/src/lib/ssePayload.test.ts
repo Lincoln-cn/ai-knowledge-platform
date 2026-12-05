@@ -56,6 +56,15 @@ test('chat 请求体带 rerankListwise：请求级重排开关（三态，null �
   )
 })
 
+test('chat 请求体带 mountedArtifactIds：显式挂载与「明确不带」靠 null/[] 区分', () => {
+  const block = chatBodyBlock()
+  assert.match(
+    block,
+    /\bmountedArtifactIds:\s*options\.mountedArtifactIds\b/,
+    '请求体里没有 mountedArtifactIds ⇒ 用户勾选的产物不会进入计划，只剩服务端自动带上一轮'
+  )
+})
+
 test('chat 请求体仍带三格老字段（回归保护，不是本条的主判据）', () => {
   const block = chatBodyBlock()
   for (const key of ['appId', 'conversationId', 'question']) {
