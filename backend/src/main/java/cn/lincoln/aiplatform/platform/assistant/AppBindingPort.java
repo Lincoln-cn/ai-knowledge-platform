@@ -81,7 +81,16 @@ public interface AppBindingPort {
        * <p>★ 它只用来选**执行形状**（走单轮工具往返还是任务式多步），不参与权限判定； 通用问答（没有应用）时为 {@code null}。 放在绑定里而不是在 {@code
        * ChatService} 里按 appId 再查一次：问答链路手上只有这一份应用投影， 再查一次就多一处"配置页看的"与"链路读的"可能不一致。
        */
-      String assistantType) {
+      String assistantType,
+      /**
+       * 应用级任务预算（0.14.0 A3）；{@code null} = 三格都没单独配，跟随部署默认。
+       *
+       * <p>★ 它是"用户配置的覆盖值"，不是"生效值"：解析默认值留在 ChatService（它才知道部署参数）。
+       */
+      AgentBudget agentBudget) {
+
+    /** 应用级任务预算；每一格都可为 {@code null}（跟随该格的部署默认）。 */
+    public record AgentBudget(Integer maxSteps, Integer maxToolRounds, Integer maxCallsPerRound) {}
 
     /**
      * 不带应用类型的构造（只服务"通用问答 / 测试夹具"）。
@@ -109,6 +118,7 @@ public interface AppBindingPort {
           rolePrompt,
           promptTexts,
           retrieval,
+          null,
           null);
     }
   }

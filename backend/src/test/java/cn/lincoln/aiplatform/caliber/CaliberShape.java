@@ -208,7 +208,9 @@ final class CaliberShape {
           // ── 0.13.2 工具库批（2026-12-05）：V151 加包与包内项，V152 加提示词侧工具绑定。
           //   两条都漏登过一次 —— 加迁移必须同步这里（MigrationInventoryTest 两侧都咬）。
           "toolkit/V151__tool_bundle.sql",
-          "toolkit/V152__prompt_tool_binding.sql");
+          "toolkit/V152__prompt_tool_binding.sql",
+          // ── 0.14.0 A3（2026-12-05）：应用级任务预算三格。
+          "assistant/V153__assistant_agent_budget.sql");
 
   private CaliberShape() {}
 

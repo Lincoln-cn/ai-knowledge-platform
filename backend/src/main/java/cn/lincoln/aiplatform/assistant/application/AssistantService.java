@@ -609,7 +609,10 @@ public class AssistantService {
                 assistant.multiTurn(),
                 assistant.thinkingEnabled(),
                 assistant.prologue(),
-                assistant.quickQuestions()),
+                assistant.quickQuestions(),
+                assistant.agentMaxSteps(),
+                assistant.agentMaxToolRounds(),
+                assistant.agentMaxCallsPerRound()),
             dependenciesOf(assistant));
     // ★ 先取好包、再记审计、最后才返回：审计写不进去时整个请求必须失败（#257 判据 ④）——
     //   不能"包已经交出去了，才想起来记一笔"。
@@ -698,7 +701,13 @@ public class AssistantService {
             config.prologue(),
             config.quickQuestions(),
             List.of(),
-            null);
+            null,
+            config.agentMaxSteps(),
+            config.agentMaxToolRounds(),
+            config.agentMaxCallsPerRound(),
+            config.agentMaxSteps() != null
+                || config.agentMaxToolRounds() != null
+                || config.agentMaxCallsPerRound() != null);
     return create(draft, ownerId);
   }
 
@@ -892,6 +901,18 @@ public class AssistantService {
     //   与 applyRetrieval 的"覆盖式"不同：覆盖式会把 null 写成"没配过"，而这正是要保留的状态。
     assistant.changeRerankListwise(retrieval.rerankListwise());
     assistant.bind(draft.kbIds(), draft.promptIds(), actorId);
+    // ★ 0.14.0 A3：预算与其余配置分开写 —— 三格可为空（null = 跟随部署），
+    //   而 applyConfig 是覆盖式语义，混进去会把"没配"写成"配了 0"。
+    //   `agentBudgetConfigured=false` 是显式清空：PUT 里"没传"与"明确恢复跟随部署"必须分开。
+    if (Boolean.FALSE.equals(draft.agentBudgetConfigured())) {
+      assistant.applyAgentBudget(null, null, null, actorId);
+    } else {
+      assistant.applyAgentBudget(
+          draft.agentMaxSteps(),
+          draft.agentMaxToolRounds(),
+          draft.agentMaxCallsPerRound(),
+          actorId);
+    }
   }
 
   /**
@@ -906,6 +927,24 @@ public class AssistantService {
     boolean creating = current == null;
     // ★ 检索缺省值按"这次要建的类型"给（AGENT 的「无引用策略」缺省是自由回答，理由见 RetrievalDraft#defaults(AssistantType)）
     AssistantType effectiveType = creating ? draft.type() : current.type();
+    Boolean budgetConfigured = draft.agentBudgetConfigured();
+    Integer budgetSteps = draft.agentMaxSteps();
+    Integer budgetRounds = draft.agentMaxToolRounds();
+    Integer budgetCalls = draft.agentMaxCallsPerRound();
+    if (budgetConfigured == null) {
+      // PUT 没带这一组：保持当前值（创建时 = 跟随部署）
+      budgetConfigured = !creating && hasAnyBudget(current);
+      if (!creating) {
+        budgetSteps = current.agentMaxSteps();
+        budgetRounds = current.agentMaxToolRounds();
+        budgetCalls = current.agentMaxCallsPerRound();
+      }
+    }
+    if (Boolean.FALSE.equals(budgetConfigured)) {
+      budgetSteps = null;
+      budgetRounds = null;
+      budgetCalls = null;
+    }
     return new Draft(
         draft.name() != null ? draft.name() : (creating ? null : current.name()),
         draft.icon() != null ? draft.icon() : (creating ? "" : current.icon()),
@@ -932,7 +971,17 @@ public class AssistantService {
             ? draft.quickQuestions()
             : (creating ? List.of() : current.quickQuestions()),
         draft.tags() != null ? draft.tags() : (creating ? List.of() : current.tags()),
-        draft.clientRequestId());
+        draft.clientRequestId(),
+        budgetSteps,
+        budgetRounds,
+        budgetCalls,
+        budgetConfigured);
+  }
+
+  private static boolean hasAnyBudget(Assistant assistant) {
+    return assistant.agentMaxSteps() != null
+        || assistant.agentMaxToolRounds() != null
+        || assistant.agentMaxCallsPerRound() != null;
   }
 
   private static RetrievalDraft retrievalOf(Assistant assistant) {
@@ -1173,7 +1222,11 @@ public class AssistantService {
       String prologue,
       List<String> quickQuestions,
       List<String> tags,
-      String clientRequestId) {}
+      String clientRequestId,
+      Integer agentMaxSteps,
+      Integer agentMaxToolRounds,
+      Integer agentMaxCallsPerRound,
+      Boolean agentBudgetConfigured) {}
 
   /**
    * 检索参数（契约 {@code RetrievalParams}）。

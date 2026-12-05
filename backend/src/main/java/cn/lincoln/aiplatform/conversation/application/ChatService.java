@@ -1399,6 +1399,39 @@ public class ChatService {
    *
    * @param conversation 完整对话（末尾是本轮用户消息）
    */
+  /**
+   * 这一轮生效的任务步数上限（0.14.0 A3）。
+   *
+   * <p>★ 应用配置是"覆盖值"：只有 AGENT 且显式配了才用它，否则跟随部署参数。非 AGENT 应用即使库里残留了预算也不读 —— 那会让"简单应用没有任务循环"这句话变成假的。
+   */
+  private int effectiveAgentSteps(ChatTurnWriter.PreparedTurn turn) {
+    if (turn.agent() && turn.agentBudget() != null && turn.agentBudget().maxSteps() != null) {
+      return turn.agentBudget().maxSteps();
+    }
+    return agentMaxSteps;
+  }
+
+  /**
+   * 按这一轮的预算构造工具循环（0.14.0 A3）。
+   *
+   * <p>★ 三格各自可空：空的那一格跟随 {@code ToolLoop} 默认，而不是拿另一格的数值顶替。
+   */
+  private cn.lincoln.aiplatform.toolkit.ToolLoop toolLoopFor(ChatTurnWriter.PreparedTurn turn) {
+    if (!turn.agent() || turn.agentBudget() == null) {
+      return new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry);
+    }
+    var budget = turn.agentBudget();
+    int rounds =
+        budget.maxToolRounds() != null
+            ? budget.maxToolRounds()
+            : cn.lincoln.aiplatform.toolkit.ToolLoop.DEFAULT_MAX_ROUNDS;
+    int calls =
+        budget.maxCallsPerRound() != null
+            ? budget.maxCallsPerRound()
+            : cn.lincoln.aiplatform.toolkit.ToolLoop.DEFAULT_MAX_CALLS_PER_ROUND;
+    return new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry, rounds, calls);
+  }
+
   private void runToolLoop(
       ChatTurnWriter.PreparedTurn turn,
       List<cn.lincoln.aiplatform.platform.model.ChatMessage> conversation,
@@ -1406,8 +1439,7 @@ public class ChatService {
       cn.lincoln.aiplatform.platform.access.ScopeFilter scope,
       UUID actor,
       Run run) {
-    cn.lincoln.aiplatform.toolkit.ToolLoop loop =
-        new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry);
+    cn.lincoln.aiplatform.toolkit.ToolLoop loop = toolLoopFor(turn);
     // ★ callId → 记录主键：发起时拿一个，终态时按同一个 callId 收口。
     //   不按"列表顺序"配对 —— 工具可能乱序返回，顺序配对会记错人。
     java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1516,8 +1548,7 @@ public class ChatService {
       UUID resumeTaskId,
       Run run) {
     cn.lincoln.aiplatform.toolkit.AgentLoop loop =
-        new cn.lincoln.aiplatform.toolkit.AgentLoop(
-            chatPort, new cn.lincoln.aiplatform.toolkit.ToolLoop(chatPort, toolRegistry));
+        new cn.lincoln.aiplatform.toolkit.AgentLoop(chatPort, toolLoopFor(turn));
     java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
     cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
         toolListener(turn, actor, run, invocationIds);
@@ -1603,7 +1634,7 @@ public class ChatService {
                   turn.conversationId(),
                   turn.kbIds(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
-                  agentMaxSteps,
+                  effectiveAgentSteps(turn),
                   listener,
                   () -> stopSignal.isRequested(run.messageId))
               : loop.resume(

@@ -304,11 +304,42 @@
 
         <div v-if="isAgent" class="section-title">任务执行</div>
         <el-form-item v-if="isAgent" label="任务预算">
-          <div class="budget-line">
-            <span class="micro">最大步数、工具往返次数与总超时目前由部署参数决定（<code>app.toolkit.agent.*</code> / ToolLoop 上限）。</span>
+          <el-checkbox v-model="form.agentBudgetConfigured">单独配置（关闭 = 跟随部署默认）</el-checkbox>
+          <div class="budget-grid" :class="{ 'budget-off': !form.agentBudgetConfigured }">
+            <label>
+              <span class="micro">最大步数</span>
+              <el-input-number
+                v-model="form.agentMaxSteps"
+                :min="1"
+                :max="32"
+                :disabled="!form.agentBudgetConfigured"
+                controls-position="right"
+              />
+            </label>
+            <label>
+              <span class="micro">工具往返轮数</span>
+              <el-input-number
+                v-model="form.agentMaxToolRounds"
+                :min="1"
+                :max="16"
+                :disabled="!form.agentBudgetConfigured"
+                controls-position="right"
+              />
+            </label>
+            <label>
+              <span class="micro">单轮工具调用数</span>
+              <el-input-number
+                v-model="form.agentMaxCallsPerRound"
+                :min="1"
+                :max="32"
+                :disabled="!form.agentBudgetConfigured"
+                controls-position="right"
+              />
+            </label>
           </div>
           <div class="hint micro">
-            应用级预算尚未开放 —— 这一版先把口径与分区定下来，避免做一个「能填但不生效」的输入框。
+            最大步数管「计划拆几步」，工具往返与单轮调用数管「实际能调几次」；三者都只在 AGENT 应用生效。
+            任务总超时目前仍由部署参数控制，这一版没有开放应用级覆盖 —— 不做一个「能填但不生效」的输入框。
           </div>
         </el-form-item>
         <el-form-item v-if="isAgent" label="工作区">
@@ -486,6 +517,11 @@ const form = reactive({
   modelId: '',
   rolePrompt: '',
   promptIds: [] as string[],
+  // ★ 0.14.0 A3：AGENT 任务预算。关闭 = 三格清空、跟随部署；开启后三格各自可空（空 = 跟随该格默认）。
+  agentBudgetConfigured: false,
+  agentMaxSteps: 8 as number | null,
+  agentMaxToolRounds: 4 as number | null,
+  agentMaxCallsPerRound: 5 as number | null,
   kbIds: [] as string[],
   retrieval: {
     mode: 'HYBRID' as RetrievalMode,
@@ -631,6 +667,14 @@ const fillForm = (a: Assistant) => {
   form.modelId = a.modelId ?? ''
   form.rolePrompt = a.rolePrompt
   form.promptIds = [...a.promptIds]
+  // ★ 0.14.0 A3：预算三格「全空」= 跟随部署；只要有一格非空，就认为用户开过"单独配置"。
+  //   空白格在输入框里回落到该格默认值，避免出现"已启用但输入框是空的"。
+  const hasBudget =
+    a.agentMaxSteps != null || a.agentMaxToolRounds != null || a.agentMaxCallsPerRound != null
+  form.agentBudgetConfigured = hasBudget
+  form.agentMaxSteps = a.agentMaxSteps ?? 8
+  form.agentMaxToolRounds = a.agentMaxToolRounds ?? 4
+  form.agentMaxCallsPerRound = a.agentMaxCallsPerRound ?? 5
   form.kbIds = [...a.kbIds]
   // ★ 查询理解三项在契约里是**可选**（第 12 周才加，老后端不回），而这里是无选项
   //   ⇒ 显式兜底成与后端 RetrievalBody.toDraft() 一致的默认值（3 / true / 3），
@@ -691,8 +735,32 @@ const toBody = () => ({
   // ★ `#185`：思考开关已接入；这里原样回写用户的选择，模型是否接受由模板的 TOGGLEABLE 判定
   thinkingEnabled: form.thinkingEnabled,
   prologue: form.prologue,
-  quickQuestions: form.quickQuestions.filter((q) => q.trim())
+  quickQuestions: form.quickQuestions.filter((q) => q.trim()),
+  // ★ 0.14.0 A3：预算只对 AGENT 有意义。关闭时显式发 false + 三个 null，
+  //   后端才会把库里已有的覆盖值清掉；不传则 PUT 的语义是"保持原值"。
+  agentBudgetConfigured: props.assistant?.type === 'AGENT' && form.agentBudgetConfigured,
+  agentMaxSteps:
+    props.assistant?.type === 'AGENT' && form.agentBudgetConfigured ? form.agentMaxSteps : null,
+  agentMaxToolRounds:
+    props.assistant?.type === 'AGENT' && form.agentBudgetConfigured
+      ? form.agentMaxToolRounds
+      : null,
+  agentMaxCallsPerRound:
+    props.assistant?.type === 'AGENT' && form.agentBudgetConfigured
+      ? form.agentMaxCallsPerRound
+      : null
 })
+
+watch(
+  () => form.agentBudgetConfigured,
+  (on) => {
+    // 从"跟随部署"切到"单独配置"时，给三格一个可读的起点；用户仍可改。
+    if (!on) return
+    if (form.agentMaxSteps == null) form.agentMaxSteps = 8
+    if (form.agentMaxToolRounds == null) form.agentMaxToolRounds = 4
+    if (form.agentMaxCallsPerRound == null) form.agentMaxCallsPerRound = 5
+  }
+)
 
 const saveDraft = async () => {
   const valid = await formRef.value?.validate().catch(() => false)
@@ -921,8 +989,19 @@ defineExpose({ open })
   line-height: var(--leading-body);
   color: var(--color-ink);
 }
-.budget-line {
+.budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-sm);
   width: 100%;
-  line-height: var(--leading-body);
+  margin-top: var(--space-2xs);
+}
+.budget-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+.budget-off {
+  opacity: 0.55;
 }
 </style>

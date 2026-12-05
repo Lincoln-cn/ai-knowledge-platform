@@ -95,7 +95,19 @@ public class AppBindingAdapter implements AppBindingPort {
             app.retrievalRerankListwise()),
         // 0.11.0：执行形状（AGENT 走任务式多步）—— 与其它配置一样，从这一份投影进链路
         //   null 原样透传：历史数据/测试夹具可能没有 type，链路按"未声明形状"处理（不按 AGENT 跑）。
-        app.type() == null ? null : app.type().name());
+        app.type() == null ? null : app.type().name(),
+        // 0.14.0 A3：应用级任务预算。三格全空时给 null（= 完全跟随部署），避免链路里再判三遍 null。
+        budgetOf(app));
+  }
+
+  private static AppBinding.AgentBudget budgetOf(Assistant app) {
+    if (app.agentMaxSteps() == null
+        && app.agentMaxToolRounds() == null
+        && app.agentMaxCallsPerRound() == null) {
+      return null;
+    }
+    return new AppBinding.AgentBudget(
+        app.agentMaxSteps(), app.agentMaxToolRounds(), app.agentMaxCallsPerRound());
   }
 
   /**

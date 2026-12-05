@@ -41,7 +41,11 @@ public record AssistantBundleView(
       boolean multiTurn,
       boolean thinkingEnabled,
       String prologue,
-      List<String> quickQuestions) {}
+      List<String> quickQuestions,
+      /** AGENT 任务预算；null = 跟随部署默认（0.14.0 A3）。 */
+      Integer agentMaxSteps,
+      Integer agentMaxToolRounds,
+      Integer agentMaxCallsPerRound) {}
 
   /**
    * 一条依赖。

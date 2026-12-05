@@ -499,7 +499,12 @@ public class AssistantController {
       @Size(max = 1000, message = "开场白不能超过 1000 字") String prologue,
       List<String> quickQuestions,
       List<String> tags,
-      String clientRequestId) {
+      String clientRequestId,
+      Integer agentMaxSteps,
+      Integer agentMaxToolRounds,
+      Integer agentMaxCallsPerRound,
+      /** 是否启用应用级预算覆盖。{@code false} = 三格清空、跟随部署；{@code null} = 本次不改（PUT 部分更新的语义）。 */
+      Boolean agentBudgetConfigured) {
 
     AssistantService.Draft toDraft() {
       return new AssistantService.Draft(
@@ -517,7 +522,11 @@ public class AssistantController {
           prologue,
           quickQuestions,
           tags,
-          clientRequestId);
+          clientRequestId,
+          agentMaxSteps,
+          agentMaxToolRounds,
+          agentMaxCallsPerRound,
+          agentBudgetConfigured);
     }
   }
 

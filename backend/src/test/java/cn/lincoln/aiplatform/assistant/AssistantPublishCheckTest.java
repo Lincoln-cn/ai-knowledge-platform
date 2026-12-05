@@ -301,6 +301,10 @@ class AssistantPublishCheckTest {
             "你好",
             List.of(),
             List.of(),
+            null,
+            null,
+            null,
+            null,
             null);
 
     assertThatThrownBy(() -> service.update(app.id(), draft, OWNER))
@@ -368,6 +372,10 @@ class AssistantPublishCheckTest {
             null,
             null,
             AssistantType.WORKFLOW,
+            null,
+            null,
+            null,
+            null,
             null,
             null,
             null,
@@ -720,7 +728,10 @@ class AssistantPublishCheckTest {
             true,
             false,
             null,
-            List.of()),
+            List.of(),
+            null,
+            null,
+            null),
         List.of());
   }
 

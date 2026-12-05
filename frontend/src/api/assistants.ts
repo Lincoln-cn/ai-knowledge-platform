@@ -40,6 +40,13 @@ export interface Assistant {
   rolePrompt: string
   /** 使用的提示词模板 id 列表 */
   promptIds: string[]
+  /**
+   * AGENT 任务预算（0.14.0 A3）。null = 跟随部署默认。
+   * 只有 AGENT 会有非空值；SIMPLE / WORKFLOW 一律 null。
+   */
+  agentMaxSteps?: number | null
+  agentMaxToolRounds?: number | null
+  agentMaxCallsPerRound?: number | null
   retrieval: RetrievalParams
   /** 是否开启多轮上下文 */
   multiTurn: boolean
@@ -144,6 +151,14 @@ export interface UpsertAssistantBody {
   thinkingEnabled: boolean
   prologue: string
   quickQuestions: string[]
+  /**
+   * 是否启用应用级任务预算（0.14.0 A3）。
+   * false = 三格清空、跟随部署；不传 = 本次不改。
+   */
+  agentBudgetConfigured?: boolean
+  agentMaxSteps?: number | null
+  agentMaxToolRounds?: number | null
+  agentMaxCallsPerRound?: number | null
 }
 
 /** 发布前校验项。任一项不通过则不允许发布（AS-I2~I5） */

@@ -45,6 +45,10 @@ public record AssistantView(
     List<UUID> kbIds,
     String rolePrompt,
     List<UUID> promptIds,
+    /** AGENT 任务预算；{@code null} = 跟随部署默认（0.14.0 A3）。 */
+    Integer agentMaxSteps,
+    Integer agentMaxToolRounds,
+    Integer agentMaxCallsPerRound,
     RetrievalView retrieval,
     boolean multiTurn,
     boolean thinkingEnabled,
@@ -176,6 +180,9 @@ public record AssistantView(
         copyOf(assistant.kbIds()),
         assistant.rolePrompt(),
         copyOf(assistant.promptIds()),
+        assistant.agentMaxSteps(),
+        assistant.agentMaxToolRounds(),
+        assistant.agentMaxCallsPerRound(),
         new RetrievalView(
             assistant.retrievalMode().name(),
             assistant.retrievalThreshold().doubleValue(),

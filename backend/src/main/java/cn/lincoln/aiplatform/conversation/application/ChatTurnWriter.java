@@ -148,7 +148,9 @@ public class ChatTurnWriter implements ChatTurnStore {
        * <p>★ 只决定<strong>执行形状</strong>：{@code true} 且带工具 ⇒ 走 {@code AgentLoop}（先拆计划、多步推进、记任务）；
        * {@code false} ⇒ 走单轮 {@code ToolLoop}。它不影响检索、权限与流式契约。
        */
-      boolean agent) {
+      boolean agent,
+      /** 应用级任务预算（0.14.0 A3）；{@code null} = 跟随部署默认。只对 AGENT 生效。 */
+      AppBindingPort.AppBinding.AgentBudget agentBudget) {
 
     /**
      * 不带请求级开关的构造器（{@code rerankListwise} 缺省 = 跟随应用 / 全局）。
@@ -187,7 +189,8 @@ public class ChatTurnWriter implements ChatTurnStore {
           null,
           null,
           // 请求级开关与归属人都不带时，执行形状也是 SIMPLE（兼容构造器只服务调试/测试路径）
-          false);
+          false,
+          null);
     }
 
     /**
@@ -227,7 +230,8 @@ public class ChatTurnWriter implements ChatTurnStore {
           retrieval,
           rerankListwise,
           userId,
-          false);
+          false,
+          null);
     }
   }
 
@@ -317,7 +321,8 @@ public class ChatTurnWriter implements ChatTurnStore {
         app == null ? null : app.retrieval(),
         rerankListwise,
         userId,
-        agentOf(app));
+        agentOf(app),
+        app == null ? null : app.agentBudget());
   }
 
   /**
@@ -356,7 +361,8 @@ public class ChatTurnWriter implements ChatTurnStore {
         // ★ 调试不落库、不归属任何人 ⇒ 记忆那一支整条不生效（`ChatService` 见到 null 就跳过召回）
         null,
         // 调试也按应用类型走同一条执行形状 —— 否则"调试通过、线上不一致"（`BR-02-08`）
-        agentOf(app));
+        agentOf(app),
+        app == null ? null : app.agentBudget());
   }
 
   /**
@@ -624,7 +630,8 @@ public class ChatTurnWriter implements ChatTurnStore {
         null,
         // ★ 重新生成仍是同一个人的同一轮 ⇒ 记忆照常参与（它决定"这次回答带不带记忆"）
         userId,
-        agentOf(app));
+        agentOf(app),
+        app == null ? null : app.agentBudget());
   }
 
   /**
@@ -709,7 +716,8 @@ public class ChatTurnWriter implements ChatTurnStore {
             app == null ? null : app.retrieval(),
             null,
             userId,
-            agentOf(app));
+            agentOf(app),
+            app == null ? null : app.agentBudget());
     // ★ 原引用一起带出去：续写不重新检索，但**必须**把同一批引用再发一次 ——
     //   流的装配器有一条硬规矩「第一个 delta 之前必须已经拿到检索结果」，而前端的编号
     //   也是靠 refs 帧渲染的。带的是快照（可能为 null = 这批引用从来没到过）。

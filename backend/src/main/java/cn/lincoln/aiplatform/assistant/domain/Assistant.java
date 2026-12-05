@@ -147,6 +147,22 @@ public class Assistant implements OwnedResource {
   @Column(name = "retrieval_max_sub_questions", nullable = false)
   private short retrievalMaxSubQuestions = 3;
 
+  // ────────────────────────── 任务预算（0.14.0 A3）──────────────────────────
+  // ★ 三格都可空：null = 跟随部署默认。不给 `default 8` 是因为那会把"部署调大了默认值、老应用却仍按 8"的
+  //   静默漂移带进来 —— 空值才表达"没单独配置"。
+
+  /** AGENT 单轮最多规划几步；null = 跟随部署。 */
+  @Column(name = "agent_max_steps")
+  private Integer agentMaxSteps;
+
+  /** AGENT 最多几轮工具往返；null = 跟随 ToolLoop 默认。 */
+  @Column(name = "agent_max_tool_rounds")
+  private Integer agentMaxToolRounds;
+
+  /** AGENT 一轮最多执行几个工具；null = 跟随 ToolLoop 默认。 */
+  @Column(name = "agent_max_calls_per_round")
+  private Integer agentMaxCallsPerRound;
+
   // ────────────────────────── 归属与状态 ──────────────────────────
 
   /** 内置应用不可编辑对话设定，仅供问答。 */
@@ -357,6 +373,35 @@ public class Assistant implements OwnedResource {
   }
 
   /**
+   * 覆盖式写入任务预算（0.14.0 A3）。三格传 {@code null} 表示"跟随部署默认"。
+   *
+   * <p>★ 只有 AGENT 能拿到非空值：SIMPLE / WORKFLOW 没有多步任务循环，留着一个"能配但不生效"的预算
+   * 正是本项目反复出现的假控件形状。调用方仍需先判类型，这里再兜一道。
+   *
+   * @throws IllegalArgumentException 任一格越界，或非 AGENT 传了非空值
+   */
+  public void applyAgentBudget(
+      Integer maxSteps, Integer maxToolRounds, Integer maxCallsPerRound, UUID updatedBy) {
+    if (type != AssistantType.AGENT
+        && (maxSteps != null || maxToolRounds != null || maxCallsPerRound != null)) {
+      throw new IllegalArgumentException("只有 AGENT 应用可以配置任务预算");
+    }
+    requireBudget("最大步数", maxSteps, 1, 32);
+    requireBudget("工具往返轮数", maxToolRounds, 1, 16);
+    requireBudget("单轮工具调用数", maxCallsPerRound, 1, 32);
+    this.agentMaxSteps = maxSteps;
+    this.agentMaxToolRounds = maxToolRounds;
+    this.agentMaxCallsPerRound = maxCallsPerRound;
+    this.updatedBy = updatedBy;
+  }
+
+  private static void requireBudget(String label, Integer value, int min, int max) {
+    if (value != null && (value < min || value > max)) {
+      throw new IllegalArgumentException(label + "应在 " + min + "～" + max + " 之间");
+    }
+  }
+
+  /**
    * 启用定时触发（{@code #295}）。
    *
    * @param cron 已校验过的 5 段 cron（校验在 {@code TriggerCron}，领域只认结果）
@@ -560,6 +605,21 @@ public class Assistant implements OwnedResource {
    */
   public Boolean retrievalRerankListwise() {
     return retrievalRerankListwise;
+  }
+
+  /** AGENT 单轮最多规划几步；{@code null} = 跟随部署默认。 */
+  public Integer agentMaxSteps() {
+    return agentMaxSteps;
+  }
+
+  /** AGENT 最多几轮工具往返；{@code null} = 跟随 ToolLoop 默认。 */
+  public Integer agentMaxToolRounds() {
+    return agentMaxToolRounds;
+  }
+
+  /** AGENT 一轮最多执行几个工具；{@code null} = 跟随 ToolLoop 默认。 */
+  public Integer agentMaxCallsPerRound() {
+    return agentMaxCallsPerRound;
   }
 
   public RetrievalMode retrievalMode() {

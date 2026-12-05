@@ -468,6 +468,16 @@ export const assistantRoutes: MockRoute[] = [
       if (input.kbIds) app.kbIds = input.kbIds
       if (input.rolePrompt !== undefined) app.rolePrompt = input.rolePrompt
       if (input.retrieval) app.retrieval = input.retrieval
+      // 0.14.0 A3：预算三格 -- false 表示回到"跟随部署"，null 字段单独保留为"跟随该格"
+      if (input.agentBudgetConfigured === false) {
+        app.agentMaxSteps = null
+        app.agentMaxToolRounds = null
+        app.agentMaxCallsPerRound = null
+      } else if (input.agentBudgetConfigured) {
+        app.agentMaxSteps = input.agentMaxSteps ?? 8
+        app.agentMaxToolRounds = input.agentMaxToolRounds ?? 4
+        app.agentMaxCallsPerRound = input.agentMaxCallsPerRound ?? 5
+      }
       if (input.multiTurn !== undefined) app.multiTurn = input.multiTurn
       if (input.prologue !== undefined) app.prologue = input.prologue
       if (input.quickQuestions) app.quickQuestions = input.quickQuestions
