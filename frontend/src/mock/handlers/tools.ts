@@ -194,7 +194,18 @@ export const toolRoutes: MockRoute[] = [
         promptRefCount: 0
       }
       toolBundles.push(created)
-      return bundleView(created)
+      const view = bundleView(created)
+      // ★ 显式字面量而非 `bundleView(created)`：`check_mock_endpoints.py` 要能从
+      //   return 表达式里读出键集合，函数调用会被记成「判不了」而进跳过基线。
+      return {
+        id: view.id,
+        code: view.code,
+        name: view.name,
+        description: view.description,
+        toolCodes: view.toolCodes,
+        refCount: view.refCount,
+        promptRefCount: view.promptRefCount
+      }
     }
   ],
   [
@@ -208,7 +219,16 @@ export const toolRoutes: MockRoute[] = [
       bundle.name = input.name.trim()
       bundle.description = input.description?.trim() ?? ''
       bundle.toolCodes = toolCodesOfBody(input)
-      return bundleView(bundle)
+      const view = bundleView(bundle)
+      return {
+        id: view.id,
+        code: view.code,
+        name: view.name,
+        description: view.description,
+        toolCodes: view.toolCodes,
+        refCount: view.refCount,
+        promptRefCount: view.promptRefCount
+      }
     }
   ],
   [
