@@ -357,17 +357,23 @@ class KnowledgeBaseManagementTest {
     assertThat(list.statusCode()).isEqualTo(200);
     assertThat(list.body()).doesNotContain(personalId);
 
-    // 本人从独立入口能取到
+    // 本人从独立入口能取到；按 id 也能打开（否则前端「打开」会 404）
     HttpResponse<String> mine = get("/api/v1/knowledge-bases/personal", alice);
     assertThat(mine.statusCode()).isEqualTo(200);
     assertThat(mine.body()).contains(personalId);
+    HttpResponse<String> mineById = get("/api/v1/knowledge-bases/" + personalId, alice);
+    assertThat(mineById.statusCode()).isEqualTo(200);
+    assertThat(mineById.body()).contains(personalId);
 
-    // 别人：独立入口没有、按 id 取 404（不是 403）
+    // 别人：独立入口没有、按 id 取 404（不是 403）；★ 管理员也不能借 ALL 范围看别人的个人库
     HttpResponse<String> bobs = get("/api/v1/knowledge-bases/personal", bob);
     assertThat(bobs.statusCode()).isEqualTo(200);
     assertThat(bobs.body()).doesNotContain(personalId);
     HttpResponse<String> foreign = get("/api/v1/knowledge-bases/" + personalId, bob);
     assertThat(foreign.statusCode()).isEqualTo(404);
+    HttpResponse<String> adminForeign =
+        get("/api/v1/knowledge-bases/" + personalId, accessToken("admin", "admin"));
+    assertThat(adminForeign.statusCode()).isEqualTo(404);
   }
 
   // ────────────────────────── 工具 ──────────────────────────

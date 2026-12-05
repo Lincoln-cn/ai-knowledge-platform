@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.knowledge.application;
 
 import cn.lincoln.aiplatform.knowledge.domain.ImportType;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBase;
+import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseKind;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseRepository;
 import cn.lincoln.aiplatform.platform.access.AccessScopePort;
 import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
@@ -468,6 +469,14 @@ public class KnowledgeBaseService {
             .findById(id)
             .orElseThrow(
                 () -> new BusinessException(ErrorCode.NOT_FOUND, "知识库不存在", "它可能已被删除，或你没有访问权限"));
+    // ★ 个人库的可见性不受数据范围影响：连 ALL（管理员）也只能看自己的那一行。
+    //   否则“仅自己可见”会被“管理员本来就能看全部”悄悄放大，而列表侧又是恒 SHARED，两处口径对不上。
+    if (base.kind() == KnowledgeBaseKind.PERSONAL) {
+      UUID me = accessScope.currentScope().me();
+      if (me == null || !me.equals(base.ownerId())) {
+        throw new BusinessException(ErrorCode.NOT_FOUND, "知识库不存在", "它可能已被删除，或你没有访问权限");
+      }
+    }
     if (!accessScope.canSee(base)) {
       // ★ 404 而不是 403：区分"看不见"与"不存在"等于告诉越权者这个 ID 真实存在
       throw new BusinessException(ErrorCode.NOT_FOUND, "知识库不存在", "它可能已被删除，或你没有访问权限");
