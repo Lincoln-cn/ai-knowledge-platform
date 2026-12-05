@@ -570,7 +570,7 @@ onMounted(load)
   gap: var(--space-md);
 }
 .tools-body.has-rail {
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 8fr);
 }
 .rail {
   display: flex;
