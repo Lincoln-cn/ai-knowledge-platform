@@ -9,6 +9,7 @@
     <div class="top-bar">
       <span class="grow micro muted">
         {{ assistant?.builtin ? '内置应用 · 对话设定只读，仅供对话' : '顶部操作：保存草稿 / 发布' }}
+        <span class="section-summary">{{ sectionSummary }}</span>
       </span>
       <el-button
         size="small"
@@ -35,6 +36,8 @@
         class="form"
         :disabled="assistant?.builtin"
       >
+        <div class="section-title">身份</div>
+
         <el-form-item label="对话模型" prop="modelId">
           <el-select v-model="form.modelId" placeholder="仅列出已加载的对话模型" style="width: 100%">
             <el-option
@@ -60,6 +63,8 @@
           <span class="hint micro">该模型始终思考，无法关闭；本应用不会发送 <code>reasoning_effort</code>。</span>
         </el-form-item>
 
+        <div class="section-title">角色与提示词</div>
+
         <el-form-item label="角色设定" prop="rolePrompt">
           <el-input
             v-model="form.rolePrompt"
@@ -82,7 +87,8 @@
             <el-button size="small" @click="form.rolePrompt = ''">清空</el-button>
           </div>
           <div class="hint micro">
-            选中的提示词会写进「角色设定」（同一条不会重复写入），之后可以继续手工改
+            选用的提示词不抄进这里：运行时按「类型 → 名称」排序后拼在角色设定之前，角色设定最后；
+            两者冲突时以角色设定为准。下方可查看实际拼接顺序。
           </div>
         </el-form-item>
 
@@ -96,9 +102,27 @@
               @close="removePrompt(p.id)"
             >{{ p.icon }} {{ p.roleName }}</el-tag>
             <span v-if="!pickedPrompts.length" class="micro muted">未选用提示词模板</span>
+            <span v-else-if="missingPromptCount > 0" class="micro muted">
+              另有 {{ missingPromptCount }} 条已选用但不在当前列表（可能已删除或超出加载范围）
+            </span>
           </div>
-          <!-- 上方「角色设定」那里已经说过"会写进角色设定"，这里不再重复同一句话 -->
+          <el-collapse v-if="effectivePromptBlocks.length" class="prompt-preview">
+            <el-collapse-item
+              :title="`查看运行时拼接结果（${effectivePromptBlocks.length} 段，按实际顺序）`"
+              name="preview"
+            >
+              <div v-for="(block, idx) in effectivePromptBlocks" :key="block.key" class="preview-block">
+                <div class="preview-label">{{ idx + 1 }} · {{ block.label }}</div>
+                <pre class="preview-text">{{ block.text }}</pre>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
+          <div v-else class="hint micro">
+            还没有可拼接的提示词。选一条模板，或在「角色设定」里写一段。
+          </div>
         </el-form-item>
+
+        <div class="section-title">知识</div>
 
         <el-form-item label="知识库">
           <div class="kb-tags">
@@ -129,48 +153,15 @@
           </el-select>
         </el-form-item>
 
-        <!-- 工具（0.10.x · S7；0.11.0 起智能体也走这里）：勾选 = 这个应用允许模型调用的工具集合。
-             ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。
-             ★ 智能体必须至少绑一个（创建时后端会拦），所以这里不额外限制勾选，只提示。 -->
-        <el-form-item
-          v-if="assistant?.type === 'SIMPLE' || assistant?.type === 'AGENT'"
-          label="工具"
-        >
-          <div class="tool-box">
-            <!-- 200+ 工具的挑选：搜索 / 按命名空间分组 / 默认折叠 / 组内分页；选包与逐个勾选同一入口。
-                 ★ 停用工具不允许新绑定；已绑的会显示出来并允许移除（保存时后端也会拒绝停用项）。 -->
-            <ToolPicker
-              v-model="boundTools"
-              v-model:bundle-ids="boundBundles"
-              :tools="availableTools"
-              :bundles="availableBundles"
-              :disabled="assistant?.builtin"
-            />
-            <!-- 提示词带入的工具（0.13.2 · A1）：只读。它们与上面勾选的工具**合并**生效，
-                 要取消只能去提示词配置里移除，或在这里取消选用那条提示词。 -->
-            <div v-if="promptTools.length" class="prompt-tool-row">
-              <span class="micro muted">提示词带入（只读）：</span>
-              <el-tag
-                v-for="pt in promptTools"
-                :key="`${pt.promptId}:${pt.code}`"
-                size="small"
-                type="info"
-                effect="plain"
-              >{{ pt.name }} <span class="micro">· {{ pt.promptName }}</span></el-tag>
-            </div>
-            <div v-if="promptTools.length" class="hint micro">
-              这些工具来自选用的角色提示词，运行时与应用直接勾选的工具合并生效；
-              要取消，去「提示词」里改，或在这里取消选用该提示词。
-            </div>
-            <div class="hint micro">
-              勾选后模型在对话里可以调用它们；一件都不勾 = 这个应用不挂「直接绑定」的工具{{
-                promptTools.length ? '（提示词带入的仍生效）' : ''
-              }}。
-              工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
-            </div>
-          </div>
+        <!-- A3：SIMPLE 的检索参数是主配置；AGENT 默认按知识库口径跑，这里折叠为「高级」 -->
+        <el-form-item v-if="isAgent" label="高级检索参数">
+          <el-switch v-model="retrievalOpen" />
+          <span class="micro muted" style="margin-left: var(--space-xs)">
+            默认关闭：AGENT 沿用知识库的检索设置；需要按应用覆盖时再打开
+          </span>
         </el-form-item>
 
+        <div v-show="retrievalOpen" class="retrieval-block">
         <!-- 检索模式：机器码（契约 RetrievalMode） -->
         <el-form-item label="检索模式">
           <el-radio-group v-model="form.retrieval.mode">
@@ -268,6 +259,66 @@
           </span>
         </el-form-item>
 
+        </div>
+
+        <!-- 工具（0.10.x · S7；0.11.0 起智能体也走这里）：勾选 = 这个应用允许模型调用的工具集合。
+             ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。
+             ★ 智能体必须至少绑一个（创建时后端会拦），所以这里不额外限制勾选，只提示。 -->
+        <div v-if="isAgent" class="section-title">工具</div>
+
+        <el-form-item v-if="isAgent" label="工具">
+          <div class="tool-box">
+            <!-- 200+ 工具的挑选：搜索 / 按命名空间分组 / 默认折叠 / 组内分页；选包与逐个勾选同一入口。
+                 ★ 停用工具不允许新绑定；已绑的会显示出来并允许移除（保存时后端也会拒绝停用项）。 -->
+            <ToolPicker
+              v-model="boundTools"
+              v-model:bundle-ids="boundBundles"
+              :tools="availableTools"
+              :bundles="availableBundles"
+              :disabled="assistant?.builtin"
+            />
+            <!-- 提示词带入的工具（0.13.2 · A1）：只读。它们与上面勾选的工具**合并**生效，
+                 要取消只能去提示词配置里移除，或在这里取消选用那条提示词。 -->
+            <div v-if="promptTools.length" class="prompt-tool-row">
+              <span class="micro muted">提示词带入（只读）：</span>
+              <el-tag
+                v-for="pt in promptTools"
+                :key="`${pt.promptId}:${pt.code}`"
+                size="small"
+                type="info"
+                effect="plain"
+              >{{ pt.name }} <span class="micro">· {{ pt.promptName }}</span></el-tag>
+            </div>
+            <div v-if="promptTools.length" class="hint micro">
+              这些工具来自选用的角色提示词，运行时与应用直接勾选的工具合并生效；
+              要取消，去「提示词」里改，或在这里取消选用该提示词。
+            </div>
+            <div class="hint micro">
+              勾选后模型在对话里可以调用它们；一件都不勾 = 这个应用不挂「直接绑定」的工具{{
+                promptTools.length ? '（提示词带入的仍生效）' : ''
+              }}。
+              工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
+            </div>
+          </div>
+        </el-form-item>
+
+        <div v-if="isAgent" class="section-title">任务执行</div>
+        <el-form-item v-if="isAgent" label="任务预算">
+          <div class="budget-line">
+            <span class="micro">最大步数、工具往返次数与总超时目前由部署参数决定（<code>app.toolkit.agent.*</code> / ToolLoop 上限）。</span>
+          </div>
+          <div class="hint micro">
+            应用级预算尚未开放 —— 这一版先把口径与分区定下来，避免做一个「能填但不生效」的输入框。
+          </div>
+        </el-form-item>
+        <el-form-item v-if="isAgent" label="工作区">
+          <div class="hint micro">
+            每个任务使用独立工作区，产物在任务内跨步骤复用；跨任务挂载仍是后续项（交接文档 B2）。
+          </div>
+        </el-form-item>
+
+        <div class="section-title">输出</div>
+
         <el-form-item label="开场白">
           <el-input
             v-model="form.prologue"
@@ -308,11 +359,7 @@
     </div>
 
     <!-- 提示词选用：与「提示词 → 角色指令」页同一份数据；只列 ROLE，提问模板不该写进角色设定 -->
-    <PromptPickerDialog
-      ref="promptPickerRef"
-      v-model="form.promptIds"
-      @picked="onPromptsPicked"
-    />
+    <PromptPickerDialog ref="promptPickerRef" v-model="form.promptIds" />
   </el-drawer>
 </template>
 
@@ -356,6 +403,16 @@ const boundBundles = ref<string[]>([])
 const bundleSnapshot = ref<string[]>([])
 // ★ 提示词带入（0.13.2 · A1）：只读。运行期 = 应用直接绑定 ∪ 这些工具。
 const promptTools = ref<AssistantPromptTool[]>([])
+// ★ 0.14.0 · A3：类型决定可见分区。SIMPLE 不看工具/任务执行；AGENT 的检索参数收进「高级」。
+const isAgent = computed(() => props.assistant?.type === 'AGENT')
+const sectionNames = computed(() =>
+  isAgent.value
+    ? ['身份', '角色与提示词', '知识', '工具', '任务执行', '输出']
+    : ['身份', '角色与提示词', '知识', '输出']
+)
+const sectionSummary = computed(() => `${sectionNames.value.length} 个分区：${sectionNames.value.join(' · ')}`)
+// AGENT 的检索参数默认收起（设计：它不是 AGENT 的主配置，折叠为可选）；SIMPLE 展开。
+const retrievalOpen = ref(false)
 const toolsDirty = computed(
   () =>
     JSON.stringify([...boundTools.value].sort()) !==
@@ -454,7 +511,17 @@ const form = reactive({
 
 const rules: FormRules = {
   modelId: [{ required: true, message: '请选择对话模型', trigger: 'change' }],
-  rolePrompt: [{ required: true, message: '请填写角色设定', trigger: 'blur' }]
+  // ★ 0.14.0 · A2：角色设定不再必填 —— 只要选用了提示词，运行时也有身份约束。
+  //   两者都空才拦（与发布校验同一口径，避免"保存能过、发布被拦"）。
+  rolePrompt: [
+    {
+      trigger: 'blur',
+      validator: (_rule, _value, callback) => {
+        if (form.rolePrompt.trim() || form.promptIds.length) callback()
+        else callback(new Error('请填写角色设定或选用至少一条提示词'))
+      }
+    }
+  ]
 }
 
 const thinkingMode = computed<ThinkingMode>(() => {
@@ -485,10 +552,45 @@ const pickedKbs = computed(() =>
 
 const availableKbs = computed(() => allKbs.value.filter((k) => !form.kbIds.includes(k.id)))
 
+/**
+ * 选用的提示词，按运行期顺序展示。
+ *
+ * <p>★ 后端 `AppBindingAdapter.promptTexts()` 的排序口径是 `typeId → roleName` 的稳定排序；
+ * 这里必须逐字对齐，否则「配置页看到的顺序」与「模型收到的顺序」会不一致 —— 而那种不一致
+ * 不会报错，只会让"为什么答案和预览不一样"无法归因（`#215`）。
+ */
 const pickedPrompts = computed(() =>
   form.promptIds
     .map((id) => allPrompts.value.find((p) => p.id === id))
     .filter((p): p is PromptConfig => Boolean(p))
+    .sort((a, b) => {
+      const byType = (a.typeId ?? '').localeCompare(b.typeId ?? '')
+      return byType !== 0 ? byType : (a.roleName ?? '').localeCompare(b.roleName ?? '')
+    })
+)
+
+/**
+ * 运行期实际拼出的提示词块：先选用的模板（按上面的稳定顺序），最后是应用自己写的角色设定。
+ *
+ * <p>`rolePrompt` 放在最后是 `#215` 定下的口径：它是作者在这个应用上手写的最具体一段，
+ * 与模板冲突时它赢；两者逐字相同时后端只留一份，这里也按同样规则展示。
+ */
+const effectivePromptBlocks = computed(() => {
+  const blocks: { key: string; label: string; text: string }[] = []
+  for (const p of pickedPrompts.value) {
+    const text = (p.callWord ?? '').trim()
+    if (!text || blocks.some((b) => b.text === text)) continue
+    blocks.push({ key: p.id, label: `${p.icon ?? ''} ${p.roleName}`.trim(), text })
+  }
+  const own = form.rolePrompt.trim()
+  if (own && !blocks.some((b) => b.text === own)) {
+    blocks.push({ key: 'role-prompt', label: '角色设定（本应用）', text: own })
+  }
+  return blocks
+})
+
+const missingPromptCount = computed(
+  () => form.promptIds.length - pickedPrompts.value.length
 )
 
 const removePrompt = (id: string) => {
@@ -498,26 +600,6 @@ const removePrompt = (id: string) => {
 }
 
 const openPromptPicker = () => promptPickerRef.value?.open()
-
-/**
- * 选用完成后：记 id，并把新选中的正文追加进「角色设定」。
- *
- * <p>★ 判重靠 `rolePrompt.includes(callWord)`，**不能**靠"选前 id 集合做差"：
- * 弹窗先 emit `update:modelValue`（v-model 当场改掉 `form.promptIds`）再 emit `picked`，
- * 等这里拿到手时差集已经是空的 —— 实测就是"tag 出现了、角色设定没变"。
- *
- * <p>同一段正文只追加一次：反复打开弹窗点确定不会把话叠两遍。
- */
-const onPromptsPicked = (rows: PromptConfig[]) => {
-  // ★ 不能 `form.promptIds = rows.map(...)`：`rows` 只是**当前搜索结果**里的已选项，
-  //   重写会把"已选但被搜索/类型筛选挡在外面"的提示词静默取消（v-model 已经更新过 id 列表）。
-  //   这里只负责把新选中的角色指令正文追加进角色设定，正文按 callWord 去重。
-  const extra = rows
-    .map((r) => r.callWord)
-    .filter((text) => text && !form.rolePrompt.includes(text))
-    .join('\n')
-  if (extra) form.rolePrompt = form.rolePrompt ? `${form.rolePrompt}\n${extra}` : extra
-}
 
 const addKb = (id: string) => {
   if (id && !form.kbIds.includes(id)) form.kbIds.push(id)
@@ -566,6 +648,8 @@ const fillForm = (a: Assistant) => {
   form.multiTurn = a.multiTurn
   form.thinkingEnabled = a.thinkingEnabled
   form.quickQuestions = [...a.quickQuestions]
+  // AGENT 的检索参数是"高级/可选"，默认收起；SIMPLE 是主配置，始终展开。
+  retrievalOpen.value = a.type !== 'AGENT'
   snapshot.value = JSON.stringify(toBody())
 }
 
@@ -793,5 +877,52 @@ defineExpose({ open })
   flex-wrap: wrap;
   gap: var(--space-2xs);
   margin-top: var(--space-2xs);
+}
+
+/* 0.14.0 · A2/A3：配置分区标题 —— 让「这一屏在配什么」可扫读，而不是一条长表单 */
+.section-title {
+  margin: var(--space-lg) 0 var(--space-sm);
+  padding-bottom: var(--space-2xs);
+  border-bottom: 1px solid var(--color-rule-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.section-title:first-of-type {
+  margin-top: 0;
+}
+.section-summary {
+  margin-left: var(--space-sm);
+  color: var(--color-faint);
+}
+.prompt-preview {
+  width: 100%;
+  margin-top: var(--space-2xs);
+}
+.preview-block {
+  margin-bottom: var(--space-sm);
+}
+.preview-label {
+  font-size: var(--text-2xs);
+  color: var(--color-muted);
+  margin-bottom: var(--space-2xs);
+}
+.preview-text {
+  margin: 0;
+  padding: var(--space-xs);
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--color-sunken);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--color-ink);
+}
+.budget-line {
+  width: 100%;
+  line-height: var(--leading-body);
 }
 </style>

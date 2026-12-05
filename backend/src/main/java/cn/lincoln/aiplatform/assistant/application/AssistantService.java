@@ -524,11 +524,13 @@ public class AssistantService {
 
     items.add(modelItem(assistant.modelId()));
     items.add(knowledgeItem(assistant.kbIds()));
+    // 0.14.0 · A2：提示词不再是"抄进角色设定"的素材，而是运行时拼在角色设定之前的独立段落。
+    // 因此只填提示词、角色设定留空是合法配置；两者都空才拦。
     items.add(
-        assistant.rolePrompt().isBlank()
+        assistant.rolePrompt().isBlank() && assistant.promptIds().isEmpty()
             ? PublishCheckResult.Item.fail(
-                "rolePrompt", "角色设定已填写", "角色设定为空，回答风格不受控。请填写角色设定或选用一条提示词")
-            : PublishCheckResult.Item.pass("rolePrompt", "角色设定已填写"));
+                "rolePrompt", "角色设定或提示词已配置", "角色设定与提示词都为空，回答风格不受控。请填写角色设定或选用一条提示词")
+            : PublishCheckResult.Item.pass("rolePrompt", "角色设定或提示词已配置"));
     items.add(retrievalItem(assistant));
     items.add(
         assistant.prologue().isBlank()

@@ -209,7 +209,33 @@ class AssistantPublishCheckTest {
     PublishCheckResult.Item prompt = itemOf(service.checkBeforePublish(app.id()), "rolePrompt");
 
     assertThat(prompt.passed()).isFalse();
-    assertThat(prompt.detail()).contains("角色设定为空");
+    assertThat(prompt.detail()).contains("角色设定与提示词都为空");
+  }
+
+  /** 0.14.0 · A2：只选提示词、角色设定留空是合法配置 —— 运行时模板会拼在前面。 */
+  @Test
+  void passesWhenOnlyPromptIsSelected() {
+    UUID promptId = UUID.randomUUID();
+    promptReferences.add(promptId);
+    Assistant app = publishable();
+    app.applyConfig(
+        app.name(),
+        app.icon(),
+        app.description(),
+        MODEL,
+        "   ",
+        true,
+        false,
+        app.prologue(),
+        List.of(),
+        List.of(),
+        OWNER);
+    app.bind(List.of(), List.of(promptId), OWNER);
+    assistants.save(app);
+
+    PublishCheckResult.Item prompt = itemOf(service.checkBeforePublish(app.id()), "rolePrompt");
+
+    assertThat(prompt.passed()).isTrue();
   }
 
   @Test

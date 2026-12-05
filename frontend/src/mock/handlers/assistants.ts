@@ -156,11 +156,13 @@ const runPublishCheck = (app: Assistant): PublishCheckResult => {
         : null
   })
 
+  // 0.14.0 · A2：只选提示词、角色设定留空是合法配置；两者都空才拦。
+  const hasPromptSource = app.rolePrompt.trim().length > 0 || (app.promptIds?.length ?? 0) > 0
   items.push({
     key: 'rolePrompt',
-    label: '角色设定已填写',
-    passed: app.rolePrompt.trim().length > 0,
-    detail: app.rolePrompt.trim() ? null : '角色设定为空，回答风格不受控。请填写角色设定或选用一条提示词'
+    label: '角色设定或提示词已配置',
+    passed: hasPromptSource,
+    detail: hasPromptSource ? null : '角色设定与提示词都为空，回答风格不受控。请填写角色设定或选用一条提示词'
   })
 
   items.push({
