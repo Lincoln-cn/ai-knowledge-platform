@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
+import ToolPicker from '@/components/ToolPicker.vue'
 import { useSessionStore } from '@/stores/session'
 import {
   createToolBundle,
@@ -32,6 +33,61 @@ const saving = ref(false)
 const dialogVisible = ref(false)
 const editing = ref<ToolBundle | null>(null)
 const form = ref({ code: '', name: '', description: '', toolCodes: [] as string[] })
+
+// 工具到 200+ 时的浏览器端收口：搜索 + 状态筛选 + 分页。数据仍一次拉全量
+//（200 条约 20–30 KB，接口层不是瓶颈），这里的筛选不会产生额外请求。
+const TOOL_PAGE_SIZE = 50
+const toolKeyword = ref('')
+const toolStatus = ref<'all' | 'enabled' | 'disabled'>('all')
+const toolPage = ref(1)
+const bundleKeyword = ref('')
+
+const enabledToolCount = computed(() => tools.value.filter((t) => t.enabled).length)
+const filteredTools = computed(() => {
+  const q = toolKeyword.value.trim().toLowerCase()
+  return tools.value.filter((t) => {
+    if (toolStatus.value === 'enabled' && !t.enabled) return false
+    if (toolStatus.value === 'disabled' && t.enabled) return false
+    if (!q) return true
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.code.toLowerCase().includes(q) ||
+      (t.description ?? '').toLowerCase().includes(q)
+    )
+  })
+})
+const pagedTools = computed(() => {
+  const start = (toolPage.value - 1) * TOOL_PAGE_SIZE
+  return filteredTools.value.slice(start, start + TOOL_PAGE_SIZE)
+})
+const filteredBundles = computed(() => {
+  const q = bundleKeyword.value.trim().toLowerCase()
+  if (!q) return bundles.value
+  return bundles.value.filter(
+    (b) =>
+      b.name.toLowerCase().includes(q) ||
+      b.code.toLowerCase().includes(q) ||
+      (b.description ?? '').toLowerCase().includes(q)
+  )
+})
+const toolNameMap = computed(() => new Map(tools.value.map((t) => [t.code, t.name])))
+const disabledInForm = computed(() =>
+  form.value.toolCodes.filter((code) => {
+    const tool = tools.value.find((t) => t.code === code)
+    return !tool || !tool.enabled
+  })
+)
+
+watch([toolKeyword, toolStatus], () => {
+  toolPage.value = 1
+})
+watch(
+  () => filteredTools.value.length,
+  (n) => {
+    const maxPage = Math.max(1, Math.ceil(n / TOOL_PAGE_SIZE))
+    if (toolPage.value > maxPage) toolPage.value = maxPage
+  }
+)
 
 const load = async () => {
   loading.value = true
@@ -79,6 +135,12 @@ const save = async () => {
     ElMessage.warning('包名不能为空')
     return
   }
+  if (disabledInForm.value.length) {
+    ElMessage.warning(
+      `包内不能含已停用或不存在的工具：${disabledInForm.value.map((code) => toolName(code)).join('、')}`
+    )
+    return
+  }
   saving.value = true
   try {
     if (editing.value) {
@@ -123,7 +185,12 @@ const remove = async (bundle: ToolBundle) => {
   }
 }
 
-const toolName = (code: string) => tools.value.find((t) => t.code === code)?.name ?? code
+const toolName = (code: string) => toolNameMap.value.get(code) ?? code
+const bundlePreview = (bundle: ToolBundle) => bundle.toolCodes.slice(0, 6).map(toolName)
+const bundleTooltip = (bundle: ToolBundle) => {
+  const names = bundle.toolCodes.slice(0, 50).map(toolName)
+  return names.join('、') + (bundle.toolCodes.length > 50 ? `…等 ${bundle.toolCodes.length} 件` : '')
+}
 
 onMounted(load)
 </script>
@@ -132,16 +199,31 @@ onMounted(load)
   <div class="page">
     <PageHeader
       title="工具与工具包"
-      subtitle="工具是能被模型调用的动作；包是把几件工具打成一捆，应用配置里一次选包"
+      subtitle="工具是能被模型调用的动作；包是把几件工具打成一捆，应用或角色提示词里一次选包"
     />
 
     <div class="grid">
       <section class="panel">
         <header class="panel-hd">
-          <h2>工具</h2>
-          <span class="hint">停用即时生效，不用重启：注册表每轮对话重读登记表</span>
+          <div>
+            <h2>工具</h2>
+            <span class="hint">共 {{ tools.length }} 件 · 启用 {{ enabledToolCount }} 件；停用即时生效，不用重启</span>
+          </div>
         </header>
-        <el-table v-loading="loading" :data="tools" row-key="code" size="small">
+        <div class="toolbar">
+          <el-input
+            v-model="toolKeyword"
+            clearable
+            placeholder="搜索工具名 / 标识 / 说明"
+            class="toolbar-search"
+          />
+          <el-select v-model="toolStatus" class="toolbar-status">
+            <el-option label="全部状态" value="all" />
+            <el-option label="已启用" value="enabled" />
+            <el-option label="已停用" value="disabled" />
+          </el-select>
+        </div>
+        <el-table v-loading="loading" :data="pagedTools" row-key="code" size="small">
           <el-table-column prop="name" label="工具" width="150">
             <template #default="{ row }">
               <div class="tool-name">{{ row.name }}</div>
@@ -160,9 +242,23 @@ onMounted(load)
             </template>
           </el-table-column>
           <template #empty>
-            <div class="empty-hint">还没有登记任何工具；等执行器注册后这里会出现。</div>
+            <div class="empty-hint">
+              {{ toolKeyword || toolStatus !== 'all' ? '没有匹配的工具' : '还没有登记任何工具；等执行器注册后这里会出现。' }}
+            </div>
           </template>
         </el-table>
+        <div class="table-foot">
+          <span class="hint">显示 {{ pagedTools.length }} / {{ filteredTools.length }} 件</span>
+          <el-pagination
+            v-if="filteredTools.length > TOOL_PAGE_SIZE"
+            v-model:current-page="toolPage"
+            :page-size="TOOL_PAGE_SIZE"
+            :total="filteredTools.length"
+            layout="prev, pager, next"
+            small
+            background
+          />
+        </div>
       </section>
 
       <section class="panel">
@@ -172,7 +268,16 @@ onMounted(load)
             新建工具包
           </el-button>
         </header>
-        <el-table v-loading="loading" :data="bundles" row-key="id" size="small">
+        <div class="toolbar">
+          <el-input
+            v-model="bundleKeyword"
+            clearable
+            placeholder="搜索包名 / 标识 / 说明"
+            class="toolbar-search"
+          />
+          <span class="hint">共 {{ filteredBundles.length }} 个包</span>
+        </div>
+        <el-table v-loading="loading" :data="filteredBundles" row-key="id" size="small">
           <el-table-column prop="name" label="包" width="160">
             <template #default="{ row }">
               <div class="tool-name">{{ row.name }}</div>
@@ -183,7 +288,14 @@ onMounted(load)
             <template #default="{ row }">
               <span v-if="row.toolCodes.length === 0" class="hint">（空包）</span>
               <span v-else class="chips">
-                <span v-for="code in row.toolCodes" :key="code" class="chip">{{ toolName(code) }}</span>
+                <span v-for="code in bundlePreview(row)" :key="code" class="chip">{{ toolName(code) }}</span>
+                <el-tooltip
+                  v-if="row.toolCodes.length > 6"
+                  :content="bundleTooltip(row)"
+                  placement="top"
+                >
+                  <span class="chip more">+{{ row.toolCodes.length - 6 }}</span>
+                </el-tooltip>
               </span>
             </template>
           </el-table-column>
@@ -200,7 +312,9 @@ onMounted(load)
             </template>
           </el-table-column>
           <template #empty>
-            <div class="empty-hint">还没有工具包；可以把常用的几件工具打成一包，应用里一次勾选。</div>
+            <div class="empty-hint">
+              {{ bundleKeyword ? '没有匹配的工具包' : '还没有工具包；可以把常用的几件工具打成一包，应用里一次勾选。' }}
+            </div>
           </template>
         </el-table>
         <p class="footnote">
@@ -212,7 +326,7 @@ onMounted(load)
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? `编辑工具包 · ${editing.name}` : '新建工具包'"
-      width="560px"
+      width="720px"
     >
       <el-form label-width="88px" label-position="top">
         <el-form-item label="包标识" required>
@@ -230,15 +344,15 @@ onMounted(load)
           <el-input v-model="form.description" maxlength="500" placeholder="这包工具适合什么场景" />
         </el-form-item>
         <el-form-item label="包含工具">
-          <el-select v-model="form.toolCodes" multiple collapse-tags placeholder="选择要放进包里的工具">
-            <el-option
-              v-for="t in tools.filter((x) => x.enabled)"
-              :key="t.code"
-              :label="t.name"
-              :value="t.code"
-            />
-          </el-select>
-          <div class="hint">只列已启用的工具；停用的工具不允许再进包（与"绑定只给启用的"同口径）。</div>
+          <ToolPicker
+            v-model="form.toolCodes"
+            :tools="tools"
+            :show-bundles="false"
+            allow-group-select
+          />
+          <div class="hint">
+            只允许选启用中的工具；已停用的会在「平台已停用」里单独列出，保存前需移除。
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -288,6 +402,28 @@ onMounted(load)
   color: var(--color-muted);
   line-height: 1.5;
 }
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-2xs);
+}
+.toolbar-search {
+  flex: 1;
+  min-width: 0;
+}
+.toolbar-status {
+  width: 110px;
+  flex: none;
+}
+.table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  min-height: 24px;
+}
 .tool-name {
   font-size: var(--text-xs);
   color: var(--color-ink);
@@ -309,6 +445,11 @@ onMounted(load)
   background: var(--color-sunken);
   font-size: var(--text-2xs);
   color: var(--color-muted);
+}
+.chip.more {
+  cursor: help;
+  color: var(--color-accent);
+  border-color: var(--color-accent-soft, var(--color-rule));
 }
 .empty-hint {
   padding: var(--space-md) 0;

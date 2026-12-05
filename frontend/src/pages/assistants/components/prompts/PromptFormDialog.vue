@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="title"
-    width="560px"
+    width="640px"
     :close-on-click-modal="false"
     @closed="reset"
   >
@@ -49,28 +49,12 @@
            自己的工具集（并集，不覆盖应用直接勾的那一层）。 -->
       <el-form-item v-if="!isQuestion" label="工具">
         <div class="tool-box">
-          <el-select
-            v-if="bundles.length"
-            :model-value="form.bundleIds"
-            multiple
-            collapse-tags
-            placeholder="选工具包 = 一次勾选包内工具"
-            class="bundle-select"
-            @update:model-value="(v: string[]) => applyBundles(v)"
-          >
-            <el-option
-              v-for="b in bundles"
-              :key="b.id"
-              :label="`${b.name}（${b.toolCodes.length} 件）`"
-              :value="b.id"
-            />
-          </el-select>
-          <el-checkbox-group v-model="form.toolCodes">
-            <el-checkbox v-for="t in tools" :key="t.code" :value="t.code">
-              {{ t.name }} <code class="micro muted">{{ t.code }}</code>
-              <span v-if="!t.enabled" class="micro muted">（平台已停用）</span>
-            </el-checkbox>
-          </el-checkbox-group>
+          <ToolPicker
+            v-model="form.toolCodes"
+            v-model:bundle-ids="form.bundleIds"
+            :tools="tools"
+            :bundles="bundles"
+          />
           <div class="hint micro">
             选用这件提示词的应用会把这些工具<strong>并入</strong>它的工具集，不会覆盖应用自己勾选的工具。
             要收回，从这里移除，或让应用取消选用。
@@ -106,6 +90,7 @@ import { promptsApi } from '@/api'
 import { ApiError } from '@/api/types'
 import type { PromptConfig, PromptKind, PromptType, UpsertPromptConfigBody } from '@/api/prompts'
 import { listRegisteredTools, listToolBundles, type ToolBundle, type ToolEntry } from '@/api/tools'
+import ToolPicker from '@/components/ToolPicker.vue'
 
 const props = defineProps<{
   types: PromptType[]
@@ -145,23 +130,6 @@ async function loadTools() {
   ])
   if (catalog) tools.value = catalog
   if (packs) bundles.value = packs
-}
-
-/** 选/取消一包：把包内工具并入或移出勾选集（与「应用配置」里的工具区同一语义）。 */
-function applyBundles(next: string[]) {
-  const before = new Set(
-    bundles.value.filter((b) => form.bundleIds.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
-  )
-  const after = new Set(
-    bundles.value.filter((b) => next.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
-  )
-  const current = new Set(form.toolCodes)
-  before.forEach((code) => {
-    if (!after.has(code)) current.delete(code)
-  })
-  after.forEach((code) => current.add(code))
-  form.bundleIds = next
-  form.toolCodes = [...current]
 }
 
 /** 编辑既有条目时跟着那一行走；新建时跟着当前档位 */
@@ -277,10 +245,6 @@ defineExpose({ openConfig })
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
-  width: 100%;
-}
-
-.bundle-select {
   width: 100%;
 }
 </style>

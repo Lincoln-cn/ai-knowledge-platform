@@ -137,33 +137,15 @@
           label="工具"
         >
           <div class="tool-box">
-            <div v-if="availableBundles.length" class="bundle-row">
-              <el-select
-                :model-value="boundBundles"
-                multiple
-                collapse-tags
-                :disabled="assistant?.builtin"
-                placeholder="选工具包 = 一次勾选包内工具"
-                class="bundle-select"
-                @update:model-value="(v: string[]) => applyBundles(v)"
-              >
-                <el-option
-                  v-for="b in availableBundles"
-                  :key="b.id"
-                  :label="`${b.name}（${b.toolCodes.length} 件）`"
-                  :value="b.id"
-                />
-              </el-select>
-              <span class="micro muted">
-                包只是编辑期的便利：保存时展开成单个工具名，删包不影响已绑定它的应用
-              </span>
-            </div>
-            <el-checkbox-group v-model="boundTools" :disabled="assistant?.builtin">
-              <el-checkbox v-for="t in availableTools" :key="t.code" :value="t.code">
-                {{ t.name }} <code class="micro muted">{{ t.code }}</code>
-                <span v-if="!t.enabled" class="micro muted">（平台已停用）</span>
-              </el-checkbox>
-            </el-checkbox-group>
+            <!-- 200+ 工具的挑选：搜索 / 按命名空间分组 / 默认折叠 / 组内分页；选包与逐个勾选同一入口。
+                 ★ 停用工具不允许新绑定；已绑的会显示出来并允许移除（保存时后端也会拒绝停用项）。 -->
+            <ToolPicker
+              v-model="boundTools"
+              v-model:bundle-ids="boundBundles"
+              :tools="availableTools"
+              :bundles="availableBundles"
+              :disabled="assistant?.builtin"
+            />
             <!-- 提示词带入的工具（0.13.2 · A1）：只读。它们与上面勾选的工具**合并**生效，
                  要取消只能去提示词配置里移除，或在这里取消选用那条提示词。 -->
             <div v-if="promptTools.length" class="prompt-tool-row">
@@ -345,6 +327,7 @@ import type { ModelInfo, ThinkingMode } from '@/api/models'
 import type { KnowledgeBase } from '@/api/knowledge'
 import type { PromptConfig } from '@/api/prompts'
 import { listToolBundles, type ToolBundle } from '@/api/tools'
+import ToolPicker from '@/components/ToolPicker.vue'
 import DebugPanel from './DebugPanel.vue'
 import PromptPickerDialog from './PromptPickerDialog.vue'
 
@@ -419,25 +402,6 @@ async function loadTools() {
     bundleSnapshot.value = []
     promptTools.value = []
   }
-}
-
-/** 选/取消一包：把包内工具并入或移出勾选集（只动当前提示词这次编辑，不改别人的绑定）。 */
-function applyBundles(next: string[]) {
-  const before = new Set(
-    availableBundles.value
-      .filter((b) => boundBundles.value.includes(b.id))
-      .flatMap((b) => b.toolCodes ?? [])
-  )
-  const after = new Set(
-    availableBundles.value.filter((b) => next.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
-  )
-  const current = new Set(boundTools.value)
-  before.forEach((code) => {
-    if (!after.has(code)) current.delete(code)
-  })
-  after.forEach((code) => current.add(code))
-  boundBundles.value = next
-  boundTools.value = [...current]
 }
 
 /** 绑定有改动才写（PUT 是全量替换；不 dirty 就不发请求）。 */
@@ -814,17 +778,6 @@ defineExpose({ open })
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
-}
-
-.bundle-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex-wrap: wrap;
-}
-
-.bundle-select {
-  min-width: 260px;
 }
 
 .prompt-tool-row {
