@@ -3,6 +3,8 @@ package cn.lincoln.aiplatform.modelcatalog.infrastructure;
 import ai.onnxruntime.OrtException;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelAdminPort;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelStatus;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -41,7 +43,7 @@ import org.springframework.stereotype.Component;
  * </ol>
  */
 @Component
-public class LocalOnnxEmbedding {
+public class LocalOnnxEmbedding implements OnnxModelAdminPort {
 
   private static final Logger log = LoggerFactory.getLogger(LocalOnnxEmbedding.class);
 
@@ -128,6 +130,29 @@ public class LocalOnnxEmbedding {
    */
   public boolean enabled() {
     return enabled;
+  }
+
+  /**
+   * 读状态：不触发加载。
+   *
+   * <p>★ 不提供"释放"：{@code TransformersEmbeddingModel.close()} 自 ONNX Runtime 1.11 起是 no-op，
+   * 环境与进程同生共死（见类注释）—— 给一个点了没用的按钮比没有更糟，所以这里只报状态。
+   */
+  @Override
+  public OnnxModelStatus status() {
+    return new OnnxModelStatus(
+        "embedding",
+        "向量化（本地 ONNX）",
+        model.get() != null,
+        false,
+        "进程级常驻：ONNX Runtime 的环境与进程同生共死，重启才释放；未加载时首次向量化会自行加载");
+  }
+
+  /** 常驻模型：no-op（见 {@link #status()} 的说明）。 */
+  @Override
+  public boolean release() {
+    // 见 status()：没有可关的会话层
+    return false;
   }
 
   /**

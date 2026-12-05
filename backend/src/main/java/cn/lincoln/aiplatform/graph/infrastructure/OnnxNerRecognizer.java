@@ -8,6 +8,8 @@ import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import cn.lincoln.aiplatform.graph.application.EntityExtractor;
 import cn.lincoln.aiplatform.graph.domain.EntityRecognizer;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelAdminPort;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelStatus;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +20,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -66,7 +70,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>BERT 按字打标签，同一串字可能给出重叠的 span（{@code 生} / {@code 生产} / {@code 生产制造部}）。 这里保留被更长名字包含的最长者（{@code
  * 生产制造部}），丢掉它的前缀碎片。 这一步在离线探针里让精度从 70.6% 升到 100.0% —— 不是可选项。
  */
-public class OnnxNerRecognizer implements EntityRecognizer {
+public class OnnxNerRecognizer implements EntityRecognizer, OnnxModelAdminPort {
 
   private static final Logger LOG = LoggerFactory.getLogger(OnnxNerRecognizer.class);
 
@@ -111,6 +115,10 @@ public class OnnxNerRecognizer implements EntityRecognizer {
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   private volatile OrtSession session;
+
+  /** 在途推理数：手动释放要等它归零（见 {@link #release()}）。 */
+  private final AtomicInteger inFlight = new AtomicInteger();
+
   private volatile HuggingFaceTokenizer tokenizer;
   private volatile List<String> labels;
   private volatile String loadFailure;
@@ -249,14 +257,21 @@ public class OnnxNerRecognizer implements EntityRecognizer {
     if (text == null || text.isBlank()) {
       return List.of();
     }
-    if (!ensureLoaded()) {
-      return List.of();
-    }
+    // ★ 在途计数必须在"可能用到 session"的整段外面：手动释放要等它归零才关会话，
+    //   否则关的是别的线程正在用的 native 内存（2026-12-05 实测过一次 JVM 直接崩溃）。
+    inFlight.incrementAndGet();
     try {
-      return infer(text);
-    } catch (RuntimeException | OrtException e) {
-      LOG.warn("#实体抽取 onnx 推理失败，本次不抽（文本长度 {}）：{}", text.length(), e.toString());
-      return List.of();
+      if (!ensureLoaded()) {
+        return List.of();
+      }
+      try {
+        return infer(text);
+      } catch (RuntimeException | OrtException e) {
+        LOG.warn("#实体抽取 onnx 推理失败，本次不抽（文本长度 {}）：{}", text.length(), e.toString());
+        return List.of();
+      }
+    } finally {
+      inFlight.decrementAndGet();
     }
   }
 
@@ -522,6 +537,33 @@ public class OnnxNerRecognizer implements EntityRecognizer {
       at++;
     }
     return span.substring(at);
+  }
+
+  /** 读状态：不触发加载。 */
+  @Override
+  public OnnxModelStatus status() {
+    return new OnnxModelStatus(
+        "ner", "实体识别（中文 NER）", session != null, true, "第一次抽取时加载；可手动释放（释放后首次抽取会重新加载）");
+  }
+
+  /**
+   * 手动释放：**先等在途推理结束**再关会话。
+   *
+   * <p>★ 为什么不能直接 {@link #close()}：关闭 {@code OrtSession} 时若另一个线程正在这次会话上做推理， ONNX Runtime 会访问已释放的
+   * native 内存 —— 2026-12-05 实测过一次进程崩溃（`onnxruntime.dll` 野指针）。 等不到（5 秒内仍有在途）就跳过，由下一次调用前的懒加载兜底。
+   */
+  @Override
+  public boolean release() {
+    long deadline = System.nanoTime() + 5_000_000_000L;
+    while (inFlight.get() > 0 && System.nanoTime() < deadline) {
+      LockSupport.parkNanos(20_000_000L);
+    }
+    if (inFlight.get() > 0) {
+      LOG.warn("实体识别仍有 {} 次推理在途，跳过释放（避免关闭会话导致 native 崩溃）", inFlight.get());
+      return false;
+    }
+    close();
+    return true;
   }
 
   /** 只关 OrtSession 与 tokenizer —— OrtEnvironment 是进程级单例，不关（见类注释）。 */

@@ -260,3 +260,34 @@ export const getRetrievalStageStats = (days = 7) =>
     url: '/conversations/retrieval-stats',
     query: { days }
   })
+
+/* ────────────────────── 本地 ONNX 模型（读状态 / 释放） ────────────────────── */
+
+/**
+ * 一个本地 ONNX 模型的加载状态。
+ *
+ * ★ `releasable` 是**实现事实**而不是可选项：重排与实体识别只持有 `OrtSession`，可关；
+ * 向量化的 `TransformersEmbeddingModel.close()` 自 ONNX Runtime 1.11 起是 no-op，环境与进程同生共死。
+ */
+export interface OnnxModelStatus {
+  id: string
+  label: string
+  loaded: boolean
+  releasable: boolean
+  detail: string
+}
+
+export interface OnnxModelReleaseResult {
+  released: number
+  /** 想释放但刚好有在途推理而跳过的个数（不是失败） */
+  skipped: number
+  models: OnnxModelStatus[]
+}
+
+/** 读三个模型的状态（**不触发加载**）。 */
+export const getOnnxModels = () =>
+  request<OnnxModelStatus[]>({ url: '/system/onnx-models', method: 'GET' })
+
+/** 释放所有可释放的模型；常驻的跳过（`released` 是真正释放了几个）。 */
+export const releaseOnnxModels = () =>
+  request<OnnxModelReleaseResult>({ url: '/system/onnx-models/release', method: 'POST' })

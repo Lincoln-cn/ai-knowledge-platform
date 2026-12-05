@@ -239,6 +239,53 @@
       </div>
     </template>
   </div>
+      <!-- ── ⑤ 本地 ONNX 模型 ───────────────────────────────────────── -->
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="card-title">本地 ONNX 模型</div>
+            <div class="micro muted">
+              三个模型都是首次用到时加载；只有重排与实体识别能手动释放（向量化的环境与进程同生共死）
+            </div>
+          </div>
+          <div class="panel-actions">
+            <el-button size="small" :loading="onnxLoading" @click="loadOnnx">刷新</el-button>
+            <el-button
+              size="small"
+              type="warning"
+              plain
+              :disabled="!canReleaseOnnx"
+              :loading="releasingOnnx"
+              @click="releaseOnnx"
+            >
+              释放可释放的
+            </el-button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div v-if="onnxError" class="notice err micro">
+            <div><b>读取失败：</b>{{ onnxError }}</div>
+          </div>
+          <el-table v-else :data="onnxModels" size="small">
+            <el-table-column prop="label" label="模型" min-width="180" />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <span class="state-badge" :class="row.loaded ? 'on' : 'off'">
+                  {{ row.loaded ? '已加载' : '未加载' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="可释放" width="110">
+              <template #default="{ row }">{{ row.releasable ? '可以' : '常驻' }}</template>
+            </el-table-column>
+            <el-table-column prop="detail" label="说明" min-width="260" />
+          </el-table>
+          <p class="micro muted mt8">
+            进程 RSS 在 JVM 内读不到 —— 这里只报「加载 / 未加载」与文件大小；核对真实内存用任务管理器或
+            <code>wmic process get WorkingSetSize</code>。
+          </p>
+        </div>
+      </section>
 </template>
 
 <script setup lang="ts">
@@ -247,8 +294,11 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import {
   getEngineSettings,
+  getOnnxModels,
   getRetrievalStageStats,
+  releaseOnnxModels,
   updateEngineSettings,
+  type OnnxModelStatus,
   type RetrievalEngineSettingsUpdate,
   type RetrievalStageReport
 } from '@/api/retrieval'
@@ -377,6 +427,46 @@ async function loadStats() {
   }
 }
 
+/* ── ⑤ 本地 ONNX 模型（读状态 / 手动释放） ────────────────────────── */
+const onnxModels = ref<OnnxModelStatus[]>([])
+const onnxError = ref('')
+const onnxLoading = ref(false)
+const releasingOnnx = ref(false)
+
+const canReleaseOnnx = computed(() => onnxModels.value.some((m) => m.releasable && m.loaded))
+
+async function loadOnnx() {
+  onnxLoading.value = true
+  onnxError.value = ''
+  try {
+    onnxModels.value = await getOnnxModels()
+  } catch (e) {
+    onnxModels.value = []
+    onnxError.value = reasonOf(e) || '读取 ONNX 模型状态失败'
+  } finally {
+    onnxLoading.value = false
+  }
+}
+
+async function releaseOnnx() {
+  releasingOnnx.value = true
+  try {
+    const result = await releaseOnnxModels()
+    onnxModels.value = result.models
+    if (result.released > 0) {
+      ElMessage.success(`已释放 ${result.released} 个模型；下次用到时会自动重新加载`)
+    } else if (result.skipped > 0) {
+      ElMessage.warning(`${result.skipped} 个模型正在使用中，已跳过；等这次任务跑完再试`)
+    } else {
+      ElMessage.info('没有可释放的模型（都没加载，或都常驻）')
+    }
+  } catch (e) {
+    ElMessage.error(reasonOf(e) || '释放失败')
+  } finally {
+    releasingOnnx.value = false
+  }
+}
+
 /** 毫秒转人话：过了 1 秒就换成秒，否则读数字更直观。 */
 function msText(ms: number) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`
@@ -385,6 +475,7 @@ function msText(ms: number) {
 onMounted(async () => {
   await load()
   await loadStats()
+  await loadOnnx()
 })
 </script>
 
@@ -406,6 +497,21 @@ onMounted(async () => {
 }
 
 /* ★ 过 1 秒的 p95 用醒目色：那一段就是"用户等在那儿"的地方 */
+.state-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-2xs);
+}
+.state-badge.on {
+  color: var(--color-ok);
+  border-color: var(--color-ok);
+}
+.state-badge.off {
+  color: var(--color-muted);
+}
+
 .stats-table .warn {
   color: var(--color-warn);
   font-weight: 500;

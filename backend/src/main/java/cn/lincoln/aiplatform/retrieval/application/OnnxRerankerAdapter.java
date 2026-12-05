@@ -5,6 +5,8 @@ import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelAdminPort;
+import cn.lincoln.aiplatform.platform.onnx.OnnxModelStatus;
 import cn.lincoln.aiplatform.platform.retrieval.NoopRerankerAdapter;
 import cn.lincoln.aiplatform.platform.retrieval.RerankPort;
 import cn.lincoln.aiplatform.platform.retrieval.RerankProperties;
@@ -55,9 +57,13 @@ import org.springframework.stereotype.Component;
  * </ul>
  */
 @Component
-public class OnnxRerankerAdapter implements RerankPort {
+public class OnnxRerankerAdapter implements RerankPort, OnnxModelAdminPort {
 
   private static final Logger log = LoggerFactory.getLogger(OnnxRerankerAdapter.class);
+
+  /** 在途重排数：手动释放要等它归零（见 {@link #release()}）。 */
+  private final java.util.concurrent.atomic.AtomicInteger inFlight =
+      new java.util.concurrent.atomic.AtomicInteger();
 
   /**
    * 单次前向的条数（{@code app.retrieval.rerank.forward-batch}；0 = 一次算完整个窗口）。
@@ -160,6 +166,7 @@ public class OnnxRerankerAdapter implements RerankPort {
     }
     int window = Math.min(topK, candidateIds.size());
     List<UUID> head = new ArrayList<>(candidateIds.subList(0, window));
+    inFlight.incrementAndGet();
     try {
       Bundle ready = requireBundle();
       double[] scores = score(ready, query, head, texts);
@@ -182,6 +189,8 @@ public class OnnxRerankerAdapter implements RerankPort {
           "cross-encoder 重排失败，本次降级返回原序（同一原因不再重复告警）：{}",
           failure);
       return NoopRerankerAdapter.INSTANCE.rerank(query, candidateIds, texts, topK);
+    } finally {
+      inFlight.decrementAndGet();
     }
   }
 
@@ -401,6 +410,41 @@ public class OnnxRerankerAdapter implements RerankPort {
       return;
     }
     log.warn(message, failure.getMessage(), failure);
+  }
+
+  /**
+   * 读状态：不触发加载。
+   *
+   * <p>★ 体积写的是模型文件大小（275MB 档），不是内存占用 —— 进程 RSS 在 JVM 内读不到，界面只给"加载/未加载"与文件大小。
+   */
+  @Override
+  public OnnxModelStatus status() {
+    boolean loaded = bundle.get() != null;
+    return new OnnxModelStatus(
+        "rerank",
+        "重排（bge-reranker-base）",
+        loaded,
+        true,
+        "模型文件约 275MB；第一次检索且启用重排时加载，可手动释放（释放后首次检索会重新加载）");
+  }
+
+  /**
+   * 手动释放：先等在途推理结束再关会话（同 {@code OnnxNerRecognizer#release()} 的理由 —— 关掉别的线程正在用的 OrtSession 会让
+   * onnxruntime 访问已释放内存）。
+   */
+  @Override
+  public boolean release() {
+    long deadline = System.nanoTime() + 5_000_000_000L;
+    while (inFlight.get() > 0 && System.nanoTime() < deadline) {
+      java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L);
+    }
+    if (inFlight.get() > 0) {
+      log.warn("重排仍有 {} 次推理在途，跳过释放（避免关闭会话导致 native 崩溃）", inFlight.get());
+      return false;
+    }
+    boolean loaded = bundle.get() != null;
+    shutdown();
+    return loaded;
   }
 
   /** 只关 {@code OrtSession} 与 tokenizer —— {@code OrtEnvironment} 是进程级单例，不关（见类注释）。 */
