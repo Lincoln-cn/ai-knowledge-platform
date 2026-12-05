@@ -4,9 +4,9 @@
 -- 只有 AGENT 应用允许写非空；SIMPLE / WORKFLOW 在服务层会被清空 —— 「简单应用没有任务循环」是类型语义，
 -- 不该靠界面上不显示来保证。
 alter table as_assistant
-  add column agent_max_steps smallint,
-  add column agent_max_tool_rounds smallint,
-  add column agent_max_calls_per_round smallint;
+  add column agent_max_steps integer,
+  add column agent_max_tool_rounds integer,
+  add column agent_max_calls_per_round integer;
 
 comment on column as_assistant.agent_max_steps is 'AGENT 单轮最多规划几步；null = 跟随部署 app.toolkit.agent.max-steps';
 comment on column as_assistant.agent_max_tool_rounds is 'AGENT 最多几轮工具往返；null = 跟随 ToolLoop.DEFAULT_MAX_ROUNDS';
