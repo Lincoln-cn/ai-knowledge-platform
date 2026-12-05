@@ -15,14 +15,15 @@ import { currentSubjects, requireVisible, selfId, visiblePredicate } from '../po
  * 否则「看不见但能改」这种越权最难发现）。
  * 看不见一律 404（硬规矩 3）—— 所以这里不区分"不存在"与"看不见"。
  */
-const findKb = (id: string, token: string, action: string = PERM.knowledgeView) =>
-  requireVisible(
-    knowledgeBases.find((k) => k.id === id),
-    currentSubjects(token),
-    action,
-    '知识库',
-    id
-  )
+const personalKbs = new Map<string, KnowledgeBase>()
+
+const findKb = (id: string, token: string, action: string = PERM.knowledgeView) => {
+  const subjects = currentSubjects(token)
+  const personal = personalKbs.get(id)
+  // 个人库不在共享数组里：只有本人能按 id 取到，其他人仍走 404
+  if (personal && personal.ownerId === selfId(subjects)) return personal
+  return requireVisible(knowledgeBases.find((k) => k.id === id), subjects, action, '知识库', id)
+}
 
 const refreshCategoryCounts = () => {
   for (const cat of knowledgeCategories) {
@@ -191,6 +192,113 @@ export const knowledgeRoutes: MockRoute[] = [
         ...cat,
         baseCount: visible.filter((k) => k.category === cat.name).length
       }))
+    }
+  ],
+
+  // 个人库：独立入口，必须挂在 /:id 之前
+  [
+    'GET',
+    '/knowledge-bases/personal',
+    ({ token }) => {
+      const personal = personalKbs.get(selfId(currentSubjects(token)))
+      if (!personal) return null
+      return {
+        id: personal.id,
+        name: personal.name,
+        category: personal.category,
+        description: personal.description,
+        icon: personal.icon,
+        importType: personal.importType,
+        embeddingModelId: personal.embeddingModelId,
+        embeddingModelName: personal.embeddingModelName,
+        embeddingLocked: personal.embeddingLocked,
+        enabled: personal.enabled,
+        documentCount: personal.documentCount,
+        segmentCount: personal.segmentCount,
+        charCount: personal.charCount,
+        createdAt: personal.createdAt,
+        kind: 'PERSONAL',
+        ownerId: personal.ownerId,
+        visibility: 'PRIVATE',
+        grants: []
+      }
+    }
+  ],
+
+  [
+    'POST',
+    '/knowledge-bases/personal',
+    ({ body, token }) => {
+      const subjects = currentSubjects(token)
+      const me = selfId(subjects)
+      const existing = personalKbs.get(me)
+      if (existing) {
+        return {
+          id: existing.id,
+          name: existing.name,
+          category: existing.category,
+          description: existing.description,
+          icon: existing.icon,
+          importType: existing.importType,
+          embeddingModelId: existing.embeddingModelId,
+          embeddingModelName: existing.embeddingModelName,
+          embeddingLocked: existing.embeddingLocked,
+          enabled: existing.enabled,
+          documentCount: existing.documentCount,
+          segmentCount: existing.segmentCount,
+          charCount: existing.charCount,
+          createdAt: existing.createdAt,
+          kind: 'PERSONAL',
+          ownerId: existing.ownerId,
+          visibility: 'PRIVATE',
+          grants: []
+        }
+      }
+      const input = body as { name?: string }
+      if (!input.name?.trim() || input.name.trim().length > 30) {
+        throw new ApiError(ErrorCode.BAD_REQUEST, '个人知识库名称必须是 1–30 字')
+      }
+      const created: KnowledgeBase = {
+        id: `kb-personal-${me}`,
+        name: input.name.trim(),
+        category: '其他',
+        description: '仅自己可见',
+        icon: '🔒',
+        importType: 'LOCAL',
+        embeddingModelId: models.find((m) => m.kind === 'EMBEDDING')?.id ?? 'm5',
+        embeddingModelName: '',
+        embeddingLocked: false,
+        enabled: true,
+        documentCount: 0,
+        segmentCount: 0,
+        charCount: 0,
+        createdAt: new Date().toISOString(),
+        kind: 'PERSONAL',
+        ownerId: me,
+        visibility: 'PRIVATE',
+        grants: []
+      }
+      personalKbs.set(me, created)
+      return {
+        id: created.id,
+        name: created.name,
+        category: created.category,
+        description: created.description,
+        icon: created.icon,
+        importType: created.importType,
+        embeddingModelId: created.embeddingModelId,
+        embeddingModelName: created.embeddingModelName,
+        embeddingLocked: created.embeddingLocked,
+        enabled: created.enabled,
+        documentCount: created.documentCount,
+        segmentCount: created.segmentCount,
+        charCount: created.charCount,
+        createdAt: created.createdAt,
+        kind: 'PERSONAL',
+        ownerId: created.ownerId,
+        visibility: 'PRIVATE',
+        grants: []
+      }
     }
   ],
 

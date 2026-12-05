@@ -37,6 +37,31 @@
       </div>
 
       <template v-else>
+        <!-- 我的知识库：独立入口，不是共享列表里的一张卡（13 §11.2）。 -->
+        <section v-if="!consumer && canCreate" class="personal panel">
+          <template v-if="personalKb">
+            <span class="personal-icon">{{ personalKb.icon || '🔒' }}</span>
+            <div class="personal-main">
+              <div class="personal-name">{{ personalKb.name }}</div>
+              <div class="micro muted">
+                仅自己可见 · {{ personalKb.documentCount }} 文档
+                <template v-if="personalKb.embeddingLocked"> · 向量已锁定</template>
+              </div>
+            </div>
+            <el-button size="small" @click="openDetail(personalKb.id)">打开</el-button>
+          </template>
+          <template v-else>
+            <span class="personal-icon">🔒</span>
+            <div class="personal-main">
+              <div class="personal-name">我的知识库</div>
+              <div class="micro muted">只给自己用：上传资料后，在对话里打开「加上我的资料」就能被检索到。</div>
+            </div>
+            <el-button size="small" type="primary" :loading="personalCreating" @click="openPersonalCreate">
+              创建
+            </el-button>
+          </template>
+        </section>
+
         <div class="filters panel">
           <el-input
             v-model="query.keyword"
@@ -289,6 +314,23 @@
       </div>
     </template>
 
+    <el-dialog v-model="personalDialog" title="创建我的知识库" width="420px" append-to-body>
+      <el-input
+        v-model="personalName"
+        maxlength="30"
+        show-word-limit
+        placeholder="只填一个名字，例如「我的资料」"
+        @keyup.enter="createPersonal"
+      />
+      <p class="micro muted" style="margin-top: 8px">
+        分类、密级上限与向量模型由平台取默认；创建后上传文档即可用。
+      </p>
+      <template #footer>
+        <el-button @click="personalDialog = false">取消</el-button>
+        <el-button type="primary" :loading="personalCreating" @click="createPersonal">创建</el-button>
+      </template>
+    </el-dialog>
+
     <CreateWizard ref="wizardRef" @created="onCreated" />
     <!-- 共享写：契约与后端都在（PUT /knowledge-bases/{id}/grants），此前页面零调用 -->
     <ShareDialog ref="shareRef" :kb="shareKb" @saved="onKbChanged" />
@@ -352,6 +394,11 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key']
 
 const list = ref<KnowledgeBase[]>([])
+/** 我的个人库；null = 还没建（独立入口，不混进共享列表） */
+const personalKb = ref<KnowledgeBase | null>(null)
+const personalDialog = ref(false)
+const personalName = ref('我的资料')
+const personalCreating = ref(false)
 const categories = ref<KnowledgeCategory[]>([])
 /**
  * 计数为 0 的分类不显示 —— 一个点进去什么都没有的分类项只是噪声
@@ -487,6 +534,12 @@ const fetchList = async () => {
     list.value = result.list
     total.value = result.total
     categories.value = await knowledgeApi.listKnowledgeCategories()
+    // ★ 个人库是独立入口：它失败不该把整个共享列表打成错误态
+    try {
+      personalKb.value = await knowledgeApi.getPersonalKnowledgeBase()
+    } catch {
+      personalKb.value = null
+    }
   } catch (error) {
     // #13 错误伪装成空态是本条 P0 的根因 —— 失败就走错误面板，不许清 list 冒充"还没有"
     listError.value = errText(error, '加载知识库列表失败')
@@ -791,6 +844,31 @@ const openShare = (kb: KnowledgeBase) => {
 //   （空列表的「创建第一个知识库」就是这个意思 —— 那个按钮只在"当前筛选下没有库"时出现。）
 const openCreate = () => wizardRef.value?.open(query.category || '')
 
+const openPersonalCreate = () => {
+  personalName.value = '我的资料'
+  personalDialog.value = true
+}
+
+/** 个人库只问名字：分类/密级/向量模型由服务端取默认（13 §11.2）。 */
+const createPersonal = async () => {
+  const name = personalName.value.trim()
+  if (!name || name.length > 30) {
+    ElMessage.warning('个人知识库名称必须是 1–30 字')
+    return
+  }
+  personalCreating.value = true
+  try {
+    personalKb.value = await knowledgeApi.createPersonalKnowledgeBase(name)
+    personalDialog.value = false
+    ElMessage.success('已创建「我的知识库」')
+    openDetail(personalKb.value.id)
+  } catch (error) {
+    ElMessage.error(errText(error, '创建个人知识库失败').reason)
+  } finally {
+    personalCreating.value = false
+  }
+}
+
 const onCreated = async (kb: KnowledgeBase) => {
   ElMessage.success(`知识库「${kb.name}」已创建`)
   await fetchList()
@@ -914,6 +992,18 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.personal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-sm);
+  border-left: 2px solid var(--color-accent);
+}
+.personal-icon { font-size: var(--text-lg); line-height: 1; }
+.personal-main { flex: 1; min-width: 0; }
+.personal-name { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); }
+
 .filters {
   display: flex;
   align-items: center;

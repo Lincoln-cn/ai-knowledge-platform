@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.knowledge.infrastructure;
 
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBase;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseGrant;
+import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseKind;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseRepository;
 import cn.lincoln.aiplatform.platform.access.DataScope;
 import cn.lincoln.aiplatform.platform.access.ScopeFilter;
@@ -80,6 +81,16 @@ public class KnowledgeBaseRepositoryAdapter implements KnowledgeBaseRepository {
                     cb.isNull(root.get("deletedAt"))))
         .stream()
         .findFirst();
+  }
+
+  @Override
+  public Optional<KnowledgeBase> findPersonal(UUID ownerId) {
+    return jpa.findOne(
+        (root, query, cb) ->
+            cb.and(
+                cb.equal(root.get("kind"), KnowledgeBaseKind.PERSONAL),
+                cb.equal(root.get("ownerId"), ownerId),
+                cb.isNull(root.get("deletedAt"))));
   }
 
   @Override
@@ -196,6 +207,9 @@ public class KnowledgeBaseRepositoryAdapter implements KnowledgeBaseRepository {
       String keyword) {
     List<Predicate> predicates = new ArrayList<>();
     predicates.add(cb.isNull(root.get("deletedAt")));
+    // ★ 共享面的列表/分类计数恒定只看共用库：个人库只走「我的资料」，
+    //   若这里不排掉，它会顺着既有三条链路自动长出去，而三处都不会报错（13 §11.2）。
+    predicates.add(cb.equal(root.get("kind"), KnowledgeBaseKind.SHARED));
 
     // ── 数据范围（07 §3.2 / 08 §4.4.3）──
     // ★ 与 ScopeFilter.canSee 同一分支口径；两处分叉 = 某个入口能看见不该看见的东西

@@ -90,6 +90,17 @@ public class KnowledgeBaseController {
     return ApiResponse.ok(knowledgeBaseService.categories());
   }
 
+  /**
+   * 我的个人库（{@code 13 §11.2}）：独立入口，<b>不是</b>共享列表里的一张卡。
+   *
+   * <p>★ 没有就返回 {@code data: null}，不自动建 —— 建库是用户的动作（只问名字），不是 GET 的副作用。
+   */
+  @GetMapping("/personal")
+  @PreAuthorize("hasAuthority('knowledge:view')")
+  public ApiResponse<KnowledgeBaseView> personal(@AuthenticationPrincipal Jwt jwt) {
+    return ApiResponse.ok(knowledgeBaseService.personal(UUID.fromString(jwt.getSubject())));
+  }
+
   /** 单条详情。★ 看不见的库返 <strong>404</strong> 而不是 403。 */
   @GetMapping("/{id}")
   @PreAuthorize("hasAuthority('knowledge:view')")
@@ -98,6 +109,15 @@ public class KnowledgeBaseController {
   }
 
   // ────────────────────────── 写 ──────────────────────────
+
+  /** 创建我的个人库：只问名字，其余默认。重复调用返回既有那一行。 */
+  @PostMapping("/personal")
+  @PreAuthorize("hasAuthority('knowledge:create')")
+  public ApiResponse<KnowledgeBaseView> createPersonal(
+      @Valid @RequestBody PersonalKnowledgeBaseBody body, @AuthenticationPrincipal Jwt jwt) {
+    return ApiResponse.ok(
+        knowledgeBaseService.createPersonal(body.name(), UUID.fromString(jwt.getSubject())));
+  }
 
   /**
    * 建库。★ 幂等：同一 {@code clientRequestId} 重复创建返回既有库（见 {@code KnowledgeBaseService} 类注释）。
@@ -241,6 +261,9 @@ public class KnowledgeBaseController {
       String description,
       String icon,
       ClassificationLevel maxClassification) {}
+
+  /** 个人库请求体：只问名字（其余由服务端取默认）。 */
+  record PersonalKnowledgeBaseBody(@NotBlank(message = "个人知识库名称必填") String name) {}
 
   /** 启用位请求体（契约 {@code setKnowledgeBaseEnabled} 的 body）。 */
   record EnabledBody(boolean enabled) {}

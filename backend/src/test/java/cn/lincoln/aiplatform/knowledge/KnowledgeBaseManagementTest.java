@@ -324,6 +324,52 @@ class KnowledgeBaseManagementTest {
     assertThat(res.body()).contains("\"name\":\"制度规范\"");
   }
 
+  // ────────────────────────── 个人库：只问名字，不进共享面 ──────────────────────────
+
+  /**
+   * A4（0.14.1）：个人库只问名字、只自己可见、不进共享列表。
+   *
+   * <p>★ 三条判据各自防一个静默失效：① 建库不需要分类/密级/向量模型（否则「只问名字」是假的）；② 共享列表里没有它（否则它顺着三条链路长出去）； ③ 别人按 id 取是 404（不是
+   * 403，403 等于确认存在）。
+   */
+  @Test
+  void personal库只问名字_不进共享列表_别人看不见() throws Exception {
+    // 默认向量模型：测试库不 seed 模型，先放一行已启用的 EMBEDDING（真实部署由模型页登记）
+    jdbc.update(
+        """
+        insert into ai_model (id,name,kind,supplier,base_model,status,enabled,thinking,tools,dimension,created_at,updated_at)
+        values ('00000000-0000-4000-8000-00000000e001','测试向量模型','EMBEDDING','LOCAL_INFERENCE','bge-m3','LOADED',true,'NONE','UNSUPPORTED',1024,now(),now())
+        on conflict (id) do nothing
+        """);
+
+    String alice = createCreatorUser("personal_alice");
+    String bob = createCreatorUser("personal_bob");
+
+    HttpResponse<String> created =
+        post("/api/v1/knowledge-bases/personal", "{\"name\":\"我的资料\"}", alice);
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    String personalId = jsonField(created.body(), "id");
+    assertThat(personalId).isNotBlank();
+    assertThat(created.body()).contains("\"kind\":\"PERSONAL\"");
+
+    // 共享列表里不能出现它（哪怕是本人）
+    HttpResponse<String> list = get("/api/v1/knowledge-bases?page=1&size=100", alice);
+    assertThat(list.statusCode()).isEqualTo(200);
+    assertThat(list.body()).doesNotContain(personalId);
+
+    // 本人从独立入口能取到
+    HttpResponse<String> mine = get("/api/v1/knowledge-bases/personal", alice);
+    assertThat(mine.statusCode()).isEqualTo(200);
+    assertThat(mine.body()).contains(personalId);
+
+    // 别人：独立入口没有、按 id 取 404（不是 403）
+    HttpResponse<String> bobs = get("/api/v1/knowledge-bases/personal", bob);
+    assertThat(bobs.statusCode()).isEqualTo(200);
+    assertThat(bobs.body()).doesNotContain(personalId);
+    HttpResponse<String> foreign = get("/api/v1/knowledge-bases/" + personalId, bob);
+    assertThat(foreign.statusCode()).isEqualTo(404);
+  }
+
   // ────────────────────────── 工具 ──────────────────────────
 
   private static String createBody(

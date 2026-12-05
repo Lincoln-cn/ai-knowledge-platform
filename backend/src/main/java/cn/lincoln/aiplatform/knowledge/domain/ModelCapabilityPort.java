@@ -36,4 +36,11 @@ public interface ModelCapabilityPort {
    *     0 —— 0 会让所有分段都超长）
    */
   Integer maxChars(UUID modelId);
+
+  /**
+   * 取一个可用的向量模型（个人库只问名字，其余走默认）。
+   *
+   * @return 已启用的 EMBEDDING 模型 id；一个都没有时返回 null（调用方给出可操作的提示，而不是悄悄建出没有向量模型的库）
+   */
+  UUID defaultEmbeddingModelId();
 }

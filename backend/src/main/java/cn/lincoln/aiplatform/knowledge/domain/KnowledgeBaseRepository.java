@@ -21,6 +21,13 @@ public interface KnowledgeBaseRepository {
   /** 按幂等键 + 归属人查既有库（幂等重放）。 */
   Optional<KnowledgeBase> findByClientRequestIdAndOwnerId(String clientRequestId, UUID ownerId);
 
+  /**
+   * 取某人的个人库（{@code 13 §11.2}）。
+   *
+   * <p>★ 个人库不进共享列表与分享面，只能从这个精确入口取；每人至多一行由库层唯一索引兜住。
+   */
+  Optional<KnowledgeBase> findPersonal(UUID ownerId);
+
   KnowledgeBase save(KnowledgeBase base);
 
   /**

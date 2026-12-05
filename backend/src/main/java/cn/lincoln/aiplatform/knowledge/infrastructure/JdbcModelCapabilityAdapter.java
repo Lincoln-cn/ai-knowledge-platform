@@ -34,6 +34,19 @@ public class JdbcModelCapabilityAdapter implements ModelCapabilityPort {
   }
 
   @Override
+  public UUID defaultEmbeddingModelId() {
+    try {
+      return jdbc.queryForObject(
+          "select id from ai_model where kind = 'EMBEDDING' and enabled = true order by name limit"
+              + " 1",
+          UUID.class);
+    } catch (Exception e) {
+      // 没登记 / 没启用 / 查询异常 ⇒ null，调用方报"还没有可用的向量模型"
+      return null;
+    }
+  }
+
+  @Override
   public Integer maxChars(UUID modelId) {
     try {
       return jdbc.queryForObject(

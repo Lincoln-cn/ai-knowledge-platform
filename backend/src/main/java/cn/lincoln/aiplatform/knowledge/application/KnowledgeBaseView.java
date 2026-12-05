@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.knowledge.application;
 
 import cn.lincoln.aiplatform.knowledge.domain.ImportType;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBase;
+import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseKind;
 import cn.lincoln.aiplatform.knowledge.domain.KnowledgeBaseRepository;
 import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
 import cn.lincoln.aiplatform.platform.access.Grant;
@@ -37,7 +38,8 @@ public record KnowledgeBaseView(
     String ownerId,
     Visibility visibility,
     List<Grant> grants,
-    ClassificationLevel maxClassification) {
+    ClassificationLevel maxClassification,
+    KnowledgeBaseKind kind) {
 
   /**
    * 组装视图。
@@ -66,6 +68,7 @@ public record KnowledgeBaseView(
         base.ownerId().toString(),
         base.visibility(),
         base.grants(),
-        base.maxClassification());
+        base.maxClassification(),
+        base.kind());
   }
 }

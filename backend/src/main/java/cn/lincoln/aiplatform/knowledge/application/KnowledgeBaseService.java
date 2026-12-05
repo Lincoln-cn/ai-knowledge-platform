@@ -18,6 +18,7 @@ import cn.lincoln.aiplatform.platform.web.PageResult;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,15 +63,20 @@ public class KnowledgeBaseService {
    */
   private final cn.lincoln.aiplatform.platform.dictionary.DictionaryService dictionaries;
 
+  /** 个人库只问名字，其余走默认：默认向量模型从这里取（端口在 knowledge.domain，实现 JDBC 直查 ai_model）。 */
+  private final cn.lincoln.aiplatform.knowledge.domain.ModelCapabilityPort modelCapability;
+
   public KnowledgeBaseService(
       KnowledgeBaseRepository bases,
       AccessScopePort accessScope,
       cn.lincoln.aiplatform.platform.access.GrantSubjectPort grantSubjects,
-      cn.lincoln.aiplatform.platform.dictionary.DictionaryService dictionaries) {
+      cn.lincoln.aiplatform.platform.dictionary.DictionaryService dictionaries,
+      cn.lincoln.aiplatform.knowledge.domain.ModelCapabilityPort modelCapability) {
     this.bases = bases;
     this.accessScope = accessScope;
     this.grantSubjects = grantSubjects;
     this.dictionaries = dictionaries;
+    this.modelCapability = modelCapability;
   }
 
   // ────────────────────────── 查询 ──────────────────────────
@@ -107,6 +113,48 @@ public class KnowledgeBaseService {
   @Transactional(readOnly = true)
   public KnowledgeBaseView get(UUID id) {
     return toView(requireVisible(id));
+  }
+
+  /**
+   * 我的个人库（{@code 13 §11.2}）。没有就返回 null —— 前端据此显示「创建我的知识库」。
+   *
+   * <p>★ 它是独立入口，<b>不在</b>共享列表里：个人库顺着列表/选择器/分享面对外长出去时，三处都不会报错。
+   */
+  @Transactional(readOnly = true)
+  public KnowledgeBaseView personal(UUID currentUserId) {
+    return bases.findPersonal(currentUserId).map(this::toView).orElse(null);
+  }
+
+  /**
+   * 惰性创建「我的资料」个人库。
+   *
+   * <p>★ 建库只问名字：分类留空、导入类型本地上传、密级上限 INTERNAL、向量模型取一个已启用的 EMBEDDING 模型。 没有可用向量模型时明确
+   * 400（而不是建出一个永远不能向量化的库）。
+   *
+   * <p>★ 并发首次上传可能同时建：库层 {@code uq_kb_personal_owner} 兜底，撞唯一键就重查并返回既有那行。
+   */
+  @Transactional
+  public KnowledgeBaseView createPersonal(String name, UUID currentUserId) {
+    var existing = bases.findPersonal(currentUserId);
+    if (existing.isPresent()) {
+      return toView(existing.get());
+    }
+    if (name == null || name.isBlank() || name.length() > 30) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, "个人知识库名称必须是 1–30 字");
+    }
+    UUID embeddingModelId = modelCapability.defaultEmbeddingModelId();
+    if (embeddingModelId == null) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST, "还没有可用的向量模型", "先在「模型」页登记并启用一个 EMBEDDING 模型，个人资料才能向量化并参与检索");
+    }
+    try {
+      KnowledgeBase base =
+          KnowledgeBase.personal(
+              UUID.randomUUID(), name.trim(), currentUserId, embeddingModelId, currentUserId);
+      return toView(bases.save(base));
+    } catch (DataIntegrityViolationException e) {
+      return bases.findPersonal(currentUserId).map(this::toView).orElseThrow(() -> e);
+    }
   }
 
   /** 分类清单（含每个分类下当前用户可见的库数）。★ 选项来自**字典**，计数来自库。 */

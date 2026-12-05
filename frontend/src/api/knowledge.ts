@@ -30,6 +30,11 @@ export interface KnowledgeBase {
    */
   maxClassification?: string
   /**
+   * 库的种类：`SHARED` 进共享列表；`PERSONAL` 是「我的资料」，只走个人入口，
+   * **不出现在列表 / 选择器 / 分享对话框**（13 §11.2）。
+   */
+  kind?: 'SHARED' | 'PERSONAL'
+  /**
    * 归属与可见性（07 §3.1 的 `OwnedResource`）。**由后端写入**：创建时自动写
    * `ownerId = 当前用户` / `visibility = 'PRIVATE'`，所以契约里没有对应的请求字段。
    * `ownerId` 不可变 —— 转让是显式动作，不是改个字段。
@@ -75,6 +80,14 @@ export interface CreateKnowledgeBaseBody {
 
 export const listKnowledgeBases = (query: KnowledgeBaseQuery = {}) =>
   request<PageResult<KnowledgeBase>>({ method: 'GET', url: '/knowledge-bases', query })
+
+/** 我的个人库；没有时返回 null（独立入口，不是共享列表里的一张卡） */
+export const getPersonalKnowledgeBase = () =>
+  request<KnowledgeBase | null>({ method: 'GET', url: '/knowledge-bases/personal' })
+
+/** 创建我的个人库：只问名字，其余（分类/密级/向量模型）由服务端取默认 */
+export const createPersonalKnowledgeBase = (name: string) =>
+  request<KnowledgeBase>({ method: 'POST', url: '/knowledge-bases/personal', body: { name } })
 
 export const getKnowledgeBase = (id: string) =>
   request<KnowledgeBase>({ method: 'GET', url: '/knowledge-bases/:id', path: { id } })

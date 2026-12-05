@@ -232,6 +232,34 @@ public class KnowledgeBase implements OwnedResource {
     this.grantRows = new ArrayList<>();
   }
 
+  /**
+   * 惰性创建「我的资料」个人库（{@code 13 §11.2}）。
+   *
+   * <p>★ 个人库<b>不能</b>走公共建档路径：那条路径会把库放进列表 / 绑定面 / 分享面，而那三处都不会报错，只会让本该隐式的库长出去。
+   * 这里只复用库这条链（分段、向量、ceiling），种类与可见性由工厂钉死。
+   *
+   * <p>建库只问名字：分类留空、导入类型用本地上传、密级上限用 {@link ClassificationLevel#INTERNAL}，向量模型由服务端挑一个可用默认。
+   */
+  public static KnowledgeBase personal(
+      UUID id, String name, UUID ownerId, UUID embeddingModelId, UUID createdBy) {
+    KnowledgeBase base =
+        new KnowledgeBase(
+            id,
+            name,
+            // 库分类列 NOT NULL：个人库不建新分类，落到既有「其他」；它不会出现在共享列表/分类计数里
+            "其他",
+            "仅自己可见",
+            "🔒",
+            ImportType.LOCAL,
+            embeddingModelId,
+            ClassificationLevel.INTERNAL,
+            ownerId,
+            null,
+            createdBy);
+    base.kind = KnowledgeBaseKind.PERSONAL;
+    return base;
+  }
+
   // ────────────────────────── OwnedResource ──────────────────────────
 
   @Override
@@ -394,6 +422,10 @@ public class KnowledgeBase implements OwnedResource {
 
   public UUID id() {
     return id;
+  }
+
+  public KnowledgeBaseKind kind() {
+    return kind;
   }
 
   public String name() {
