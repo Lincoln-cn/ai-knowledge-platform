@@ -537,7 +537,7 @@ function showMore(key: string) {
 .caret {
   width: 12px;
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 .group-name {
   flex: 1;
