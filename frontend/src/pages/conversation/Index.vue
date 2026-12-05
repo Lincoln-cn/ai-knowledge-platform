@@ -75,6 +75,26 @@
           </div>
         </div>
 
+        <!--
+          显式挂载上一任务的产物（0.14.0 · B2）：
+          ★ 只对 AGENT 应用显示 —— SIMPLE 不跑任务，挂载没有落点。
+          ★ 默认不挂：不勾 = 本轮明确不带旧产物，不再由服务端"自动把上一轮文件名塞进计划"。
+        -->
+        <div v-if="isAgentApp && activeConversation" class="mount-bar">
+          <el-button size="small" @click="openMountDialog">带上一任务的产物</el-button>
+          <template v-if="mountedArtifacts.length">
+            <el-tag
+              v-for="a in mountedArtifacts"
+              :key="a.id"
+              size="small"
+              closable
+              @close="removeMounted(a.id)"
+            >{{ a.name }}</el-tag>
+            <button type="button" class="mount-clear" @click="clearMounted">清空</button>
+          </template>
+          <span v-else class="micro muted">可选：让新任务复用这条会话里已经写出的文件</span>
+        </div>
+
         <Composer
           ref="composerRef"
           :generating="chat.generating.value"
@@ -151,6 +171,34 @@
           </el-button>
         </li>
       </ul>
+    </el-dialog>
+
+    <!-- 显式挂载：清单按任务分组，用户只选“这一轮要带哪些旧产物” -->
+    <el-dialog v-model="mountVisible" title="带上一任务的产物" width="620px" append-to-body>
+      <p class="micro muted mount-hint">
+        新任务会在计划里看到勾选文件的名字（不复制内容）；智能体需要时再用工具读取。
+        不勾选 = 这一轮不带任何旧产物。
+      </p>
+      <el-skeleton v-if="mountLoading" :rows="3" animated />
+      <div v-else-if="!mountGroups.length" class="empty-hint">
+        这条会话还没有带任务归属的产物。先让智能体跑出一个任务，再来这里挂载。
+      </div>
+      <el-checkbox-group v-else v-model="mountSelected" class="mount-list">
+        <section v-for="g in mountGroups" :key="g.taskId" class="mount-group">
+          <div class="mount-group-title">
+            <span class="ellipsis">{{ g.goal }}</span>
+            <span class="micro faint">{{ g.items.length }} 件</span>
+          </div>
+          <el-checkbox v-for="a in g.items" :key="a.id" :value="a.id" class="mount-item">
+            <span class="ellipsis">{{ a.name }}</span>
+            <span class="micro faint">{{ fmtBytes(a.sizeBytes) }}</span>
+          </el-checkbox>
+        </section>
+      </el-checkbox-group>
+      <template #footer>
+        <el-button @click="mountVisible = false">取消</el-button>
+        <el-button type="primary" @click="confirmMount">带到本轮</el-button>
+      </template>
     </el-dialog>
 
     <!--
@@ -603,11 +651,15 @@ const onSend = async (text: string, _attachments: AttachmentDraft[]) => {
     if (!conv) return
     history.touch(conv)
     // 多轮上下文：同一 conversationId 连续提问，后端按会话组装历史
+    // ★ 0.14.0 · B2：显式挂载 —— 传空数组也发（表示“明确不带”），与旧客户端的 undefined 区分开。
+    const mountedIds = mountedArtifacts.value.map((a) => a.id)
     await chat.send({
       conversationId: conv.id,
       question: text,
-      attachments: _attachments
+      attachments: _attachments,
+      mountedArtifactIds: mountedIds
     })
+    mountedArtifacts.value = []
   } catch (error) {
     const { reason, hint } = errText(error, '发送失败')
     ElMessage.error(hint ? `${reason}（${hint}）` : reason)
@@ -635,6 +687,73 @@ const artifactsVisible = ref(false)
 const artifactsLoading = ref(false)
 const artifactRows = ref<ConversationArtifact[]>([])
 const downloadingArtifact = ref('')
+
+/* ── 显式挂载产物（0.14.0 · B2） ── */
+const isAgentApp = computed(() => appBrief.value?.type === 'AGENT')
+const mountVisible = ref(false)
+const mountLoading = ref(false)
+const mountChoices = ref<ConversationArtifact[]>([])
+const mountSelected = ref<string[]>([])
+const mountedArtifacts = ref<ConversationArtifact[]>([])
+
+const mountGroups = computed(() => {
+  const groups = new Map<string, { taskId: string; goal: string; items: ConversationArtifact[] }>()
+  for (const a of mountChoices.value) {
+    const taskId = a.taskId ?? ''
+    if (!taskId) continue
+    const group = groups.get(taskId) ?? {
+      taskId,
+      goal: a.taskGoal?.trim() || '未命名任务',
+      items: []
+    }
+    group.items.push(a)
+    groups.set(taskId, group)
+  }
+  return [...groups.values()]
+})
+
+const openMountDialog = async () => {
+  const convId = activeConversation.value?.id
+  if (!convId) {
+    ElMessage.warning('先打开一条会话，再挂载它的产物')
+    return
+  }
+  mountSelected.value = mountedArtifacts.value.map((a) => a.id)
+  mountVisible.value = true
+  mountLoading.value = true
+  try {
+    const rows = await conversationsApi.listConversationArtifacts(convId)
+    mountChoices.value = rows.filter((a) => a.taskId)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载产物清单失败')
+    mountChoices.value = []
+  } finally {
+    mountLoading.value = false
+  }
+}
+
+const confirmMount = () => {
+  const picked = new Set(mountSelected.value)
+  mountedArtifacts.value = mountChoices.value.filter((a) => picked.has(a.id))
+  mountVisible.value = false
+}
+
+const removeMounted = (id: string) => {
+  mountedArtifacts.value = mountedArtifacts.value.filter((a) => a.id !== id)
+}
+
+const clearMounted = () => {
+  mountedArtifacts.value = []
+}
+
+// 切换会话时清空：产物 id 属于上一条会话，带过去只会变成服务端的“不属于本会话”而被丢掉。
+watch(
+  () => activeConversation.value?.id,
+  () => {
+    mountedArtifacts.value = []
+    mountVisible.value = false
+  }
+)
 
 const fmtBytes = (n: number) =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
@@ -974,6 +1093,70 @@ onBeforeUnmount(() => {
 }
 
 .artifact-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.mount-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) var(--space-sm) 0;
+}
+
+.mount-clear {
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+  padding: 0;
+}
+
+.mount-hint {
+  margin: 0 0 var(--space-sm);
+  line-height: 1.6;
+}
+
+.mount-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.mount-group {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2xs) var(--space-sm);
+}
+
+.mount-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) 0;
+  border-bottom: 1px solid var(--color-rule);
+  margin-bottom: var(--space-2xs);
+  font-weight: 600;
+}
+
+.mount-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  margin-right: 0;
+}
+
+.mount-item :deep(.el-checkbox__label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
   flex: 1;
   min-width: 0;
 }

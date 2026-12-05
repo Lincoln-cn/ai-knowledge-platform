@@ -925,8 +925,32 @@ public class ChatService {
       List<SourceRef> continueRefs,
       UUID resumeTaskId,
       EventSink sink) {
+    streamTurn(turn, question, continueFrom, continueRefs, resumeTaskId, null, sink);
+  }
+
+  /**
+   * 带「显式挂载产物」的一档（{@code 0.14.0 · B2}）。
+   *
+   * <p>★ {@code mountedArtifactIds == null} = 旧客户端，保留“自动带上一轮产物名”的行为； 空列表 = 明确不带；非空 =
+   * 只带这些（服务端按本会话校验）。
+   */
+  public void streamTurn(
+      ChatTurnWriter.PreparedTurn turn,
+      String question,
+      String continueFrom,
+      List<SourceRef> continueRefs,
+      UUID resumeTaskId,
+      List<UUID> mountedArtifactIds,
+      EventSink sink) {
     streamTurnWithTerminalGate(
-        turn, question, continueFrom, continueRefs, resumeTaskId, sink, TerminalGate.NONE);
+        turn,
+        question,
+        continueFrom,
+        continueRefs,
+        resumeTaskId,
+        mountedArtifactIds,
+        sink,
+        TerminalGate.NONE);
   }
 
   /**
@@ -987,6 +1011,19 @@ public class ChatService {
       UUID resumeTaskId,
       EventSink sink,
       TerminalGate terminalGate) {
+    streamTurnWithTerminalGate(
+        turn, question, continueFrom, continueRefs, resumeTaskId, null, sink, terminalGate);
+  }
+
+  void streamTurnWithTerminalGate(
+      ChatTurnWriter.PreparedTurn turn,
+      String question,
+      String continueFrom,
+      List<SourceRef> continueRefs,
+      UUID resumeTaskId,
+      List<UUID> mountedArtifactIds,
+      EventSink sink,
+      TerminalGate terminalGate) {
     final boolean continuing = continueFrom != null;
     long startedAtNanos = System.nanoTime();
     StreamAssembler assembler =
@@ -999,7 +1036,8 @@ public class ChatService {
                 // ★ 这一轮落到哪条会话必须告诉调用方（`#1.8`）：不带 conversationId 的请求会
                 //   续写"最近一条同 (人, 应用) 的会话"，集成方只能靠这个字段维护自己的会话状态。
                 turn.conversationId() == null ? null : turn.conversationId().toString()));
-    Run run = new Run(assembler, turn.assistantMessageId(), startedAtNanos, sink);
+    Run run =
+        new Run(assembler, turn.assistantMessageId(), startedAtNanos, sink, mountedArtifactIds);
     // ★ 收尾入口在这里交出去（它只指向同一个 Run 的收尾方法，不含任何判据）
     terminalGate.onSecondTerminal(() -> finishTurn(turn, run, run.pathOf(), upstreamFailed(run)));
     // ★★ 从 `begin` 到 `awaitTerminal` 的整段必须包在 try 里 —— 这一段里任何异常逃出去，就等于
@@ -1600,10 +1638,15 @@ public class ChatService {
     //   读不到就当没有（端口内部已经吞掉异常并记日志）。
     String planGoal = goal;
     if (resume == null && agentTasks != null) {
-      List<String> previousArtifacts = agentTasks.previousArtifactNames(turn.conversationId(), 10);
-      if (!previousArtifacts.isEmpty()) {
-        planGoal =
-            "（同一会话上一轮已经写出这些文件：" + String.join("、", previousArtifacts) + "；能复用就直接读，不要重写）\n" + goal;
+      // ★ 0.14.0 · B2：显式挂载优先。null = 旧客户端（保留自动带上一轮产物名）；空列表 = 明确不带。
+      List<String> mounted = null;
+      if (run.mountedArtifactIds != null) {
+        mounted = agentTasks.resolveArtifactNames(turn.conversationId(), run.mountedArtifactIds);
+      } else {
+        mounted = agentTasks.previousArtifactNames(turn.conversationId(), 10);
+      }
+      if (mounted != null && !mounted.isEmpty()) {
+        planGoal = "（这一轮挂载了这些文件：" + String.join("、", mounted) + "；能复用就直接读，不要重写）\n" + goal;
       }
     }
     UUID taskId =
@@ -2993,6 +3036,9 @@ public class ChatService {
     /** 本轮的出口 —— 由 {@code streamTurn} 在启动任何线程之前给出，之后只读。 */
     private final EventSink sink;
 
+    /** 本轮显式挂载的产物（{@code 0.14.0 · B2}）；{@code null} = 旧客户端，保留自动带上一轮产物名。 */
+    private final List<UUID> mountedArtifactIds;
+
     /** ★ 写连接与心跳线程都会写出 ⇒ 全部过这把锁（装配器刻意不做线程安全）。 */
     private final ReentrantLock writeLock = new ReentrantLock();
 
@@ -3041,11 +3087,17 @@ public class ChatService {
     private volatile boolean disconnected;
     private volatile String lastFailReason;
 
-    private Run(StreamAssembler assembler, UUID messageId, long startedAtNanos, EventSink sink) {
+    private Run(
+        StreamAssembler assembler,
+        UUID messageId,
+        long startedAtNanos,
+        EventSink sink,
+        List<UUID> mountedArtifactIds) {
       this.assembler = assembler;
       this.messageId = messageId;
       this.startedAtNanos = startedAtNanos;
       this.sink = sink;
+      this.mountedArtifactIds = mountedArtifactIds == null ? null : List.copyOf(mountedArtifactIds);
       this.lastBusinessFrameAtNanos = startedAtNanos;
       this.lastHeartbeatAtNanos = startedAtNanos;
       this.lastFlushAtNanos = startedAtNanos;

@@ -31,7 +31,14 @@ public class ArtifactService {
 
   /** 列表里的一行（不带字节：列表页只要"有什么"，下载是另一条路径）。 */
   public record ArtifactSummary(
-      UUID id, String name, String mediaType, long sizeBytes, java.time.Instant createdAt) {}
+      UUID id,
+      String name,
+      String mediaType,
+      long sizeBytes,
+      java.time.Instant createdAt,
+      // ★ 0.14.0 · B2：产物归属的任务（null = 老数据/无任务归属），用于“选上一任务产物”按任务分组。
+      UUID taskId,
+      String taskGoal) {}
 
   private final ConversationRepository conversations;
   private final JdbcTemplate jdbc;
@@ -90,15 +97,18 @@ public class ArtifactService {
   public java.util.List<ArtifactSummary> list(UUID conversationId, UUID userId) {
     requireVisible(conversationId, userId);
     return jdbc.query(
-        "select id, name, media_type, size_bytes, created_at from tk_artifact"
-            + " where conversation_id = ? order by created_at desc limit 200",
+        "select a.id, a.name, a.media_type, a.size_bytes, a.created_at, a.task_id, t.goal as"
+            + " task_goal from tk_artifact a left join tk_task t on t.id = a.task_id where"
+            + " a.conversation_id = ? order by a.created_at desc limit 200",
         (rs, rowNum) ->
             new ArtifactSummary(
                 rs.getObject("id", UUID.class),
                 rs.getString("name"),
                 rs.getString("media_type"),
                 rs.getLong("size_bytes"),
-                rs.getTimestamp("created_at").toInstant()),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getObject("task_id", UUID.class),
+                rs.getString("task_goal")),
         conversationId);
   }
 

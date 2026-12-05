@@ -2,6 +2,7 @@ package cn.lincoln.aiplatform.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cn.lincoln.aiplatform.conversation.application.AgentTaskPort;
 import cn.lincoln.aiplatform.support.PostgresImage;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,6 +46,121 @@ class ArtifactHttpTest {
   @LocalServerPort int port;
 
   @Autowired JdbcTemplate jdbc;
+
+  @Autowired AgentTaskPort agentTasks;
+
+  /** 0.14.0 · B2：产物列表带任务归属，显式挂载只认本会话且保持选择顺序。 */
+  @Test
+  void artifactsCarryTheirTaskAndMountedIdsResolveInOrder() throws Exception {
+    UUID adminId =
+        jdbc.queryForObject("select id from iam_user where username = 'admin'", UUID.class);
+    UUID conversationId = UUID.randomUUID();
+    UUID otherConversationId = UUID.randomUUID();
+    UUID taskId = UUID.randomUUID();
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+
+    jdbc.update(
+        "insert into cv_conversation (id, user_id, title, created_at, updated_at)"
+            + " values (?, ?, ?, now(), now())",
+        conversationId,
+        adminId,
+        "挂载产物测试会话");
+    jdbc.update(
+        "insert into cv_conversation (id, user_id, title, created_at, updated_at)"
+            + " values (?, ?, ?, now(), now())",
+        otherConversationId,
+        adminId,
+        "另一条会话");
+    jdbc.update(
+        "insert into tk_task (id, conversation_id, goal, status, created_at)"
+            + " values (?, ?, ?, 'SUCCEEDED', now())",
+        taskId,
+        conversationId,
+        "collect logs");
+    insertArtifact(first, conversationId, taskId, "first.txt");
+    insertArtifact(second, conversationId, taskId, "second.txt");
+    insertArtifact(foreign, otherConversationId, null, "foreign.txt");
+
+    String admin = login("admin", "admin");
+    HttpResponse<String> list =
+        getJson(admin, "/api/v1/conversations/" + conversationId + "/artifacts");
+    assertThat(list.statusCode()).isEqualTo(200);
+    assertThat(list.body())
+        .as("列表必须带任务归属，前端才能按任务分组")
+        .contains("\"taskId\":\"" + taskId + "\"")
+        .contains("\"taskGoal\":\"collect logs\"");
+
+    // ★ 顺序 = 用户勾选顺序；别的会话的 id 必须被丢掉。
+    assertThat(
+            agentTasks.resolveArtifactNames(
+                conversationId, java.util.List.of(second, foreign, first)))
+        .containsExactly("second.txt", "first.txt");
+  }
+
+  /** 0.14.0 · B1：删任务只解开归属，不删用户已经能下载的产物。 */
+  @Test
+  void deletingTaskKeepsItsArtifacts() {
+    UUID adminId =
+        jdbc.queryForObject("select id from iam_user where username = 'admin'", UUID.class);
+    UUID conversationId = UUID.randomUUID();
+    UUID taskId = UUID.randomUUID();
+    UUID artifactId = UUID.randomUUID();
+
+    jdbc.update(
+        "insert into cv_conversation (id, user_id, title, created_at, updated_at)"
+            + " values (?, ?, ?, now(), now())",
+        conversationId,
+        adminId,
+        "删任务留产物测试");
+    jdbc.update(
+        "insert into tk_task (id, conversation_id, goal, status, created_at)"
+            + " values (?, ?, ?, 'SUCCEEDED', now())",
+        taskId,
+        conversationId,
+        "produce report");
+    insertArtifact(artifactId, conversationId, taskId, "report.txt");
+
+    jdbc.update("delete from tk_task where id = ?", taskId);
+
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from tk_artifact where id = ? and task_id is null",
+                Integer.class,
+                artifactId))
+        .as("删任务只能置空 task_id，产物行本身必须还在")
+        .isEqualTo(1);
+  }
+
+  private void insertArtifact(UUID id, UUID conversationId, UUID taskId, String name) {
+    UUID invocationId = UUID.randomUUID();
+    jdbc.update(
+        "insert into tk_tool_invocation (id, call_id, conversation_id, tool_name, status)"
+            + " values (?, ?, ?, 'python', 'SUCCEEDED')",
+        invocationId,
+        "call-" + id,
+        conversationId);
+    jdbc.update(
+        "insert into tk_artifact (id, invocation_id, conversation_id, task_id, name, media_type,"
+            + " size_bytes, content) values (?, ?, ?, ?, ?, 'text/plain', 0, ?)",
+        id,
+        invocationId,
+        conversationId,
+        taskId,
+        name,
+        new byte[0]);
+  }
+
+  private HttpResponse<String> getJson(String token, String path) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Authorization", "Bearer " + token)
+            .GET()
+            .build();
+    return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+  }
 
   @Test
   void ownerDownloadsTheExactBytesOtherUsersSee404() throws Exception {

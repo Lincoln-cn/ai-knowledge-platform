@@ -568,10 +568,15 @@ export function useChatSession(options: ChatSessionOptions = {}) {
      * ★ 它只改"怎么跑"，不改"问什么"——`question` 仍要带（用户点继续时通常就是一句「继续」）。
      */
     resumeTaskId?: string
+    /**
+     * 本轮显式挂载的产物（0.14.0 · B2）。
+     * ★ undefined = 旧行为（服务端自动带上一轮产物名）；空数组 = 明确不带。
+     */
+    mountedArtifactIds?: string[]
   }
 
   const startStream = (input: StartStreamInput) => {
-    const { conversationId, question, attachmentIds, overwrite, mode, resumeTaskId } = input
+    const { conversationId, question, attachmentIds, overwrite, mode, resumeTaskId, mountedArtifactIds } = input
     // 始终写响应式代理：外部传入的可能是原始对象
     const assistant = resolveMsg(input.assistant)
     generating.value = true
@@ -601,6 +606,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       targetMessageId: mode && mode !== 'NEW' ? assistant.id : undefined,
       // ★ 0.11.0 · A6：续跑 —— 服务端据此读回暂停任务的计划与步数，不重新规划
       resumeTaskId,
+      // ★ 0.14.0 · B2：显式挂载产物（undefined = 旧行为）
+      mountedArtifactIds,
       // ★ 请求级重排开关：只有它被显式设过值才发（`undefined` 就不带 ⇒ 服务端按"跟随"处理）
       rerankListwise: options.rerankListwise?.value ?? undefined,
 
@@ -730,8 +737,10 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     attachments?: AttachmentDraft[]
     /** 续跑哪个智能体任务（0.11.0 · A6）：不传 = 普通一轮 */
     resumeTaskId?: string
+    /** 本轮显式挂载的产物（0.14.0 · B2）：不传 = 旧行为 */
+    mountedArtifactIds?: string[]
   }) => {
-    const { conversationId, question, attachments = [], resumeTaskId } = params
+    const { conversationId, question, attachments = [], resumeTaskId, mountedArtifactIds } = params
     const text = question.trim()
     if (!text || generating.value) return
 
@@ -784,7 +793,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       question: text,
       assistant: assistantMsg,
       attachmentIds: ready.map((a) => a.id),
-      resumeTaskId
+      resumeTaskId,
+      mountedArtifactIds
     })
   }
 

@@ -80,6 +80,17 @@ public interface AgentTaskPort {
   java.util.List<String> previousArtifactNames(UUID conversationId, int limit);
 
   /**
+   * 按用户显式选择的产物 id 读回文件名（{@code 0.14.0 · B2}）。
+   *
+   * <p>★ 这是「显式挂载」的服务端一半：只认属于本会话的产物，并按调用方给的顺序返回 —— 顺序就是用户 在清单里勾选的顺序，计划模型看到的名字顺序应当与界面一致。不属于本会话的 id
+   * 直接丢弃， 由调用方判断"是不是全都没了"。
+   *
+   * <p>读不到返回空列表（运行读数，不拖死问答）。
+   */
+  java.util.List<String> resolveArtifactNames(
+      UUID conversationId, java.util.List<UUID> artifactIds);
+
+  /**
    * 把 {@code PAUSED} 的任务改回 {@code RUNNING}（{@code resume_count + 1}）。
    *
    * <p>★ 只对 {@code PAUSED} 生效：对已经 {@code SUCCEEDED}/{@code FAILED} 的任务"续跑"没有意义， 也不该把它改回

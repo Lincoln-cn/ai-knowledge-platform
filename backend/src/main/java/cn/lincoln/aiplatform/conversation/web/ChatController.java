@@ -383,7 +383,8 @@ public class ChatController {
                     null,
                     started.continueFrom(),
                     started.continueRefs(),
-                    body.resumeTaskId()),
+                    body.resumeTaskId(),
+                    body.mountedArtifactIds()),
                 httpResponse));
   }
 
@@ -548,5 +549,12 @@ public class ChatController {
        * <p>★ 它落在"怎么跑"这一侧（和执行形状有关），所以进 {@link ChatStreamAssembler.AsyncTurn} 而不进 {@code
        * ChatService.ChatRequest} —— 后者描述的是"落哪条消息、问什么"。
        */
-      UUID resumeTaskId) {}
+      UUID resumeTaskId,
+      /**
+       * 本轮显式挂载的产物（{@code 0.14.0 · B2}）：{@code null} = 旧客户端，保留“自动带上一轮产物名”； 空数组 = 明确不带；非空 =
+       * 只带这些（服务端会校验属于本会话）。
+       *
+       * <p>★ 与 {@code resumeTaskId} 一样属于“这一轮怎么跑”，进 {@link ChatStreamAssembler.AsyncTurn}。
+       */
+      List<UUID> mountedArtifactIds) {}
 }

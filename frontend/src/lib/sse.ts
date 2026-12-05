@@ -227,6 +227,8 @@ export function chatStreamViaSse(options: ChatStreamOptions): StreamHandle {
         targetMessageId: options.targetMessageId,
         // ★ 0.11.0 · A6：续跑哪个智能体任务（不传 ⇒ 不出现在 body 里 ⇒ 服务端按普通一轮处理）
         resumeTaskId: options.resumeTaskId,
+        // ★ 0.14.0 · B2：显式挂载的产物；undefined 不发（旧行为），空数组发出去表示“明确不带”
+        mountedArtifactIds: options.mountedArtifactIds,
         rerankListwise: options.rerankListwise ?? undefined
         // ★ 请求级重排开关：只有显式设过值才带（`undefined` ⇒ 不出现在 body 里 ⇒ 服务端按"跟随"处理）
       })

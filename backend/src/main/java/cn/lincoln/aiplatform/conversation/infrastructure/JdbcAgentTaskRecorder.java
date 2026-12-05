@@ -117,6 +117,31 @@ public class JdbcAgentTaskRecorder implements AgentTaskPort {
   }
 
   @Override
+  public List<String> resolveArtifactNames(UUID conversationId, List<UUID> artifactIds) {
+    if (artifactIds == null || artifactIds.isEmpty()) {
+      return List.of();
+    }
+    try {
+      List<String> names = new java.util.ArrayList<>();
+      for (UUID artifactId : artifactIds) {
+        List<String> found =
+            jdbc.queryForList(
+                "select name from tk_artifact where id = ? and conversation_id = ?",
+                String.class,
+                artifactId,
+                conversationId);
+        if (!found.isEmpty()) {
+          names.add(found.get(0));
+        }
+      }
+      return names;
+    } catch (RuntimeException exception) {
+      log.warn("读挂载产物清单失败（按没有挂载产物处理）：{}", exception.getMessage());
+      return List.of();
+    }
+  }
+
+  @Override
   public List<String> previousArtifactNames(UUID conversationId, int limit) {
     try {
       return jdbc.queryForList(

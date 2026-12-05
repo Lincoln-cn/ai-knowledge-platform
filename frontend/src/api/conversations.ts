@@ -151,6 +151,10 @@ export interface ConversationArtifact {
   mediaType: string
   sizeBytes: number
   createdAt: string
+  /** 归属的智能体任务；0.14.0 之前产出的老数据可能为 null */
+  taskId?: string | null
+  /** 任务目标（用于“带哪一轮产物”的清单分组）；老数据可能为 null */
+  taskGoal?: string | null
 }
 
 /* ────────────────────────── 接口 ────────────────────────── */

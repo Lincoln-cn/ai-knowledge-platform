@@ -108,16 +108,27 @@ public class ChatStreamAssembler {
       java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs,
       // ★ 0.11.0 · A6：续跑哪个智能体任务（null = 普通一轮）。
       //   放在最后一位，理由同上：既有构造点一个字都不用改。
-      UUID resumeTaskId) {
+      UUID resumeTaskId,
+      // ★ 0.14.0 · B2：本轮显式挂载的产物 id；null = 旧客户端（保留自动带上一轮产物名）。
+      java.util.List<UUID> mountedArtifactIds) {
 
     /**
-     * 只给"这一轮怎么跑"的入口（登录面用它）。
+     * 公开面那条：自带 {@code beforeStream} 与 {@code authorize}。
      *
-     * <p>★ 默认 {@code authorize} 是<strong>空</strong>而不是"不做任何事"的一个 lambda：让"没人包装"这件事在 {@link
-     * #streamOf} 里被显式读出来，而不是藏在一个恒等函数里。
+     * <p>★ 它恒不续写：公开面走 {@code X-Access-Credential}，契约那边只允许 {@code NEW}（{@link ChatController} 里显式拒绝非
+     * {@code NEW}）。
      */
+    public AsyncTurn(
+        ChatTurnWriter.PreparedTurn turn,
+        String question,
+        Runnable beforeStream,
+        Authorizer authorize) {
+      this(turn, question, beforeStream, authorize, null, null, null, null);
+    }
+
+    /** 不挂载产物、不续跑的最短入口（测试用）。 */
     public AsyncTurn(ChatTurnWriter.PreparedTurn turn, String question) {
-      this(turn, question, null, null, null, null, null);
+      this(turn, question, null, null, null, null, null, null);
     }
 
     /** 续写的那一轮（{@code ChatMode.CONTINUE}）：带上已经写出的正文与原来那批引用。 */
@@ -126,21 +137,7 @@ public class ChatStreamAssembler {
         String question,
         String continueFrom,
         java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs) {
-      this(turn, question, null, null, continueFrom, continueRefs, null);
-    }
-
-    /**
-     * 既有的四参形状（公开面那条：自带 {@code beforeStream} 与 {@code authorize}）。
-     *
-     * <p>★ 它恒不续写：公开面走 {@code X-Access-Credential}，契约那边只允许 {@code NEW} （{@code ChatController}
-     * 里显式拒绝非 {@code NEW}）。
-     */
-    public AsyncTurn(
-        ChatTurnWriter.PreparedTurn turn,
-        String question,
-        Runnable beforeStream,
-        Authorizer authorize) {
-      this(turn, question, beforeStream, authorize, null, null, null);
+      this(turn, question, null, null, continueFrom, continueRefs, null, null);
     }
 
     /** 六参兼容（不带续跑）：给只关心"怎么跑"、不关心任务的调用方留的旧形状。 */
@@ -151,7 +148,7 @@ public class ChatStreamAssembler {
         Authorizer authorize,
         String continueFrom,
         java.util.List<cn.lincoln.aiplatform.conversation.domain.SourceRef> continueRefs) {
-      this(turn, question, beforeStream, authorize, continueFrom, continueRefs, null);
+      this(turn, question, beforeStream, authorize, continueFrom, continueRefs, null, null);
     }
   }
 
@@ -221,6 +218,7 @@ public class ChatStreamAssembler {
                   asyncTurn.continueFrom(),
                   asyncTurn.continueRefs(),
                   asyncTurn.resumeTaskId(),
+                  asyncTurn.mountedArtifactIds(),
                   event -> {
                     write(event, out);
                     flushContainer(response);

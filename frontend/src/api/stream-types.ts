@@ -250,6 +250,12 @@ export interface ChatStreamOptions {
    */
   resumeTaskId?: string
 
+  /**
+   * 本轮显式挂载的产物（`0.14.0` · B2）：不传 = 旧客户端（服务端保留自动带上一轮产物名）；
+   * 空数组 = 明确不带；非空 = 只带这些（服务端会校验属于本会话）。
+   */
+  mountedArtifactIds?: string[]
+
   onMeta?: (meta: StreamMeta) => void
   /**
    * 引用到达（**零命中也会回调**，`refs` 为空数组）。
