@@ -1,5 +1,6 @@
 import { request } from '@/lib/http'
 import type { RetrievalParams } from './retrieval'
+import type { ToolBundle } from './tools'
 import type { ClassificationLevel, Grant, PageQuery, PageResult, ResourceVisibility } from './types'
 import type { WorkflowGraph } from './workflow'
 
@@ -280,22 +281,31 @@ export interface AssistantToolItem {
   bound: boolean
 }
 
-/** 工具视图：平台有哪些 + 这个应用绑了哪些。 */
+/** 工具视图：平台有哪些 + 这个应用绑了哪些（含工具包）。 */
 export interface AssistantToolsView {
   available: AssistantToolItem[]
   bound: string[]
+  /** 全部工具包（0.13.x 加；老后端没有这个字段时前端按空数组处理）。 */
+  bundles?: ToolBundle[]
+  /** 这个应用绑定过的包。 */
+  boundBundleIds?: string[]
 }
 
 export const getAssistantTools = (id: string) =>
   request<AssistantToolsView>({ method: 'GET', url: '/assistants/:id/tools', path: { id } })
 
-/** 全量替换绑定（空数组 = 一件都不给）。 */
-export const setAssistantTools = (id: string, codes: string[]) =>
+/**
+ * 全量替换绑定（空数组 = 一件都不给）。
+ *
+ * ★ 选了包时后端会把包内工具**展开成单个工具名**再落库（运行时仍按工具名判定），
+ *   `boundBundleIds` 只用来在界面上回显"选过哪些包"与提示"该包被 N 个应用引用"。
+ */
+export const setAssistantTools = (id: string, codes: string[], bundleIds: string[] = []) =>
   request<AssistantToolsView>({
     method: 'PUT',
     url: '/assistants/:id/tools',
     path: { id },
-    body: { codes }
+    body: { codes, bundleIds }
   })
 
 /**

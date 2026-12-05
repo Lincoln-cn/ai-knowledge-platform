@@ -63,6 +63,20 @@ export default [
   },
   {
     /**
+     * 工具与工具包（0.13.x · 1.1）。
+     *
+     * ★ 权限 `system:manage`：工具登记是全局配置（与 ToolRegistryController 同口径），
+     *   不是某个应用或某次对话的动作。
+     * ★ 放在「模型与检索」组：包是"应用配置时可勾选的平台能力"，与检索引擎/长期记忆同类，
+     *   不放进「知识」（知识组是资料与检索）。
+     */
+    path: 'settings/tools',
+    name: 'settings-tools',
+    component: () => import('./tools/Index.vue'),
+    meta: { title: '工具与工具包', permission: PERM.systemManage }
+  },
+  {
+    /**
      * 安全围栏（ROADMAP §11.53）。
      *
      * ★ 读权限也守 `platform:guard:manage`：规则表本身就是一份"可绕过的清单" ——

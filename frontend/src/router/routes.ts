@@ -119,6 +119,9 @@ export const navGroups: NavGroup[] = [
       { path: '/settings/chat', label: '通用问答', icon: 'ChatLineRound' },
       // 检索引擎是"怎么算"，通用问答是"要不要查"：开关归链路、旋钮归引擎（§11.52.3）
       { path: '/settings/retrieval', label: '检索引擎', icon: 'Search' },
+      // 工具与工具包：包是"应用配置时可一次勾选的平台能力"，与检索引擎同属"平台能力配置"，
+      // 不放进「知识」（知识组是资料与检索）。
+      { path: '/settings/tools', label: '工具与工具包', icon: 'SetUp' },
       { path: '/settings/memory', label: '长期记忆', icon: 'Notebook' },
       // 安全围栏与检索引擎同级：两者的改动都对全平台所有链路的下一次请求生效，
       // 而「通用问答」那条链路可以整条关掉 —— 爆炸半径是组内排序的依据（§11.53.2）。

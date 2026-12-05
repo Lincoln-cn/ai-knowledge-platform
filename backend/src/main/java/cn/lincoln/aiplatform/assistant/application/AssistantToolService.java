@@ -2,7 +2,10 @@ package cn.lincoln.aiplatform.assistant.application;
 
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
+import cn.lincoln.aiplatform.toolkit.ToolBundlePort;
 import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -24,13 +27,16 @@ public class AssistantToolService {
 
   private final JdbcTemplate jdbc;
   private final ToolCatalogPort catalog;
+  private final ToolBundlePort bundlePort;
 
-  public AssistantToolService(JdbcTemplate jdbc, ToolCatalogPort catalog) {
+  public AssistantToolService(
+      JdbcTemplate jdbc, ToolCatalogPort catalog, ToolBundlePort bundlePort) {
     this.jdbc = jdbc;
     this.catalog = catalog;
+    this.bundlePort = bundlePort;
   }
 
-  /** 平台有哪些工具（含停用的），以及这个应用绑了哪些。 */
+  /** 平台有哪些工具（含停用的）、这个应用绑了哪些、以及全部工具包与该应用绑过的包。 */
   public View view(UUID assistantId) {
     requireAssistant(assistantId);
     Set<String> bound = bound(assistantId);
@@ -41,23 +47,37 @@ public class AssistantToolService {
                     new Available(
                         e.code(), e.name(), e.description(), e.enabled(), bound.contains(e.code())))
             .toList();
-    return new View(available, bound);
+    List<UUID> boundBundleIds = bundlePort.bundleIdsOf(assistantId);
+    return new View(available, bound, bundlePort.list(), boundBundleIds);
+  }
+
+  /** 兼容旧调用（只给工具名）：等价于没有选任何包。 */
+  @Transactional
+  public Set<String> bind(UUID assistantId, List<String> codes) {
+    return bind(assistantId, codes, List.of());
   }
 
   /**
-   * 全量替换绑定（空列表 = 一件都不给）。
+   * 全量替换绑定（空列表 = 一件都不给）。选了包时，包内工具**在落库前展开成单个工具名** —— 运行时仍按 {@code tk_tool} ∩ 工具名判定，包不参与权限。
    *
    * @param assistantId 应用 id
-   * @param codes 工具 code 列表（去重；null 视为空）
+   * @param codes 直接勾选的工具 code
+   * @param bundleIds 选择整包的 id（包内工具会与 codes 取并集）
    * @return 保存后的绑定
    */
   @Transactional
-  public Set<String> bind(UUID assistantId, List<String> codes) {
+  public Set<String> bind(UUID assistantId, List<String> codes, Collection<UUID> bundleIds) {
     requireAssistant(assistantId);
-    List<String> wanted =
-        codes == null
+    List<UUID> wantedBundles =
+        bundleIds == null
             ? List.of()
-            : codes.stream().filter(c -> c != null && !c.isBlank()).distinct().toList();
+            : bundleIds.stream().filter(x -> x != null).distinct().toList();
+    Set<String> wantedSet = new LinkedHashSet<>();
+    if (codes != null) {
+      codes.stream().filter(c -> c != null && !c.isBlank()).forEach(wantedSet::add);
+    }
+    wantedSet.addAll(bundlePort.expand(wantedBundles));
+    List<String> wanted = List.copyOf(wantedSet);
     Set<String> known =
         catalog.entries().stream()
             .filter(ToolCatalogPort.ToolEntry::enabled)
@@ -74,6 +94,13 @@ public class AssistantToolService {
           "insert into as_assistant_tool (assistant_id, tool_code) values (?, ?)",
           assistantId,
           code);
+    }
+    jdbc.update("delete from as_assistant_bundle where assistant_id = ?", assistantId);
+    for (UUID bundleId : wantedBundles) {
+      jdbc.update(
+          "insert into as_assistant_bundle (assistant_id, bundle_id) values (?, ?)",
+          assistantId,
+          bundleId);
     }
     return Set.copyOf(wanted);
   }
@@ -100,9 +127,15 @@ public class AssistantToolService {
    * 工具视图。
    *
    * @param available 平台工具（带"这个应用绑没绑"）
-   * @param bound 这个应用绑定的 code
+   * @param bound 这个应用绑定的 code（已经包含从包展开出来的）
+   * @param bundles 全部工具包（含"被 N 个应用引用"）
+   * @param boundBundleIds 这个应用绑定过的包
    */
-  public record View(List<Available> available, Set<String> bound) {}
+  public record View(
+      List<Available> available,
+      Set<String> bound,
+      List<ToolBundlePort.BundleView> bundles,
+      List<UUID> boundBundleIds) {}
 
   /**
    * 一件可用工具。

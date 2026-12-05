@@ -137,6 +137,27 @@
           label="工具"
         >
           <div class="tool-box">
+            <div v-if="availableBundles.length" class="bundle-row">
+              <el-select
+                :model-value="boundBundles"
+                multiple
+                collapse-tags
+                :disabled="assistant?.builtin"
+                placeholder="选工具包 = 一次勾选包内工具"
+                class="bundle-select"
+                @update:model-value="(v: string[]) => applyBundles(v)"
+              >
+                <el-option
+                  v-for="b in availableBundles"
+                  :key="b.id"
+                  :label="`${b.name}（${b.toolCodes.length} 件）`"
+                  :value="b.id"
+                />
+              </el-select>
+              <span class="micro muted">
+                包只是编辑期的便利：保存时展开成单个工具名，删包不影响已绑定它的应用
+              </span>
+            </div>
             <el-checkbox-group v-model="boundTools" :disabled="assistant?.builtin">
               <el-checkbox v-for="t in availableTools" :key="t.code" :value="t.code">
                 {{ t.name }} <code class="micro muted">{{ t.code }}</code>
@@ -305,6 +326,7 @@ import type { RetrievalMode, RetrievalParams } from '@/api/retrieval'
 import type { ModelInfo, ThinkingMode } from '@/api/models'
 import type { KnowledgeBase } from '@/api/knowledge'
 import type { PromptConfig } from '@/api/prompts'
+import { listToolBundles, type ToolBundle } from '@/api/tools'
 import DebugPanel from './DebugPanel.vue'
 import PromptPickerDialog from './PromptPickerDialog.vue'
 
@@ -326,10 +348,17 @@ const allKbs = ref<KnowledgeBase[]>([])
 const availableTools = ref<AssistantToolItem[]>([])
 const boundTools = ref<string[]>([])
 const toolsSnapshot = ref<string[]>([])
+// ★ 工具包（0.13.x · 1.1）：选包 = 把包内工具并入勾选集；保存时把选过的包一起提交，
+//   后端展开成单个工具名落库（运行时仍按工具名判定），界面用"引用数"提示影响面。
+const availableBundles = ref<ToolBundle[]>([])
+const boundBundles = ref<string[]>([])
+const bundleSnapshot = ref<string[]>([])
 const toolsDirty = computed(
   () =>
     JSON.stringify([...boundTools.value].sort()) !==
-    JSON.stringify([...toolsSnapshot.value].sort())
+      JSON.stringify([...toolsSnapshot.value].sort()) ||
+    JSON.stringify([...boundBundles.value].sort()) !==
+      JSON.stringify([...bundleSnapshot.value].sort())
 )
 
 /**
@@ -343,26 +372,63 @@ async function loadTools() {
     availableTools.value = []
     boundTools.value = []
     toolsSnapshot.value = []
+    availableBundles.value = []
+    boundBundles.value = []
+    bundleSnapshot.value = []
     return
   }
   try {
-    const view = await assistantsApi.getAssistantTools(props.assistant.id)
+    const [view, bundles] = await Promise.all([
+      assistantsApi.getAssistantTools(props.assistant.id),
+      listToolBundles().catch(() => [] as ToolBundle[]),
+    ])
     availableTools.value = view.available
     boundTools.value = [...view.bound]
     toolsSnapshot.value = [...view.bound]
+    availableBundles.value = bundles ?? []
+    boundBundles.value = [...(view.boundBundleIds ?? [])]
+    bundleSnapshot.value = [...(view.boundBundleIds ?? [])]
   } catch {
     availableTools.value = []
     boundTools.value = []
     toolsSnapshot.value = []
+    availableBundles.value = []
+    boundBundles.value = []
+    bundleSnapshot.value = []
   }
+}
+
+/** 选/取消一包：把包内工具并入或移出勾选集（只动当前提示词这次编辑，不改别人的绑定）。 */
+function applyBundles(next: string[]) {
+  const before = new Set(
+    availableBundles.value
+      .filter((b) => boundBundles.value.includes(b.id))
+      .flatMap((b) => b.toolCodes ?? [])
+  )
+  const after = new Set(
+    availableBundles.value.filter((b) => next.includes(b.id)).flatMap((b) => b.toolCodes ?? [])
+  )
+  const current = new Set(boundTools.value)
+  before.forEach((code) => {
+    if (!after.has(code)) current.delete(code)
+  })
+  after.forEach((code) => current.add(code))
+  boundBundles.value = next
+  boundTools.value = [...current]
 }
 
 /** 绑定有改动才写（PUT 是全量替换；不 dirty 就不发请求）。 */
 async function syncTools() {
   if (!props.assistant || !toolsDirty.value) return
-  const view = await assistantsApi.setAssistantTools(props.assistant.id, boundTools.value)
+  const view = await assistantsApi.setAssistantTools(
+    props.assistant.id,
+    boundTools.value,
+    boundBundles.value
+  )
   boundTools.value = [...view.bound]
   toolsSnapshot.value = [...view.bound]
+  boundBundles.value = [...(view.boundBundleIds ?? [])]
+  bundleSnapshot.value = [...(view.boundBundleIds ?? [])]
 }
 // ★ 角色指令目录（只在打开抽屉时拉一次，size 200 足够覆盖当前规模）。
 //   选中的名字**从目录里查**，不另存一份 —— 两份状态迟早对不上：
@@ -725,5 +791,16 @@ defineExpose({ open })
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
+}
+
+.bundle-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.bundle-select {
+  min-width: 260px;
 }
 </style>

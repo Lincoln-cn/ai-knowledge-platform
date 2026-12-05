@@ -43,17 +43,17 @@ public class AssistantToolController {
   }
 
   /**
-   * 保存绑定（全量替换）。
+   * 保存绑定（全量替换）。选了包时，包内工具在**落库前展开成单个工具名**（运行时仍按工具名判定）。
    *
    * @param assistantId 应用 id
-   * @param body 工具 code 列表（空 = 一件都不给）
+   * @param body 直接勾选的工具 code + 选择整包的 id（空 = 一件都不给）
    * @return 保存后的视图
    */
   @PutMapping
   @PreAuthorize("hasAuthority('assistant:edit')")
   public ApiResponse<AssistantToolService.View> bind(
       @PathVariable UUID assistantId, @RequestBody BindBody body) {
-    service.bind(assistantId, body.codes());
+    service.bind(assistantId, body.codes(), body.bundleIds());
     return ApiResponse.ok(service.view(assistantId));
   }
 
@@ -61,6 +61,7 @@ public class AssistantToolController {
    * 绑定请求体。
    *
    * @param codes 工具 code；null 视为空
+   * @param bundleIds 工具包 id；null 视为空
    */
-  public record BindBody(List<String> codes) {}
+  public record BindBody(List<String> codes, List<UUID> bundleIds) {}
 }

@@ -27,3 +27,43 @@ export const setRegisteredToolEnabled = (code: string, enabled: boolean) =>
     path: { code },
     body: { enabled },
   })
+
+/**
+ * 工具包（0.13.x · 1.1）。
+ *
+ * ★ 包只是编辑期的便利：应用选包后，包内工具在落库时展开成单个工具名，
+ *   运行时仍按 `tk_tool` ∩ 工具名判定；删包不影响已引用它的应用。
+ */
+export interface ToolBundle {
+  id: string
+  code: string
+  name: string
+  description: string
+  toolCodes: string[]
+  /** 被多少个应用引用（只作提示，不是权限来源）。 */
+  refCount: number
+}
+
+export const listToolBundles = () =>
+  request<ToolBundle[]>({ method: 'GET', url: '/tool-registry/bundles' })
+
+export const createToolBundle = (body: {
+  code: string
+  name: string
+  description: string
+  toolCodes: string[]
+}) => request<ToolBundle>({ method: 'POST', url: '/tool-registry/bundles', body })
+
+export const updateToolBundle = (
+  id: string,
+  body: { name: string; description: string; toolCodes: string[] },
+) =>
+  request<ToolBundle>({
+    method: 'PUT',
+    url: '/tool-registry/bundles/:id',
+    path: { id },
+    body,
+  })
+
+export const deleteToolBundle = (id: string) =>
+  request<void>({ method: 'DELETE', url: '/tool-registry/bundles/:id', path: { id } })
