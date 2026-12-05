@@ -204,7 +204,11 @@ final class CaliberShape {
           "toolkit/V136__artifact_storage_key.sql",
           "toolkit/V138__agent_task_tokens.sql",
           "knowledge/V126__kb_entity_merge_dismiss.sql",
-          "graph/V139__graph_module.sql");
+          "graph/V139__graph_module.sql",
+          // ── 0.13.2 工具库批（2026-12-05）：V151 加包与包内项，V152 加提示词侧工具绑定。
+          //   两条都漏登过一次 —— 加迁移必须同步这里（MigrationInventoryTest 两侧都咬）。
+          "toolkit/V151__tool_bundle.sql",
+          "toolkit/V152__prompt_tool_binding.sql");
 
   private CaliberShape() {}
 
