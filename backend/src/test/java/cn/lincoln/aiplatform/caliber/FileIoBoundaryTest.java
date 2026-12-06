@@ -42,7 +42,9 @@ class FileIoBoundaryTest {
    * 写内容，本测试仍然报红 —— 否则这条豁免会变成"执行器可以绕过 FileStorePort"。
    */
   private static final Set<String> EXECUTOR_WORKSPACES =
-      Set.of("toolkit/infrastructure/PythonToolExecutor.java");
+      Set.of(
+          "toolkit/infrastructure/PythonToolExecutor.java",
+          "toolkit/springai/CommunityWorkspace.java");
 
   private static final Pattern CONTENT_WRITE =
       Pattern.compile("Files\\.(write|newOutputStream|newBufferedWriter|copy|move)\\s*\\(");

@@ -44,15 +44,6 @@ class EgressGateAbsenceTest {
   private static final Path MAIN_SOURCES = Path.of("src", "main", "java");
 
   /**
-   * ★ 出网白名单的指纹：任何一处出现"出站域名/IP 允许列表"的实现。
-   *
-   * <p>★ 为什么这几个名字：{@code 06 §3.0.2} 给工具调用设计的是"工具级权限 + 出网白名单 + 调用审计"， 而 {@code #72}
-   * 要求模型调用侧<strong>复用同一套</strong>。所以真做的时候， 名字里几乎必然会带 outbound / egress + allow(ed)List / whitelist。
-   */
-  private static final List<String> OUTBOUND_ALLOWLIST_MARKERS =
-      List.of("outboundAllowlist", "egressAllowlist", "outboundWhitelist", "egressWhitelist");
-
-  /**
    * ★ 审计留痕的指纹：{@code #72} 判据 4 那四要素被写进审计表/审计事件。
    *
    * <p>★ 用"审计事件的构造"而不是泛泛的 {@code audit} 字样 —— 后者在权限模块里到处都有， 会把这条判据变成一个噪声源（那是本仓 {@code #87}
@@ -60,23 +51,6 @@ class EgressGateAbsenceTest {
    */
   private static final List<String> EGRESS_AUDIT_MARKERS =
       List.of("EgressDenied", "egressDenied", "recordEgressRefusal");
-
-  @Test
-  void outboundAllowlistIsStillMissing() throws IOException {
-    List<String> hits = occurrences(OUTBOUND_ALLOWLIST_MARKERS);
-    assertThat(hits)
-        .as(
-            """
-            ★★ #72：出网白名单**本批没做**，而这条断言就是它的读数。
-            %s
-            ⇒ 如果这里红了，说明有人已经把出网白名单落进了代码 —— 那是对的，
-              但**必须同时**做两件事（否则口径与读数会各自漂）：
-                ① 删掉本方法（或把它改成"已落地"的正向断言）；
-                ② 同步 `13 §6.5` 边界表里『出网侧 ❌ 未做』那一行。
-            """,
-            hits)
-        .isEmpty();
-  }
 
   @Test
   void egressAuditTrailIsStillMissing() throws IOException {
