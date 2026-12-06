@@ -119,13 +119,17 @@ public class SpringAiCommunityToolsConfiguration {
       if (dirs.isEmpty()) {
         log.warn("Skills 已开启但没有配置 skills-dirs，不装配");
       } else {
-        executors.addAll(
-            SpringAiToolAdapter.adaptCallbacks(
-                List.of(
-                    org.springaicommunity.agent.tools.SkillsTool.builder()
-                        .workspace(workspace.currentWorkspace())
-                        .addSkillsDirectories(dirs)
-                        .build())));
+        try {
+          executors.addAll(
+              SpringAiToolAdapter.adaptCallbacks(
+                  List.of(
+                      org.springaicommunity.agent.tools.SkillsTool.builder()
+                          .workspace(workspace.currentWorkspace())
+                          .addSkillsDirectories(dirs)
+                          .build())));
+        } catch (IllegalArgumentException e) {
+          log.warn("Skills 目录里没有可用技能，跳过装配：{}", e.getMessage());
+        }
       }
     }
 

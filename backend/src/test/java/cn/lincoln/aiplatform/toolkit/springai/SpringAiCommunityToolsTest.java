@@ -17,6 +17,19 @@ class SpringAiCommunityToolsTest {
   @TempDir Path root;
 
   @Test
+  void builtCallbacksCanBeAdaptedWithoutAnObject() {
+    org.springframework.ai.tool.ToolCallback callback =
+        org.springaicommunity.agent.tools.SkillsTool.builder()
+            .workspace(org.springaicommunity.agent.common.workspace.Workspace.local(root))
+            .addSkill("demo", "示例技能", "# demo\n\n这是一个测试技能。")
+            .build();
+    java.util.List<cn.lincoln.aiplatform.toolkit.ToolExecutor> executors =
+        SpringAiToolAdapter.adaptCallbacks(java.util.List.of(callback));
+    assertThat(executors).isNotEmpty();
+    assertThat(executors.getFirst().spec().name()).isNotBlank();
+  }
+
+  @Test
   void fileToolsAreIsolatedByConversation() {
     CommunityWorkspace workspace = new CommunityWorkspace(root.toString());
     CommunityToolSet set =
