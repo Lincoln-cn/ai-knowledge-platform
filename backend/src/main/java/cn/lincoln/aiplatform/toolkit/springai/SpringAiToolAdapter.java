@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,16 +56,19 @@ public final class SpringAiToolAdapter {
         .orElseThrow(() -> new IllegalArgumentException("工具对象上没有 @Tool 方法：" + name));
   }
 
-  private record CallbackExecutor(
-      Supplier<Object> toolFactory,
-      org.springframework.ai.tool.definition.ToolDefinition definition,
-      ToolSpec spec)
-      implements ToolExecutor {
+  private static final class CallbackExecutor implements ToolExecutor {
+
+    private final Supplier<Object> toolFactory;
+    private final org.springframework.ai.tool.definition.ToolDefinition definition;
+    private final ToolSpec spec;
+    private final Map<String, Running> running = new ConcurrentHashMap<>();
 
     private CallbackExecutor(
         Supplier<Object> toolFactory,
         org.springframework.ai.tool.definition.ToolDefinition definition) {
-      this(toolFactory, definition, toSpec(definition));
+      this.toolFactory = toolFactory;
+      this.definition = definition;
+      this.spec = toSpec(definition);
     }
 
     @Override
@@ -81,15 +86,23 @@ public final class SpringAiToolAdapter {
       long started = System.nanoTime();
       ArtifactSink artifacts = new ArtifactSink();
       InvocationScope.set(request);
+      Running runningCall = new Running(Thread.currentThread(), new Cancellation());
+      running.put(request.invocationId(), runningCall);
       try {
         ToolCallback callback = callbackFor(definition.name());
         String json = MAPPER.writeValueAsString(request.arguments());
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("aip.invocation", request);
         context.put("aip.artifacts", artifacts);
+        context.put("aip.cancel", runningCall.cancellation());
         String text = callback.call(json, new ToolContext(context));
         return InvocationResult.succeeded(plainText(text), artifacts.snapshot(), elapsed(started));
       } catch (ToolExecutionException e) {
+        if (interrupted(e)) {
+          Thread.interrupted();
+          return InvocationResult.failed(
+              InvocationResult.Status.CANCELLED, "等待被中断", "TOOL_CANCELLED", elapsed(started));
+        }
         log.debug("社区工具执行失败：{} - {}", name(), e.getMessage());
         return InvocationResult.failed(
             InvocationResult.Status.FAILED,
@@ -97,6 +110,11 @@ public final class SpringAiToolAdapter {
             "TOOL_FAILED",
             elapsed(started));
       } catch (Exception e) {
+        if (interrupted(e)) {
+          Thread.interrupted();
+          return InvocationResult.failed(
+              InvocationResult.Status.CANCELLED, "等待被中断", "TOOL_CANCELLED", elapsed(started));
+        }
         log.debug("社区工具调用异常：{} - {}", name(), e.getMessage());
         return InvocationResult.failed(
             InvocationResult.Status.FAILED,
@@ -104,13 +122,30 @@ public final class SpringAiToolAdapter {
             "TOOL_FAILED",
             elapsed(started));
       } finally {
+        running.remove(request.invocationId());
         InvocationScope.clear();
       }
     }
 
     @Override
     public void cancel(String invocationId) {
-      // 社区工具是同步方法，没有可取消的句柄；上层仍可按超时把状态改成 TIMEOUT。
+      Running call = running.get(invocationId);
+      if (call == null) {
+        return;
+      }
+      call.thread().interrupt();
+      call.cancellation().run();
+    }
+
+    private static boolean interrupted(Throwable error) {
+      Throwable cursor = error;
+      while (cursor != null) {
+        if (cursor instanceof InterruptedException) {
+          return true;
+        }
+        cursor = cursor.getCause() == cursor ? null : cursor.getCause();
+      }
+      return false;
     }
 
     /**
@@ -174,6 +209,24 @@ public final class SpringAiToolAdapter {
     String message = cursor.getMessage();
     return message == null || message.isBlank() ? cursor.getClass().getSimpleName() : message;
   }
+
+  /** 工具可注册“取消时先做这件事”（例如杀掉子进程），再让线程中断兜底。 */
+  public static final class Cancellation {
+    private final AtomicReference<Runnable> hook = new AtomicReference<>();
+
+    public void register(Runnable action) {
+      hook.set(action);
+    }
+
+    void run() {
+      Runnable action = hook.get();
+      if (action != null) {
+        action.run();
+      }
+    }
+  }
+
+  private record Running(Thread thread, Cancellation cancellation) {}
 
   /** 工具内部可以往这里追加产物；适配器在调用结束后取走。 */
   public static final class ArtifactSink {

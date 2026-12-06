@@ -57,8 +57,12 @@ public class DevToolRegistry implements ToolRegistry {
         new ArrayList<>(
             cn.lincoln.aiplatform.toolkit.springai.SpringAiToolAdapter.adaptAll(
                 cn.lincoln.aiplatform.toolkit.springai.builtin.EchoTool::new));
-    all.add(new SlowToolExecutor());
-    all.add(new PythonToolExecutor());
+    all.addAll(
+        cn.lincoln.aiplatform.toolkit.springai.SpringAiToolAdapter.adaptAll(
+            cn.lincoln.aiplatform.toolkit.springai.builtin.SlowTool::new));
+    all.addAll(
+        cn.lincoln.aiplatform.toolkit.springai.SpringAiToolAdapter.adaptAll(
+            cn.lincoln.aiplatform.toolkit.springai.builtin.PythonTool::new));
     if (community != null) {
       all.addAll(community.executors());
     }

@@ -58,6 +58,38 @@ class SpringAiToolAdapterTest {
     assertThat(result.text()).isEqualTo("hello");
   }
 
+  @Test
+  void cancelInterruptsARunningToolAndReportsCancelled() throws Exception {
+    ToolExecutor slow = SpringAiToolAdapter.adapt(Sleeper::new, "sleepy");
+    InvocationRequest request =
+        new InvocationRequest(
+            "inv-cancel",
+            "sleepy",
+            Map.of("seconds", 30),
+            UUID.randomUUID(),
+            ClassificationLevel.INTERNAL,
+            UUID.randomUUID());
+
+    java.util.concurrent.atomic.AtomicReference<InvocationResult> result =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    Thread worker = new Thread(() -> result.set(slow.invoke(request)));
+    worker.start();
+    Thread.sleep(300);
+    slow.cancel("inv-cancel");
+    worker.join(5_000);
+
+    assertThat(result.get().status()).isEqualTo(InvocationResult.Status.CANCELLED);
+    assertThat(result.get().text()).contains("中断");
+  }
+
+  static class Sleeper {
+
+    @Tool(name = "sleepy", description = "睡很久")
+    void sleepy(@ToolParam(description = "秒") int seconds) throws InterruptedException {
+      Thread.sleep(seconds * 1000L);
+    }
+  }
+
   static class Calculator {
 
     @Tool(name = "sum", description = "把两个整数相加")
