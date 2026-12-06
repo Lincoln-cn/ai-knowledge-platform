@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.stereotype.Component;
 
 /**
  * 图谱多跳工具（{@code 0.13.x} · #393）：查一个实体在知识库图谱里的邻居。
@@ -23,7 +22,6 @@ import org.springframework.stereotype.Component;
  * <p>★ 没绑库时<strong>明确失败</strong>而不是返回空列表：空列表会被模型读成"图谱里没有这个实体"，
  * 而真实原因是"这一轮根本没开图谱的检索范围"。两者对用户的下一步动作完全不同。
  */
-@Component
 public class GraphNeighborsTool implements ToolExecutor {
 
   public static final String NAME = "graph_neighbors";
