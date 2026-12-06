@@ -148,6 +148,8 @@ app:
       web-fetch-enabled: ${TOOLKIT_COMMUNITY_WEB_FETCH_ENABLED:false}
       memory-enabled: ${TOOLKIT_COMMUNITY_MEMORY_ENABLED:false}
       brave-api-key: ${TOOLKIT_COMMUNITY_BRAVE_API_KEY:}
+      # 出站白名单：逗号分隔的域名，支持 *.example.com；WebFetch/WebSearch 只访问这里。
+      outbound-allowlist: ${TOOLKIT_COMMUNITY_OUTBOUND_ALLOWLIST:}
 
   # 运行时状态页（/ops/runtime）看多远：只决定读数的默认窗口，不决定数据保留（保留由备份与清理策略管）
   runtime:

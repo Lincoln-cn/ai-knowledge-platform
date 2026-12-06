@@ -50,6 +50,7 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.web-fetch-enabled:false}") boolean webFetchEnabled,
       @Value("${app.toolkit.community.memory-enabled:false}") boolean memoryEnabled,
       @Value("${app.toolkit.community.brave-api-key:}") String braveApiKey,
+      @Value("${app.toolkit.community.outbound-allowlist:}") String outboundAllowlist,
       ChatClient.Builder chatClientBuilder,
       ToolCallbackResolver toolCallbackResolver) {
     List<ToolExecutor> executors = new ArrayList<>();
@@ -120,16 +121,28 @@ public class SpringAiCommunityToolsConfiguration {
                       .build()));
     }
 
+    List<String> outboundHosts = parseHosts(outboundAllowlist);
     if (webFetchEnabled) {
-      executors.addAll(
-          SpringAiToolAdapter.adaptAll(
-              () -> SmartWebFetchTool.builder(chatClientBuilder.build()).build()));
+      if (outboundHosts.isEmpty()) {
+        log.warn("WebFetch 已开启但出站白名单为空，按 fail-closed 不装配");
+      } else {
+        executors.addAll(
+            SpringAiToolAdapter.adaptAll(
+                () ->
+                    new cn.lincoln.aiplatform.toolkit.springai.builtin.WebFetchTool(
+                        SmartWebFetchTool.builder(chatClientBuilder.build()).build(),
+                        outboundHosts)));
+      }
     }
 
     if (!braveApiKey.isBlank()) {
-      executors.addAll(
-          SpringAiToolAdapter.adaptAll(
-              () -> BraveWebSearchTool.builder(braveApiKey).resultCount(8).build()));
+      if (!allows(outboundHosts, "api.search.brave.com")) {
+        log.warn("WebSearch 已配置 key，但出站白名单不含 api.search.brave.com，不装配");
+      } else {
+        executors.addAll(
+            SpringAiToolAdapter.adaptAll(
+                () -> BraveWebSearchTool.builder(braveApiKey).resultCount(8).build()));
+      }
     }
 
     if (shellEnabled) {
@@ -164,6 +177,28 @@ public class SpringAiCommunityToolsConfiguration {
       CommunityWorkspace workspace,
       @Value("${app.toolkit.community.workspace-retention-days:7}") long retentionDays) {
     return new CommunityWorkspaceCleaner(workspace, Duration.ofDays(retentionDays));
+  }
+
+  private static List<String> parseHosts(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return List.of();
+    }
+    return java.util.Arrays.stream(raw.split(","))
+        .map(String::trim)
+        .filter(value -> !value.isEmpty())
+        .toList();
+  }
+
+  private static boolean allows(List<String> hosts, String host) {
+    return hosts.stream()
+        .anyMatch(
+            entry -> {
+              String value = entry.toLowerCase();
+              String target = host.toLowerCase();
+              return value.startsWith("*.")
+                  ? target.endsWith(value.substring(1))
+                  : target.equals(value);
+            });
   }
 
   /** 定期清理会话工作区，避免临时目录无限长。 */
