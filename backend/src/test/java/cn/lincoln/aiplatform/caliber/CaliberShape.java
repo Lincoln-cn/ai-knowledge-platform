@@ -213,7 +213,8 @@ final class CaliberShape {
           "assistant/V153__assistant_agent_budget.sql",
           // ── 0.15.0 A5（2026-12-06）：社区工具集登记。
           "toolkit/V154__community_tools.sql",
-          "toolkit/V155__task_tools.sql");
+          "toolkit/V155__task_tools.sql",
+          "toolkit/V156__ask_question_tool.sql");
 
   private CaliberShape() {}
 

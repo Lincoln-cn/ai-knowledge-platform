@@ -74,7 +74,7 @@ class MigrationIntegrationTest {
 
     assertThat(enabled)
         .as("V154 必须把社区工具登记进 tk_tool（页面读的是这张表，不是执行器）")
-        .hasSize(23)
+        .hasSize(24)
         .containsKeys(
             "TodoWrite",
             "Read",
@@ -94,15 +94,17 @@ class MigrationIntegrationTest {
             "MemoryDelete",
             "MemoryRename",
             "Task",
-            "TaskOutput");
+            "TaskOutput",
+            "AskUserQuestionTool");
     assertThat(enabled)
-        .as("默认只放开文件与待办；Bash/Web/Memory 需要显式开关")
+        .as("默认放开文件、待办与提问；Bash/Web/Memory/Task 需要显式开关")
         .containsEntry("TodoWrite", true)
         .containsEntry("Read", true)
         .containsEntry("Write", true)
         .containsEntry("Edit", true)
         .containsEntry("Grep", true)
         .containsEntry("Glob", true)
+        .containsEntry("AskUserQuestionTool", true)
         .containsEntry("Bash", false)
         .containsEntry("WebFetch", false)
         .containsEntry("MemoryView", false);

@@ -180,6 +180,7 @@ public class SpringAiCommunityToolsConfiguration {
               List.of(
                   TaskTool.builder()
                       .subagentTypes(PromptSubagent.type(chatClientBuilder))
+                      .subagentReferences(PromptSubagent.reference())
                       .taskRepository(taskRepository)
                       .build(),
                   TaskOutputTool.builder().taskRepository(taskRepository).build())));

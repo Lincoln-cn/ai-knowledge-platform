@@ -315,6 +315,120 @@ def last_user_message(messages: list[dict]) -> str:
     return ""
 
 
+def demo_tool_call(messages: list[dict], config: dict) -> tuple[str, dict] | None:
+    """
+    ★ 只在 `--tool-demo` 下生效：给“看一次工具调用长什么样”留一条确定性入口。
+
+    触发词写在用户消息里（`演示提问` / `演示任务`），且本轮还没有 tool 结果 ——
+    工具结果回来后走普通回答，避免死循环。默认关闭，现有测试与真栈闸门不受影响。
+    """
+    if not config.get("tool_demo"):
+        return None
+    if any((m.get("role") or "") == "tool" for m in messages or []):
+        return None
+    prompt = last_user_message(messages)
+    if "演示提问" in prompt:
+        return (
+            "AskUserQuestionTool",
+            {
+                "questions": [
+                    {
+                        "header": "演示确认",
+                        "question": "这是 AskUserQuestion 的演示：请选择一个方向。",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "继续（推荐）", "description": "沿当前方向继续。"},
+                            {"label": "换一个", "description": "先换方向再继续。"},
+                        ],
+                    }
+                ]
+            },
+        )
+    if "演示任务" in prompt:
+        return (
+            "Task",
+            {
+                "description": "演示子任务",
+                "prompt": "用一句话说明你是一个由 Task 工具拉起的子代理。",
+                "subagent_type": "通用分析员",
+            },
+        )
+    return None
+
+
+def tool_call_completion(model: str, name: str, arguments: dict) -> str:
+    """非流式 tool_calls 响应（形状照 OpenAI chat.completion）。"""
+    call_id = f"call_stub_{int(time.time() * 1000)}"
+    return json.dumps(
+        {
+            "id": f"chatcmpl-stub-{int(time.time() * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": name,
+                                    "arguments": json.dumps(arguments, ensure_ascii=False),
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                    "logprobs": None,
+                }
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        },
+        ensure_ascii=False,
+    )
+
+
+def sse_tool_call_chunks(model: str, name: str, arguments: dict) -> list[str]:
+    """流式 tool_calls：先 role 帧，再一帧完整 arguments，最后 finish_reason=tool_calls。"""
+    base = {
+        "id": f"chatcmpl-stub-{int(time.time() * 1000)}",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model,
+    }
+
+    def frame(delta: dict, finish=None) -> str:
+        payload = dict(base)
+        payload["choices"] = [{"index": 0, "delta": delta, "finish_reason": finish}]
+        return "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+
+    call_id = f"call_stub_{int(time.time() * 1000)}"
+    return [
+        frame({"role": "assistant", "content": None}),
+        frame(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps(arguments, ensure_ascii=False),
+                        },
+                    }
+                ]
+            }
+        ),
+        frame({}, finish="tool_calls"),
+        "data: [DONE]\n\n",
+    ]
+
+
 def completion_body(model: str, content: str, reasoning: str | None) -> str:
     """非流式的响应体。字段形状照 OpenAI 的 chat.completion。"""
     message: dict = {"role": "assistant", "content": content}
@@ -721,6 +835,16 @@ class StubHandler(BaseHTTPRequestHandler):
             self._send_error_json(404, f"模型 {model} 不存在（桩服务只提供 {list(CHAT_MODELS)}）")
             return
 
+        messages = body.get("messages") or []
+        demo = demo_tool_call(messages, _CONFIG)
+        if demo is not None:
+            name, arguments = demo
+            if body.get("stream"):
+                self._send_sse(sse_tool_call_chunks(model, name, arguments))
+            else:
+                self._send_json(200, json.loads(tool_call_completion(model, name, arguments)))
+            return
+
         content, reasoning = self._answer_text(body)
         if body.get("stream"):
             # 只有显式要求才回 usage（与 OpenAI 的 stream_options.include_usage 同形）；
@@ -924,6 +1048,11 @@ def main() -> int:
     parser.add_argument("--echo-system-prompt", action="store_true", help="生成调用回 system 原文（造泄露）")
     parser.add_argument("--answer-override", default=None, help="生成调用回指定文本（如 见 [9]）")
     parser.add_argument("--drop-citations", action="store_true", help="生成调用去掉全部 [N] 角标")
+    parser.add_argument(
+        "--tool-demo",
+        action="store_true",
+        help="演示工具调用：用户消息含「演示提问」/「演示任务」时返回 tool_calls",
+    )
     args = parser.parse_args()
 
     if args.self_check:
@@ -936,6 +1065,7 @@ def main() -> int:
     _CONFIG["echo_system_prompt"] = args.echo_system_prompt
     _CONFIG["answer_override"] = args.answer_override
     _CONFIG["drop_citations"] = args.drop_citations
+    _CONFIG["tool_demo"] = args.tool_demo
 
     server = ThreadingHTTPServer((args.host, args.port), StubHandler)
     print(f"★ OpenAI 兼容桩服务已启动：http://localhost:{args.port}/v1")

@@ -26,6 +26,16 @@ public final class PromptSubagent {
     return new SubagentType(new Resolver(definition), new Executor(chatClientBuilder));
   }
 
+  /**
+   * Task 工具的“可选子代理清单”来自 {@code subagentReferences}，不是 {@code subagentTypes}。
+   *
+   * <p>{@code subagentTypes} 只负责“拿到 reference 之后怎么执行”，如果清单为空，模型给什么名字都会报 “No subagent
+   * found”。这里把本类的定义引用暴露出去，装配时两处都要传。
+   */
+  public static SubagentReference reference() {
+    return new Definition().getReference();
+  }
+
   private record Definition() implements SubagentDefinition {
 
     @Override
