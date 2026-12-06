@@ -88,8 +88,7 @@ public final class SpringAiToolAdapter {
         context.put("aip.invocation", request);
         context.put("aip.artifacts", artifacts);
         String text = callback.call(json, new ToolContext(context));
-        return InvocationResult.succeeded(
-            text == null ? "" : text, artifacts.snapshot(), elapsed(started));
+        return InvocationResult.succeeded(plainText(text), artifacts.snapshot(), elapsed(started));
       } catch (ToolExecutionException e) {
         log.debug("社区工具执行失败：{} - {}", name(), e.getMessage());
         return InvocationResult.failed(
@@ -112,6 +111,24 @@ public final class SpringAiToolAdapter {
     @Override
     public void cancel(String invocationId) {
       // 社区工具是同步方法，没有可取消的句柄；上层仍可按超时把状态改成 TIMEOUT。
+    }
+
+    /**
+     * Spring AI 会把 {@code String} 返回值再 JSON 序列化一次（{@code "hello"}）。平台的事件与 ToolLoop
+     * 一直按“纯文本”消费，所以这里只剥最外层的字符串引号，不动对象/数组。
+     */
+    private static String plainText(String text) {
+      if (text == null) {
+        return "";
+      }
+      if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+        try {
+          return MAPPER.readValue(text, String.class);
+        } catch (Exception ignored) {
+          return text;
+        }
+      }
+      return text;
     }
 
     private ToolCallback callbackFor(String toolName) {

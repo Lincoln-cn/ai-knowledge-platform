@@ -38,6 +38,26 @@ class SpringAiToolAdapterTest {
     assertThat(result.artifacts()).isEmpty();
   }
 
+  @Test
+  void migratedEchoKeepsItsNameAndBehavior() {
+    ToolExecutor echo =
+        SpringAiToolAdapter.adapt(
+            cn.lincoln.aiplatform.toolkit.springai.builtin.EchoTool::new, "echo");
+
+    InvocationResult result =
+        echo.invoke(
+            new InvocationRequest(
+                "inv-echo",
+                "echo",
+                Map.of("text", "hello"),
+                UUID.randomUUID(),
+                ClassificationLevel.INTERNAL,
+                UUID.randomUUID()));
+
+    assertThat(result.status()).isEqualTo(InvocationResult.Status.SUCCEEDED);
+    assertThat(result.text()).isEqualTo("hello");
+  }
+
   static class Calculator {
 
     @Tool(name = "sum", description = "把两个整数相加")

@@ -62,6 +62,51 @@ class MigrationIntegrationTest {
    * <p>★ 只核这三个版本号，不写死"总迁移数"：那个数字每加一条迁移就要改一次， 而它带来的信息量是零（真正的判据是"这一版的那几条特性还在不在"）。
    */
   @Test
+  void communityToolsAreRegisteredWithExpectedDefaults() throws Exception {
+    Map<String, Boolean> enabled = new java.util.TreeMap<>();
+    try (Connection c = dataSource.getConnection();
+        Statement st = c.createStatement();
+        ResultSet rs = st.executeQuery("select code, enabled from tk_tool")) {
+      while (rs.next()) {
+        enabled.put(rs.getString("code"), rs.getBoolean("enabled"));
+      }
+    }
+
+    assertThat(enabled)
+        .as("V154 必须把社区工具登记进 tk_tool（页面读的是这张表，不是执行器）")
+        .hasSize(21)
+        .containsKeys(
+            "TodoWrite",
+            "Read",
+            "Write",
+            "Edit",
+            "Grep",
+            "Glob",
+            "Bash",
+            "BashOutput",
+            "KillShell",
+            "WebFetch",
+            "WebSearch",
+            "MemoryView",
+            "MemoryCreate",
+            "MemoryStrReplace",
+            "MemoryInsert",
+            "MemoryDelete",
+            "MemoryRename");
+    assertThat(enabled)
+        .as("默认只放开文件与待办；Bash/Web/Memory 需要显式开关")
+        .containsEntry("TodoWrite", true)
+        .containsEntry("Read", true)
+        .containsEntry("Write", true)
+        .containsEntry("Edit", true)
+        .containsEntry("Grep", true)
+        .containsEntry("Glob", true)
+        .containsEntry("Bash", false)
+        .containsEntry("WebFetch", false)
+        .containsEntry("MemoryView", false);
+  }
+
+  @Test
   void tailOfTheMigrationChainStaysSuccessful() throws Exception {
     Map<String, Boolean> byVersion = new java.util.TreeMap<>();
     try (Connection c = dataSource.getConnection();
