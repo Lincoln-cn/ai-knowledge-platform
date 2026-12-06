@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cn.lincoln.aiplatform.conversation.domain.stream.EventKind;
 import cn.lincoln.aiplatform.conversation.domain.stream.StreamEvent;
 import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
+import cn.lincoln.aiplatform.platform.ask.AskQuestionBridge;
 import cn.lincoln.aiplatform.toolkit.InvocationRequest;
-import cn.lincoln.aiplatform.toolkit.springai.AskQuestionBridge;
 import cn.lincoln.aiplatform.toolkit.springai.InvocationScope;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +42,7 @@ class AskQuestionServiceTest {
     AtomicReference<StreamEvent.QuestionEvent> emitted = new AtomicReference<>();
     AtomicReference<CompletableFuture<Map<String, String>>> answer = new AtomicReference<>();
     service.open(
+        conversation,
         event -> {
           if (event instanceof StreamEvent.QuestionEvent question) {
             emitted.set(question);

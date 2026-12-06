@@ -499,6 +499,7 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.toolkit.community.skills-enabled`（`TOOLKIT_COMMUNITY_SKILLS_ENABLED`） | false | 是否装配 Skills 工具 |
 | `app.toolkit.community.skills-dirs`（`TOOLKIT_COMMUNITY_SKILLS_DIRS`） | 空 | 技能目录（逗号分隔）；目录里没有技能时跳过装配，不阻断启动 |
 | `app.toolkit.community.memory-enabled`（`TOOLKIT_COMMUNITY_MEMORY_ENABLED`） | false | 是否装配 AutoMemory（记忆写在会话工作区的 `memory/` 下） |
+| `app.toolkit.community.task-enabled`（`TOOLKIT_COMMUNITY_TASK_ENABLED`） | false | 是否装配 Task / TaskOutput 子代理工具。子代理只做阅读与归纳，不调用工具；开了会多一次模型调用 |
 
 ### 数据库、端口与上游
 

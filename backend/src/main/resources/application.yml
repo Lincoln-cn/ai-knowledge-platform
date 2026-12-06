@@ -147,6 +147,8 @@ app:
       shell-image: ${TOOLKIT_COMMUNITY_SHELL_IMAGE:}
       web-fetch-enabled: ${TOOLKIT_COMMUNITY_WEB_FETCH_ENABLED:false}
       memory-enabled: ${TOOLKIT_COMMUNITY_MEMORY_ENABLED:false}
+      # Task 子代理：开了之后模型能把一段分析交给另一个模型请求；默认关闭，避免无意的额外调用。
+      task-enabled: ${TOOLKIT_COMMUNITY_TASK_ENABLED:false}
       skills-enabled: ${TOOLKIT_COMMUNITY_SKILLS_ENABLED:false}
       # 技能目录（逗号分隔，classpath: 或文件路径）；为空则不装配 Skills 工具。
       skills-dirs: ${TOOLKIT_COMMUNITY_SKILLS_DIRS:}

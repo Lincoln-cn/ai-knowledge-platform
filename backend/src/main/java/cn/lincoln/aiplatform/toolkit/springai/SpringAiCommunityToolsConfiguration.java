@@ -1,5 +1,6 @@
 package cn.lincoln.aiplatform.toolkit.springai;
 
+import cn.lincoln.aiplatform.platform.ask.AskQuestionBridge;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -18,6 +19,10 @@ import org.springaicommunity.agent.tools.GrepTool;
 import org.springaicommunity.agent.tools.ShellTools;
 import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springaicommunity.agent.tools.TodoWriteTool;
+import org.springaicommunity.agent.tools.task.TaskOutputTool;
+import org.springaicommunity.agent.tools.task.TaskTool;
+import org.springaicommunity.agent.tools.task.repository.DefaultTaskRepository;
+import org.springaicommunity.agent.tools.task.repository.TaskRepository;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.tool.resolution.ToolCallbackResolver;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +55,7 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.shell-image:}") String shellImage,
       @Value("${app.toolkit.community.web-fetch-enabled:false}") boolean webFetchEnabled,
       @Value("${app.toolkit.community.memory-enabled:false}") boolean memoryEnabled,
+      @Value("${app.toolkit.community.task-enabled:false}") boolean taskEnabled,
       @Value("${app.toolkit.community.brave-api-key:}") String braveApiKey,
       @Value("${app.toolkit.community.outbound-allowlist:}") String outboundAllowlist,
       @Value("${app.toolkit.community.skills-enabled:false}") boolean skillsEnabled,
@@ -165,6 +171,18 @@ public class SpringAiCommunityToolsConfiguration {
                   AutoMemoryTools.builder()
                       .memoriesDir(workspace.currentPath().resolve("memory"))
                       .build()));
+    }
+
+    if (taskEnabled) {
+      TaskRepository taskRepository = new DefaultTaskRepository();
+      executors.addAll(
+          SpringAiToolAdapter.adaptCallbacks(
+              List.of(
+                  TaskTool.builder()
+                      .subagentTypes(PromptSubagent.type(chatClientBuilder))
+                      .taskRepository(taskRepository)
+                      .build(),
+                  TaskOutputTool.builder().taskRepository(taskRepository).build())));
     }
 
     List<String> outboundHosts = parseHosts(outboundAllowlist);

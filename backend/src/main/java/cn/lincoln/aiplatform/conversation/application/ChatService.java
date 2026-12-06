@@ -1672,7 +1672,7 @@ public class ChatService {
     int toolCalls = resumeToolCalls;
     ChatPort.Completion usage = null;
     if (askQuestionService != null) {
-      askQuestionService.open(run.sink);
+      askQuestionService.open(turn.conversationId(), run.sink);
     }
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =

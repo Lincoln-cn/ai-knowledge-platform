@@ -1,9 +1,7 @@
 package cn.lincoln.aiplatform.conversation.application;
 
 import cn.lincoln.aiplatform.conversation.domain.stream.StreamEvent;
-import cn.lincoln.aiplatform.toolkit.InvocationRequest;
-import cn.lincoln.aiplatform.toolkit.springai.AskQuestionBridge;
-import cn.lincoln.aiplatform.toolkit.springai.InvocationScope;
+import cn.lincoln.aiplatform.platform.ask.AskQuestionBridge;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,31 +28,32 @@ public class AskQuestionService implements AskQuestionBridge {
   private static final Duration WAIT = Duration.ofMinutes(5);
 
   private final Map<UUID, Pending> pending = new ConcurrentHashMap<>();
-  private final ThreadLocal<ChatService.EventSink> sink = new ThreadLocal<>();
+  private final ThreadLocal<Context> context = new ThreadLocal<>();
 
   /** 一轮对话开始前绑定事件出口；工具线程与模型线程是同一个，ThreadLocal 够用。 */
-  public void open(ChatService.EventSink eventSink) {
-    sink.set(eventSink);
+  public void open(UUID conversationId, ChatService.EventSink eventSink) {
+    context.set(new Context(conversationId, eventSink));
   }
 
   public void close() {
-    sink.remove();
+    context.remove();
   }
 
   @Override
   public Map<String, String> ask(List<AskQuestionBridge.Question> questions) {
-    ChatService.EventSink out = sink.get();
-    InvocationRequest request = InvocationScope.current();
-    if (out == null || request == null || request.conversationId() == null) {
+    Context held = context.get();
+    if (held == null || held.conversationId() == null) {
       return unanswered(questions, "当前这条链路没有可交互的界面");
     }
+    ChatService.EventSink out = held.sink();
+    UUID conversationId = held.conversationId();
     UUID id = UUID.randomUUID();
     CompletableFuture<Map<String, String>> future = new CompletableFuture<>();
-    pending.put(id, new Pending(request.conversationId(), future));
+    pending.put(id, new Pending(conversationId, future));
     out.onEvent(
         new StreamEvent.QuestionEvent(
             id.toString(),
-            request.conversationId().toString(),
+            conversationId.toString(),
             questions.stream().map(AskQuestionService::toEvent).toList()));
     try {
       return future.get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
@@ -97,6 +96,8 @@ public class AskQuestionService implements AskQuestionBridge {
     }
     return answers;
   }
+
+  private record Context(UUID conversationId, ChatService.EventSink sink) {}
 
   private record Pending(UUID conversationId, CompletableFuture<Map<String, String>> future) {}
 }

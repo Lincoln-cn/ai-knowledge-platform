@@ -1,4 +1,4 @@
-package cn.lincoln.aiplatform.toolkit.springai;
+package cn.lincoln.aiplatform.platform.ask;
 
 import java.util.List;
 import java.util.Map;
