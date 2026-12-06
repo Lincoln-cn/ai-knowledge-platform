@@ -836,7 +836,10 @@ class StubHandler(BaseHTTPRequestHandler):
             return
 
         messages = body.get("messages") or []
-        demo = demo_tool_call(messages, _CONFIG)
+        # ★ 只有请求里声明了工具，才可能“返回工具调用”。调试预览不带工具（tools=null），
+        #   如果这里也按触发词回 tool_calls，调试链路只会看到“零个正文帧”，报成
+        #   “上游可能不支持 stream:true”—— 那是假象。真实模型同样不会凭空调用未声明的工具。
+        demo = demo_tool_call(messages, _CONFIG) if body.get("tools") else None
         if demo is not None:
             name, arguments = demo
             if body.get("stream"):
