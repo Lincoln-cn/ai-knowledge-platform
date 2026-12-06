@@ -203,7 +203,7 @@
 
     <!-- 模型在对话中途提问：回答后同一条 SSE 继续出 delta，不是另起一轮 -->
     <el-dialog
-      :model-value="!!chat.pendingQuestion"
+      :model-value="!!pendingQuestion"
       title="模型需要你确认"
       width="560px"
       append-to-body
