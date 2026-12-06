@@ -486,6 +486,19 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.toolkit.agent.max-steps`（`TOOLKIT_AGENT_MAX_STEPS`） | 8 | 一次智能体任务最多几步。★ 上限写死在 `AgentLoop` 的 `parseSteps` 里（超过就只取前 N 步），调大等于允许更长的自查循环，成本随之上升 |
 | `app.toolkit.dev-tools.enabled`（`TOOLKIT_DEV_TOOLS_ENABLED`） | false | 开发工具（`echo` / `slow` / `python`）是否装配。**生产不要打开 `python`**：它是"容器里跑任意代码"的入口，只该在演示/联调环境出现 |
 | `app.runtime.retention-days`（`RUNTIME_RETENTION_DAYS`） | 7 | 工具运行页只显示最近几天的读数。★ 这是**读数窗口**，不是数据保留策略：产物另由 `app.toolkit.artifact-retention-days` 回收，调小这个值不会删任何数据 |
+| `app.toolkit.community.enabled`（`TOOLKIT_COMMUNITY_ENABLED`） | true | 是否装配 Spring AI 社区工具集（TodoWrite / Read / Write / Edit / Grep / Glob 等）。关掉它不影响四个内置工具 |
+| `app.toolkit.community.workspace-root`（`TOOLKIT_COMMUNITY_WORKSPACE_ROOT`） | `${java.io.tmpdir}/ai-platform/workspaces` | 会话工作区根目录；每个会话一个子目录，文件工具不能越出本会话 |
+| `app.toolkit.community.workspace-retention-days`（`TOOLKIT_COMMUNITY_WORKSPACE_RETENTION_DAYS`） | 7 | 会话工作区保留天数，启动时清理过期目录 |
+| `app.toolkit.community.max-glob-results`（`TOOLKIT_COMMUNITY_MAX_GLOB_RESULTS`） | 1000 | Glob 最多返回多少条 |
+| `app.toolkit.community.max-grep-results`（`TOOLKIT_COMMUNITY_MAX_GREP_RESULTS`） | 200 | Grep 输出上限（控制注入上下文的大小） |
+| `app.toolkit.community.shell-enabled`（`TOOLKIT_COMMUNITY_SHELL_ENABLED`） | false | 是否装配 Bash。**生产默认关闭**；本地 shell 不限制访问范围 |
+| `app.toolkit.community.shell-image`（`TOOLKIT_COMMUNITY_SHELL_IMAGE`） | 空 | 非空时 Bash 跑在 Docker 里（会话目录挂到 `/workspace`）；留空则用本地 shell，只应在受控环境打开 |
+| `app.toolkit.community.web-fetch-enabled`（`TOOLKIT_COMMUNITY_WEB_FETCH_ENABLED`） | false | 是否装配 WebFetch；还必须配出站白名单，否则不装配 |
+| `app.toolkit.community.outbound-allowlist`（`TOOLKIT_COMMUNITY_OUTBOUND_ALLOWLIST`） | 空 | 逗号分隔的出站域名白名单，支持 `*.example.com`；为空即 fail-closed。WebSearch 还要求包含 `api.search.brave.com` |
+| `app.toolkit.community.brave-api-key`（`TOOLKIT_COMMUNITY_BRAVE_API_KEY`） | 空 | Brave Search API key；非空且白名单命中时才装配 WebSearch |
+| `app.toolkit.community.skills-enabled`（`TOOLKIT_COMMUNITY_SKILLS_ENABLED`） | false | 是否装配 Skills 工具 |
+| `app.toolkit.community.skills-dirs`（`TOOLKIT_COMMUNITY_SKILLS_DIRS`） | 空 | 技能目录（逗号分隔）；目录里没有技能时跳过装配，不阻断启动 |
+| `app.toolkit.community.memory-enabled`（`TOOLKIT_COMMUNITY_MEMORY_ENABLED`） | false | 是否装配 AutoMemory（记忆写在会话工作区的 `memory/` 下） |
 
 ### 数据库、端口与上游
 
