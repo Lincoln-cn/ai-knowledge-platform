@@ -51,6 +51,8 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.memory-enabled:false}") boolean memoryEnabled,
       @Value("${app.toolkit.community.brave-api-key:}") String braveApiKey,
       @Value("${app.toolkit.community.outbound-allowlist:}") String outboundAllowlist,
+      @Value("${app.toolkit.community.skills-enabled:false}") boolean skillsEnabled,
+      @Value("${app.toolkit.community.skills-dirs:}") String skillsDirs,
       ChatClient.Builder chatClientBuilder,
       ToolCallbackResolver toolCallbackResolver) {
     List<ToolExecutor> executors = new ArrayList<>();
@@ -111,6 +113,21 @@ public class SpringAiCommunityToolsConfiguration {
                           .todoEventHandler(list -> log.debug("待办清单已更新：{} 项", list.todos().size()))
                           .build());
             }));
+
+    if (skillsEnabled) {
+      List<String> dirs = parseHosts(skillsDirs);
+      if (dirs.isEmpty()) {
+        log.warn("Skills 已开启但没有配置 skills-dirs，不装配");
+      } else {
+        executors.addAll(
+            SpringAiToolAdapter.adaptCallbacks(
+                List.of(
+                    org.springaicommunity.agent.tools.SkillsTool.builder()
+                        .workspace(workspace.currentWorkspace())
+                        .addSkillsDirectories(dirs)
+                        .build())));
+      }
+    }
 
     if (memoryEnabled) {
       executors.addAll(

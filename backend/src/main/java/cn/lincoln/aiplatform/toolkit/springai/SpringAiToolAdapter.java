@@ -59,6 +59,7 @@ public final class SpringAiToolAdapter {
   private static final class CallbackExecutor implements ToolExecutor {
 
     private final Supplier<Object> toolFactory;
+    private final ToolCallback fixedCallback;
     private final org.springframework.ai.tool.definition.ToolDefinition definition;
     private final ToolSpec spec;
     private final Map<String, Running> running = new ConcurrentHashMap<>();
@@ -67,7 +68,15 @@ public final class SpringAiToolAdapter {
         Supplier<Object> toolFactory,
         org.springframework.ai.tool.definition.ToolDefinition definition) {
       this.toolFactory = toolFactory;
+      this.fixedCallback = null;
       this.definition = definition;
+      this.spec = toSpec(definition);
+    }
+
+    private CallbackExecutor(ToolCallback fixedCallback) {
+      this.toolFactory = null;
+      this.fixedCallback = fixedCallback;
+      this.definition = fixedCallback.getToolDefinition();
       this.spec = toSpec(definition);
     }
 
@@ -167,6 +176,9 @@ public final class SpringAiToolAdapter {
     }
 
     private ToolCallback callbackFor(String toolName) {
+      if (fixedCallback != null) {
+        return fixedCallback;
+      }
       ToolCallback[] callbacks =
           MethodToolCallbackProvider.builder()
               .toolObjects(toolFactory.get())
@@ -179,6 +191,14 @@ public final class SpringAiToolAdapter {
       }
       throw new IllegalStateException("工具对象上找不到 @Tool 方法：" + toolName);
     }
+  }
+
+  /** 适配已经构建好的 {@link ToolCallback}（例如 SkillsTool 这类以 builder 产出的工具）。 */
+  public static List<ToolExecutor> adaptCallbacks(List<ToolCallback> callbacks) {
+    if (callbacks == null || callbacks.isEmpty()) {
+      return List.of();
+    }
+    return callbacks.stream().map(CallbackExecutor::new).map(ToolExecutor.class::cast).toList();
   }
 
   @SuppressWarnings("unchecked")

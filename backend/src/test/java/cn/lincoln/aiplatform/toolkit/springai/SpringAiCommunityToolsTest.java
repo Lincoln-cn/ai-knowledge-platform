@@ -21,7 +21,8 @@ class SpringAiCommunityToolsTest {
     CommunityWorkspace workspace = new CommunityWorkspace(root.toString());
     CommunityToolSet set =
         new SpringAiCommunityToolsConfiguration()
-            .communityToolSet(workspace, 100, 50, false, "", false, false, "", "", null, null);
+            .communityToolSet(
+                workspace, 100, 50, false, "", false, false, "", "", false, "", null, null);
     assertThat(set.executors())
         .extracting(ToolExecutor::name)
         .contains("Read", "Write", "Edit", "Grep", "Glob", "TodoWrite");

@@ -147,6 +147,9 @@ app:
       shell-image: ${TOOLKIT_COMMUNITY_SHELL_IMAGE:}
       web-fetch-enabled: ${TOOLKIT_COMMUNITY_WEB_FETCH_ENABLED:false}
       memory-enabled: ${TOOLKIT_COMMUNITY_MEMORY_ENABLED:false}
+      skills-enabled: ${TOOLKIT_COMMUNITY_SKILLS_ENABLED:false}
+      # 技能目录（逗号分隔，classpath: 或文件路径）；为空则不装配 Skills 工具。
+      skills-dirs: ${TOOLKIT_COMMUNITY_SKILLS_DIRS:}
       brave-api-key: ${TOOLKIT_COMMUNITY_BRAVE_API_KEY:}
       # 出站白名单：逗号分隔的域名，支持 *.example.com；WebFetch/WebSearch 只访问这里。
       outbound-allowlist: ${TOOLKIT_COMMUNITY_OUTBOUND_ALLOWLIST:}
