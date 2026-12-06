@@ -145,6 +145,20 @@
       <artifactId>spring-ai-starter-model-openai</artifactId>
     </dependency>
 
+    <!-- ─── 社区工具集（0.15.0 · A5）───
+         提供 TodoWrite / Read / Write / Edit / Grep / Glob / Bash 等现成的 @Tool 实现。
+         这里只引工具库；Bash 的 Docker 沙箱后端（spring-ai-agent-utils-docker-cli）另批接。 -->
+    <dependency>
+      <groupId>org.springaicommunity</groupId>
+      <artifactId>spring-ai-agent-utils</artifactId>
+      <version>0.14.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springaicommunity</groupId>
+      <artifactId>spring-ai-agent-utils-docker-cli</artifactId>
+      <version>0.14.0</version>
+    </dependency>
+
     <!-- ─── 进程内向量化（本地 ONNX）───
          ★ 为什么用它而不是自己接 onnxruntime：官方模块已经做了
            「ONNX 会话 + HuggingFace tokenizer + 池化 + 维度」这一整套，

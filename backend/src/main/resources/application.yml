@@ -133,6 +133,21 @@ app:
     # 回收先删文件后删行，删不掉的下一轮还会被选中。
     artifact-retention-days: ${TOOLKIT_ARTIFACT_RETENTION_DAYS:30}
     artifact-retention-cron: "${TOOLKIT_ARTIFACT_RETENTION_CRON:0 30 3 * * *}"
+    # 社区工具集（0.15.0 · A5）：TodoWrite / Read / Write / Edit / Grep / Glob。
+    # 文件工具固定在每个会话自己的工作区里（默认落在系统临时目录下），不会读写宿主任意路径。
+    # Bash / 联网 / 记忆默认关闭：它们要么能执行命令，要么会把内容发出去，需要显式打开。
+    community:
+      enabled: ${TOOLKIT_COMMUNITY_ENABLED:true}
+      workspace-root: ${TOOLKIT_COMMUNITY_WORKSPACE_ROOT:${java.io.tmpdir}/ai-platform/workspaces}
+      workspace-retention-days: ${TOOLKIT_COMMUNITY_WORKSPACE_RETENTION_DAYS:7}
+      max-glob-results: ${TOOLKIT_COMMUNITY_MAX_GLOB_RESULTS:1000}
+      max-grep-results: ${TOOLKIT_COMMUNITY_MAX_GREP_RESULTS:200}
+      shell-enabled: ${TOOLKIT_COMMUNITY_SHELL_ENABLED:false}
+      # 配了镜像就用 Docker 跑（挂载本会话工作区到 /workspace）；留空则用本地 shell，后者不限制访问范围。
+      shell-image: ${TOOLKIT_COMMUNITY_SHELL_IMAGE:}
+      web-fetch-enabled: ${TOOLKIT_COMMUNITY_WEB_FETCH_ENABLED:false}
+      memory-enabled: ${TOOLKIT_COMMUNITY_MEMORY_ENABLED:false}
+      brave-api-key: ${TOOLKIT_COMMUNITY_BRAVE_API_KEY:}
 
   # 运行时状态页（/ops/runtime）看多远：只决定读数的默认窗口，不决定数据保留（保留由备份与清理策略管）
   runtime:

@@ -1,0 +1,184 @@
+package cn.lincoln.aiplatform.toolkit.springai;
+
+import cn.lincoln.aiplatform.toolkit.ToolExecutor;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springaicommunity.agent.tools.AutoMemoryTools;
+import org.springaicommunity.agent.tools.BraveWebSearchTool;
+import org.springaicommunity.agent.tools.FileSystemTools;
+import org.springaicommunity.agent.tools.GlobTool;
+import org.springaicommunity.agent.tools.GrepTool;
+import org.springaicommunity.agent.tools.ShellTools;
+import org.springaicommunity.agent.tools.SmartWebFetchTool;
+import org.springaicommunity.agent.tools.TodoWriteTool;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.tool.resolution.ToolCallbackResolver;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * 社区工具集的装配（{@code 0.15.0 · A5}）。
+ *
+ * <p>★ 默认关闭：{@code app.toolkit.community.enabled=true} 才装配。工具是"模型能对这台机器做的事"， 不能因为引了依赖就自动放开；Bash
+ * 还默认不装配（要显式 {@code shell-enabled=true}），因为本地 shell 不限制访问范围。
+ *
+ * <p>★ 工具对象不在这里长期持有（TodoWrite 例外，它按会话保存待办清单）；文件/检索工具每次调用 用当前会话的工作区新建，靠 {@link InvocationScope} 拿会话
+ * id。
+ */
+@Configuration
+@ConditionalOnProperty(prefix = "app.toolkit.community", name = "enabled", havingValue = "true")
+public class SpringAiCommunityToolsConfiguration {
+
+  private static final Logger log =
+      LoggerFactory.getLogger(SpringAiCommunityToolsConfiguration.class);
+
+  @Bean
+  CommunityToolSet communityToolSet(
+      CommunityWorkspace workspace,
+      @Value("${app.toolkit.community.max-glob-results:1000}") int maxGlobResults,
+      @Value("${app.toolkit.community.max-grep-results:200}") int maxGrepResults,
+      @Value("${app.toolkit.community.shell-enabled:false}") boolean shellEnabled,
+      @Value("${app.toolkit.community.shell-image:}") String shellImage,
+      @Value("${app.toolkit.community.web-fetch-enabled:false}") boolean webFetchEnabled,
+      @Value("${app.toolkit.community.memory-enabled:false}") boolean memoryEnabled,
+      @Value("${app.toolkit.community.brave-api-key:}") String braveApiKey,
+      ChatClient.Builder chatClientBuilder,
+      ToolCallbackResolver toolCallbackResolver) {
+    List<ToolExecutor> executors = new ArrayList<>();
+
+    // ★ 文件工具必须按会话缓存：Write/Edit 依赖实例记住 Read 过哪些文件，每次新建会让
+    // “先 Read 后 Write”永远失败。缓存的生命周期与会话目录一致。
+    Map<UUID, FileSystemTools> fileTools = new ConcurrentHashMap<>();
+    Map<UUID, GrepTool> grepTools = new ConcurrentHashMap<>();
+    Map<UUID, GlobTool> globTools = new ConcurrentHashMap<>();
+
+    executors.addAll(
+        SpringAiToolAdapter.adaptAll(
+            () ->
+                fileTools.computeIfAbsent(
+                    workspace.currentConversationId(),
+                    ignored ->
+                        FileSystemTools.builder()
+                            .workingDirectory(workspace.currentPath())
+                            .allowedDirectory(workspace.currentPath())
+                            .build())));
+
+    executors.addAll(
+        SpringAiToolAdapter.adaptAll(
+            () ->
+                grepTools.computeIfAbsent(
+                    workspace.currentConversationId(),
+                    ignored ->
+                        GrepTool.builder()
+                            .workingDirectory(workspace.currentPath())
+                            .maxOutputLength(maxGrepResults)
+                            .build())));
+
+    executors.addAll(
+        SpringAiToolAdapter.adaptAll(
+            () ->
+                globTools.computeIfAbsent(
+                    workspace.currentConversationId(),
+                    ignored ->
+                        GlobTool.builder()
+                            .workingDirectory(workspace.currentPath())
+                            .maxDepth(20)
+                            .maxResults(maxGlobResults)
+                            .build())));
+
+    Map<UUID, TodoWriteTool> todos = new ConcurrentHashMap<>();
+    executors.addAll(
+        SpringAiToolAdapter.adaptAll(
+            () -> {
+              var request = InvocationScope.current();
+              UUID conversationId =
+                  request == null || request.conversationId() == null
+                      ? new UUID(0, 0)
+                      : request.conversationId();
+              return todos.computeIfAbsent(
+                  conversationId,
+                  ignored ->
+                      TodoWriteTool.builder()
+                          .todoEventHandler(list -> log.debug("待办清单已更新：{} 项", list.todos().size()))
+                          .build());
+            }));
+
+    if (memoryEnabled) {
+      executors.addAll(
+          SpringAiToolAdapter.adaptAll(
+              () ->
+                  AutoMemoryTools.builder()
+                      .memoriesDir(workspace.currentPath().resolve("memory"))
+                      .build()));
+    }
+
+    if (webFetchEnabled) {
+      executors.addAll(
+          SpringAiToolAdapter.adaptAll(
+              () -> SmartWebFetchTool.builder(chatClientBuilder.build()).build()));
+    }
+
+    if (!braveApiKey.isBlank()) {
+      executors.addAll(
+          SpringAiToolAdapter.adaptAll(
+              () -> BraveWebSearchTool.builder(braveApiKey).resultCount(8).build()));
+    }
+
+    if (shellEnabled) {
+      executors.addAll(
+          SpringAiToolAdapter.adaptAll(
+              () -> {
+                if (shellImage.isBlank()) {
+                  log.warn("Bash 使用本地 shell（未配置 shell-image）；本地 shell 不限制访问范围，只应在受控环境打开");
+                  return ShellTools.builder()
+                      .workspace(
+                          org.springaicommunity.agent.common.workspace.Workspace.local(
+                              workspace.currentPath()))
+                      .build();
+                }
+                var backend =
+                    org.springaicommunity.agent.exec.docker.DockerCliExecBackend.builder()
+                        .image(shellImage)
+                        .mount(workspace.currentPath(), "/workspace")
+                        .containerWorkingDirectory("/workspace")
+                        .build();
+                return ShellTools.builder().execBackend(backend).build();
+              }));
+    }
+
+    log.info(
+        "社区工具集已装配：{}（Bash={}）", executors.stream().map(ToolExecutor::name).toList(), shellEnabled);
+    return new CommunityToolSet(List.copyOf(executors));
+  }
+
+  @Bean
+  CommunityWorkspaceCleaner communityWorkspaceCleaner(
+      CommunityWorkspace workspace,
+      @Value("${app.toolkit.community.workspace-retention-days:7}") long retentionDays) {
+    return new CommunityWorkspaceCleaner(workspace, Duration.ofDays(retentionDays));
+  }
+
+  /** 定期清理会话工作区，避免临时目录无限长。 */
+  public static final class CommunityWorkspaceCleaner {
+    private final CommunityWorkspace workspace;
+    private final Duration retention;
+
+    CommunityWorkspaceCleaner(CommunityWorkspace workspace, Duration retention) {
+      this.workspace = workspace;
+      this.retention = retention;
+    }
+
+    @jakarta.annotation.PostConstruct
+    void cleanOnStartup() {
+      workspace.cleanup(retention);
+    }
+  }
+}

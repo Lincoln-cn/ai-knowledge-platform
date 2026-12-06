@@ -49,10 +49,16 @@ public class DevToolRegistry implements ToolRegistry {
    *
    * <p>装配时留一条读数：`app.toolkit.dev-tools.enabled=true` 到底有没有生效、收到了哪些工具，看这一行。
    */
-  public DevToolRegistry(@Autowired(required = false) List<ToolExecutor> extra) {
+  public DevToolRegistry(
+      @Autowired(required = false) List<ToolExecutor> extra,
+      @Autowired(required = false)
+          cn.lincoln.aiplatform.toolkit.springai.CommunityToolSet community) {
     List<ToolExecutor> all =
         new ArrayList<>(
             List.of(new EchoToolExecutor(), new SlowToolExecutor(), new PythonToolExecutor()));
+    if (community != null) {
+      all.addAll(community.executors());
+    }
     if (extra != null) {
       all.addAll(extra);
     }
