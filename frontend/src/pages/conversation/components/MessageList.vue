@@ -110,42 +110,104 @@
           </div>
 
           <!--
-            智能体任务（`0.11.0` · A5）：在工具之上 —— 用户先看「这一轮在完成什么」，
-            再看「为了它调用了什么」。★ 过程态，刷新后消失；落库的是 `tk_task` 那一行。
+            智能体任务（`0.11.0` · A5）：把这一轮当成一张可读的任务清单 —— 每个工具步骤
+            是一条可勾选的项，返回即勾上；任务关闭（成功/失败/取消）后按真实结果收尾。
+            ★ 过程态，刷新后消失；落库的是 `tk_task` 那一行。
           -->
-          <div v-if="taskOf(msg)" class="task-card" :class="taskOf(msg)?.status.toLowerCase()">
-            <span class="task-dot" aria-hidden="true" />
-            <span class="task-badge">{{ TASK_LABELS[taskOf(msg)?.status ?? ''] ?? taskOf(msg)?.status }}</span>
-            <span class="task-title">智能体任务</span>
-            <span v-if="(taskOf(msg)?.totalSteps ?? 0) > 0" class="task-step">
-              第 {{ taskOf(msg)?.step }}/{{ taskOf(msg)?.totalSteps }} 步
-            </span>
-            <span v-else-if="taskOf(msg)?.status === 'RUNNING'" class="task-step">规划中…</span>
-            <!-- 暂停后可续跑（0.11.0 · A6）：只在这一轮被用户主动停过时出现 -->
-            <button
-              v-if="taskOf(msg)?.status === 'PAUSED'"
-              type="button"
-              class="task-resume"
-              @click="emit('resumeTask', msg)"
-            >
-              继续
-            </button>
-            <!-- 0.12 · 对话页产物入口：这一轮真跑完了才给入口（空任务没有可看的东西） -->
-            <button
-              v-if="taskOf(msg)?.status === 'SUCCEEDED'"
-              type="button"
-              class="task-resume"
-              @click="emit('artifacts', msg)"
-            >
-              产物
-            </button>
+          <div v-if="taskOf(msg)" class="task-panel" :class="taskOf(msg)?.status.toLowerCase()">
+            <header class="task-head">
+              <div class="task-head-left">
+                <span class="task-title">任务清单</span>
+                <span class="task-badge">{{
+                  TASK_LABELS[taskOf(msg)?.status ?? ''] ?? taskOf(msg)?.status
+                }}</span>
+              </div>
+              <div class="task-head-right">
+                <span v-if="(taskOf(msg)?.totalSteps ?? 0) > 0" class="task-step">
+                  第 {{ taskOf(msg)?.step }}/{{ taskOf(msg)?.totalSteps }} 步
+                </span>
+                <span v-else-if="taskOf(msg)?.status === 'RUNNING'" class="task-step">规划中…</span>
+                <button
+                  v-if="taskOf(msg)?.status === 'PAUSED'"
+                  type="button"
+                  class="task-action"
+                  @click="emit('resumeTask', msg)"
+                >
+                  继续
+                </button>
+                <button
+                  v-if="taskOf(msg)?.status === 'SUCCEEDED'"
+                  type="button"
+                  class="task-action"
+                  @click="emit('artifacts', msg)"
+                >
+                  查看产物
+                </button>
+              </div>
+            </header>
+
+            <div class="task-progress" aria-hidden="true">
+              <span class="task-progress-fill" :style="{ width: `${taskPercent(msg)}%` }" />
+            </div>
+
+            <ul v-if="stepsOf(msg).length" class="task-list">
+              <li
+                v-for="step in stepsOf(msg)"
+                :key="step.callId"
+                class="task-item"
+                :class="step.status.toLowerCase()"
+              >
+                <span class="task-check" aria-hidden="true">
+                  <svg
+                    v-if="step.status === 'SUCCEEDED'"
+                    viewBox="0 0 16 16"
+                    width="10"
+                    height="10"
+                  >
+                    <path
+                      d="M2.5 8.5 6.2 12l7.3-8"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span v-else-if="step.status === 'CALLING'" class="task-spinner" />
+                  <span v-else class="task-mark">!</span>
+                </span>
+                <span class="task-item-main">
+                  <span class="task-item-name">{{ step.toolName }}</span>
+                  <span v-if="step.summary" class="task-item-summary">{{ step.summary }}</span>
+                </span>
+                <span class="task-item-meta">
+                  {{ STEP_LABELS[step.status] }}
+                  <span v-if="step.durationMs != null" class="num faint">
+                    · {{ step.durationMs }}ms
+                  </span>
+                </span>
+              </li>
+            </ul>
+
+            <div v-else class="task-planning">
+              <span class="task-spinner" aria-hidden="true" />
+              <span>正在拆解这一步要做什么…</span>
+            </div>
+
+            <footer v-if="taskClosed(msg)" class="task-foot">
+              <span>任务已关闭</span>
+              <span v-if="taskOf(msg)?.status === 'SUCCEEDED'" class="task-complete">
+                全部步骤已完成
+              </span>
+              <span v-else class="task-incomplete">未全部完成，可查看过程后再决定下一步</span>
+            </footer>
           </div>
 
           <!--
             工具调用过程（`0.10.x` · S4）：只让「这一步在发生」可见，不挡正文。
             ★ 过程态不落库，刷新后消失 —— 它不是"历史记录"，这里不做持久化承诺。
           -->
-          <div v-if="stepsOf(msg).length" class="tool-steps">
+          <div v-if="stepsOf(msg).length && !taskOf(msg)" class="tool-steps">
             <div v-for="step in stepsOf(msg)" :key="step.callId" class="tool-step">
               <span class="tool-name">{{ step.toolName }}</span>
               <span class="tool-status" :class="step.status.toLowerCase()">
@@ -343,6 +405,21 @@ const noticeOf = (msg: ChatMessage): string | null =>
 /** 智能体任务进度（`0.11.0` · A5）：同为本地扩展字段，契约里没有 */
 const taskOf = (msg: ChatMessage): TaskProgress | null =>
   (msg as ChatMessage & { task?: TaskProgress }).task ?? null
+
+/** 任务关闭后不再滚动进度：成功 100%，其余按实际步数封顶 99%，不制造“还在跑”的错觉 */
+const taskClosed = (msg: ChatMessage) => {
+  const status = taskOf(msg)?.status
+  return status === 'SUCCEEDED' || status === 'FAILED' || status === 'CANCELLED'
+}
+
+const taskPercent = (msg: ChatMessage) => {
+  const task = taskOf(msg)
+  if (!task) return 0
+  if (task.status === 'SUCCEEDED') return 100
+  if (!task.totalSteps) return task.status === 'RUNNING' ? 8 : 0
+  const value = Math.round((task.step / task.totalSteps) * 100)
+  return taskClosed(msg) ? Math.min(value, 99) : Math.min(value, 100)
+}
 
 /** 任务五态的人话（与 `tk_task.status` 同一套取值） */
 const TASK_LABELS: Record<string, string> = {
@@ -671,78 +748,194 @@ defineExpose({ scrollToBottom, scrollToMessage, scrollToCite })
   max-width: var(--empty-copy-measure);
 }
 
-/* 智能体任务（0.11.0）：一行说清"在做什么、走到第几步"；状态用文字，不靠颜色区分 */
-.task-card {
+/* 智能体任务（0.11.0）：一张可读的清单，而不是一行进度徽标。
+   每个工具步骤是一行，返回即勾上；关闭后按真实结果收尾（成功全勾、失败/取消留空心）。 */
+.task-panel {
   max-width: 860px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.task-head {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-xs);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  font-size: var(--text-2xs);
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
+  background: var(--color-sunken);
 }
-
-/* ★ 状态靠一个 8px 圆点表达，不用彩色左粗条：3px 左条在列表里会与「工具步骤」的竖线
-   混成同一种视觉，而设计规范也把"彩色左/右粗条"列为禁用形状（check_design.py）。 */
-.task-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--color-primary);
+.task-head-left,
+.task-head-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-width: 0;
 }
-
-.task-card.succeeded .task-dot {
-  background: var(--color-ok);
-}
-
-.task-card.paused .task-dot {
-  background: var(--color-warn);
-}
-
-.task-card.failed .task-dot,
-.task-card.cancelled .task-dot {
-  background: var(--color-danger);
-}
-
-.task-badge {
+.task-title {
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-ink);
 }
-
-.task-title {
-  font-weight: 600;
-  color: var(--fg-2);
+.task-badge {
+  padding: 1px var(--space-3xs);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
 }
-
-.task-step {
-  color: var(--fg-3);
+.task-panel.succeeded .task-badge {
+  color: var(--color-ok);
 }
-
-/* 不做进度条：「第 x/y 步」已表达同一件事，1/5 时的窄条反而像一个空槽 */
-
-.task-badge.failed,
-.task-badge.cancelled {
+.task-panel.failed .task-badge,
+.task-panel.cancelled .task-badge {
   color: var(--color-danger);
 }
-
-/* 续跑（0.11.0 · A6）：一个明确的动作，不是一句提示 */
-.task-resume {
-  margin-left: auto;
-  padding: 0 var(--space-2xs);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg-2);
+.task-step {
+  color: var(--color-muted);
   font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.task-action {
+  padding: 0 var(--space-2xs);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-2xs);
+  line-height: 1.6;
   cursor: pointer;
 }
+.task-action:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
 
-.task-resume:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+.task-progress {
+  height: 3px;
+  background: var(--color-rule-2);
+}
+.task-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  transition: width var(--dur-short) var(--ease-out);
+}
+.task-panel.succeeded .task-progress-fill {
+  background: var(--color-ok);
+}
+.task-panel.failed .task-progress-fill,
+.task-panel.cancelled .task-progress-fill {
+  background: var(--color-danger);
+}
+
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2xs) var(--space-sm);
+}
+.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) 0;
+  border-top: 1px dashed var(--color-rule-2);
+}
+.task-item:first-child {
+  border-top: 0;
+}
+.task-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-accent-ink);
+}
+.task-item.succeeded .task-check {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+}
+.task-item.failed .task-check,
+.task-item.denied .task-check,
+.task-item.timeout .task-check,
+.task-item.cancelled .task-check {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+.task-mark {
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1;
+}
+.task-spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-accent-line);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: task-spin 0.8s linear infinite;
+}
+@keyframes task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.task-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.task-item-name {
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.task-item-summary {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.task-item-meta {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.task-planning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+.task-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
+  border-top: 1px solid var(--color-rule-2);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+.task-complete {
+  color: var(--color-ok);
+}
+.task-incomplete {
+  color: var(--color-warn);
 }
 
 /* 工具调用过程（0.10.x）：一行一次调用；状态用文字，不靠颜色区分（色弱也读得懂） */

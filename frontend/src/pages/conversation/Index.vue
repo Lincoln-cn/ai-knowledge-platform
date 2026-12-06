@@ -204,47 +204,106 @@
     <!-- 模型在对话中途提问：回答后同一条 SSE 继续出 delta，不是另起一轮 -->
     <el-dialog
       :model-value="!!pendingQuestion"
-      title="模型需要你确认"
-      width="560px"
+      width="600px"
       append-to-body
       :close-on-click-modal="false"
       :show-close="false"
+      class="ask-dialog"
     >
-      <p class="micro muted ask-hint">
-        选一个选项，或直接写一句。回答后这一轮会继续生成；不回答的话，工具最多等 5 分钟。
-      </p>
-      <section
-        v-for="(q, qi) in pendingQuestion?.questions ?? []"
-        :key="qi"
-        class="ask-question"
-      >
-        <div class="ask-head">{{ q.header || `问题 ${qi + 1}` }}</div>
-        <p class="ask-text">{{ q.question }}</p>
-        <el-radio-group
-          v-if="!q.multiSelect"
-          v-model="questionAnswers[q.question]"
-          class="ask-options"
+      <template #header>
+        <div class="ask-header">
+          <span class="ask-icon" aria-hidden="true">?</span>
+          <div class="ask-heading">
+            <div class="ask-title">模型需要你确认</div>
+            <p class="ask-sub">
+              回答后这一轮继续生成；不回答的话，工具最多等 5 分钟。
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <div class="ask-body">
+        <div v-if="(pendingQuestion?.questions.length ?? 0) > 1" class="ask-progress">
+          共 {{ pendingQuestion?.questions.length }} 个问题，按顺序回答即可
+        </div>
+        <section
+          v-for="(q, qi) in pendingQuestion?.questions ?? []"
+          :key="qi"
+          class="ask-card"
         >
-          <el-radio v-for="o in q.options" :key="o.label" :value="o.label">
-            {{ o.label }}
-            <span v-if="o.description" class="micro faint">{{ o.description }}</span>
-          </el-radio>
-        </el-radio-group>
-        <el-checkbox-group v-else v-model="questionMulti[q.question]" class="ask-options">
-          <el-checkbox v-for="o in q.options" :key="o.label" :value="o.label">
-            {{ o.label }}
-            <span v-if="o.description" class="micro faint">{{ o.description }}</span>
-          </el-checkbox>
-        </el-checkbox-group>
-        <el-input
-          v-model="questionOther[q.question]"
-          size="small"
-          placeholder="也可以直接输入…（优先于上面的选择）"
-        />
-      </section>
+          <div class="ask-card-top">
+            <span class="ask-kicker">{{ q.header || `问题 ${qi + 1}` }}</span>
+            <span v-if="q.multiSelect" class="ask-mode">可多选</span>
+          </div>
+          <p class="ask-text">{{ q.question }}</p>
+
+          <div
+            v-if="q.options.length"
+            class="ask-options"
+            :role="q.multiSelect ? 'group' : 'radiogroup'"
+            :aria-label="q.question"
+          >
+            <button
+              v-for="o in q.options"
+              :key="o.label"
+              type="button"
+              class="ask-option"
+              :class="{ chosen: isChosen(q, o.label) }"
+              :role="q.multiSelect ? 'checkbox' : 'radio'"
+              :aria-checked="isChosen(q, o.label)"
+              @click="chooseOption(q, o.label)"
+            >
+              <span class="ask-check" aria-hidden="true">
+                <svg v-if="isChosen(q, o.label)" viewBox="0 0 16 16" width="11" height="11">
+                  <path
+                    d="M2.5 8.5 6.2 12l7.3-8"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <span class="ask-option-main">
+                <span class="ask-option-label">{{ o.label }}</span>
+                <span v-if="o.description" class="ask-option-desc">{{ o.description }}</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="ask-divider">
+            <span>不满意这些选项？直接写你的想法</span>
+          </div>
+          <el-input
+            v-model="questionOther[q.question]"
+            class="ask-free"
+            type="textarea"
+            :rows="2"
+            resize="none"
+            maxlength="500"
+            show-word-limit
+            placeholder="写你真正想说的；提交时会优先于上面的选择"
+          />
+          <p
+            v-if="
+              questionOther[q.question]?.trim() &&
+              (q.multiSelect ? questionMulti[q.question]?.length : questionAnswers[q.question])
+            "
+            class="ask-free-note"
+          >
+            已填写个人回答，提交时会优先于上面的选择。
+          </p>
+        </section>
+      </div>
+
       <template #footer>
-        <el-button @click="submitQuestion(true)">跳过</el-button>
-        <el-button type="primary" @click="submitQuestion(false)">提交回答</el-button>
+        <div class="ask-footer">
+          <button type="button" class="ask-skip" @click="submitQuestion(true)">跳过这题</button>
+          <el-button type="primary" size="large" @click="submitQuestion(false)">
+            提交回答
+          </el-button>
+        </div>
       </template>
     </el-dialog>
 
@@ -290,6 +349,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { assistantsApi, conversationsApi } from '@/api'
 import type { Assistant } from '@/api/assistants'
 import type { ChatMessage, ConversationArtifact } from '@/api/conversations'
+import type { StreamQuestionItem } from '@/api/stream-types'
 import { useSessionStore } from '@/stores/session'
 import { PERM } from '@/constants/permissions'
 import TopBar from './components/TopBar.vue'
@@ -365,8 +425,26 @@ watch(
   }
 )
 
-async function submitQuestion(skip: boolean) {
-  const question = pendingQuestion.value
+/** 当前选项是否被选中（单选/多选共用一套判断，模板里只关心结果） */
+function isChosen(q: StreamQuestionItem, label: string): boolean {
+  return q.multiSelect
+    ? (questionMulti[q.question] ?? []).includes(label)
+    : questionAnswers[q.question] === label
+}
+
+/** 点选项：单选替换、多选增删；个人输入框独立存在，提交时优先 */
+function chooseOption(q: StreamQuestionItem, label: string) {
+  if (!q.multiSelect) {
+    questionAnswers[q.question] = label
+    return
+  }
+  const current = questionMulti[q.question] ?? []
+  questionMulti[q.question] = current.includes(label)
+    ? current.filter((item) => item !== label)
+    : [...current, label]
+}
+
+async function submitQuestion(skip: boolean) {  const question = pendingQuestion.value
   if (!question) return
   const answers: Record<string, string> = {}
   for (const item of question.questions) {
@@ -1207,33 +1285,176 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-.ask-hint {
-  margin: 0 0 var(--space-sm);
-  line-height: 1.6;
+.ask-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding-right: var(--space-lg);
 }
-.ask-question {
-  padding: var(--space-sm) 0;
-  border-top: 1px solid var(--color-rule-2);
+.ask-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1;
 }
-.ask-question:first-of-type {
-  border-top: 0;
-  padding-top: 0;
+.ask-heading {
+  min-width: 0;
 }
-.ask-head {
-  font-size: var(--text-xs);
+.ask-title {
+  font-size: var(--text-lg);
   font-weight: 600;
   color: var(--color-ink);
+  letter-spacing: 0;
+}
+.ask-sub {
+  margin: var(--space-3xs) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.ask-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.ask-progress {
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+.ask-card {
+  padding: var(--space-sm);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.ask-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.ask-kicker {
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.ask-mode {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
 }
 .ask-text {
-  margin: var(--space-3xs) 0 var(--space-2xs);
+  margin: var(--space-2xs) 0 var(--space-sm);
   color: var(--color-ink);
-  line-height: 1.6;
+  font-size: var(--text-md);
+  line-height: 1.65;
 }
 .ask-options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
-  margin-bottom: var(--space-2xs);
+  gap: var(--space-2xs);
+}
+.ask-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  width: 100%;
+  padding: var(--space-2xs) var(--space-sm);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out);
+}
+.ask-option:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.ask-option.chosen {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.ask-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-accent-ink);
+}
+.ask-option.chosen .ask-check {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+.ask-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ask-option-label {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.ask-option-desc {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+}
+.ask-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: var(--space-sm) 0 var(--space-2xs);
+  color: var(--color-faint);
+  font-size: var(--text-2xs);
+}
+.ask-divider::before,
+.ask-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-rule-2);
+}
+.ask-free-note {
+  margin: var(--space-3xs) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+.ask-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.ask-skip {
+  border: none;
+  background: none;
+  padding: var(--space-3xs) 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.ask-skip:hover {
+  color: var(--color-ink);
 }
 .mount-hint {
   margin: 0 0 var(--space-sm);
