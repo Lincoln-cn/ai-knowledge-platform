@@ -8,6 +8,7 @@
  *            —— 先有 meta 才谈得上「生成中停止」
  *   refs     检索先于生成，引用先到，可边看答案边点引用
  *   delta    逐字增量
+ *   question 向用户提问（用户答完后同一轮继续）
  *   artifact 结构化产物（当前为 suggestions）
  *   done     终态收尾：GENERATED / STOPPED / FAILED
  *   error    失败原因与下一步；之后仍会走 done 收尾
@@ -295,10 +296,31 @@ export interface ChatStreamOptions {
    */
   onTask?: (task: TaskProgress) => void
   /**
+   * 模型在对话中途向用户提问（`0.15.0` · 社区工具 AskUserQuestion）。
+   *
+   * ★ 回答走独立 REST（`answerQuestion`），不是 SSE 回写 —— SSE 是单向的；回答后同一条流继续出
+   *   `delta`，所以页面**不能**因为收到 question 就结束"生成中"。
+   */
+  onQuestion?: (question: StreamQuestion) => void
+  /**
    * 传输层心跳（`: keep-alive` 注释帧）。收到即回调；业务层通常忽略。
    * 有它才谈得上「心跳帧被真的发出」可被观测/断言（见 mock/stream.ts）。
    */
   onHeartbeat?: () => void
+}
+
+/** 模型向用户提出的一个问题（`question` 事件）。 */
+export interface StreamQuestion {
+  questionId: string
+  conversationId: string
+  questions: StreamQuestionItem[]
+}
+
+export interface StreamQuestionItem {
+  header?: string
+  question: string
+  multiSelect: boolean
+  options: { label: string; description?: string }[]
 }
 
 /** 工具调用的过程态：只活在本次流式过程中，不落库（历史回读看不到它） */

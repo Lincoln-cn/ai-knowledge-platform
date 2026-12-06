@@ -42,6 +42,9 @@ public enum EventKind {
    */
   TASK("task"),
 
+  /** 向用户提问（社区工具集 AskUserQuestion）：一条事件带 1–4 个问题，用户答完后工具继续。 */
+  QUESTION("question"),
+
   /** 结构化产物（当前为 suggestions）—— 契约里有，本批不产出（V1.1）。 */
   ARTIFACT("artifact"),
 

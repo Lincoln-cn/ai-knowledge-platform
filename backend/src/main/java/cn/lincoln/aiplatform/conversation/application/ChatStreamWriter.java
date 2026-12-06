@@ -143,6 +143,33 @@ public final class ChatStreamWriter {
         payload.put("step", task.step());
         payload.put("totalSteps", task.totalSteps());
       }
+      case StreamEvent.QuestionEvent question -> {
+        payload.put("questionId", question.questionId());
+        payload.put("conversationId", question.conversationId());
+        payload.put(
+            "questions",
+            question.questions().stream()
+                .map(
+                    item -> {
+                      Map<String, Object> q = new LinkedHashMap<>();
+                      q.put("header", item.header());
+                      q.put("question", item.question());
+                      q.put("multiSelect", item.multiSelect());
+                      q.put(
+                          "options",
+                          item.options().stream()
+                              .map(
+                                  option -> {
+                                    Map<String, Object> o = new LinkedHashMap<>();
+                                    o.put("label", option.label());
+                                    o.put("description", option.description());
+                                    return o;
+                                  })
+                              .toList());
+                      return q;
+                    })
+                .toList());
+      }
       case StreamEvent.StreamDoneEvent done -> {
         payload.put("status", done.status().name());
         payload.put("messageId", done.messageId());

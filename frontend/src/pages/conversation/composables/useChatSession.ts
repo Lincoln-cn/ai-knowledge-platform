@@ -11,6 +11,7 @@ import type {
   RetrievalStage,
   SourceRef,
   StreamHandle,
+  StreamQuestion,
   TaskProgress
 } from '@/api/stream-types'
 import { ApiError } from '@/api/types'
@@ -375,6 +376,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
   const generating = ref(false)
   /** 生成失败时的可读原因与下一步 —— 绝不静默失败 */
   const streamError = ref<{ reason: string; hint?: string } | null>(null)
+  /** 模型中途提出的问题（收到即弹卡片；回答后这条流继续） */
+  const pendingQuestion = ref<StreamQuestion | null>(null)
   /** 还有更早的消息没拉完（长会话截断的出口） */
   const hasEarlier = ref(false)
 
@@ -594,6 +597,7 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     // ★ 新一轮从零开始：上一轮的工具过程态不能跟着走（它是"这一轮发生过什么"）
     assistant.toolProgress = []
 
+    pendingQuestion.value = null
     handle = streamApi.chatStream({
       appId: options.appId,
       conversationId: options.credentialToken ? undefined : conversationId,
@@ -660,6 +664,9 @@ export function useChatSession(options: ChatSessionOptions = {}) {
       // ★ 任务进度（0.11.0 · A5）：同一个 taskId 多条，按最新一条覆盖 —— 进度天然是多次上报的。
       onTask: (task) => {
         assistant.task = { ...task }
+      },
+      onQuestion: (question) => {
+        pendingQuestion.value = question
       },
       onError: (reason, hint) => {
         // 失败必须说话：原因 + 下一步。
@@ -875,6 +882,14 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     msg.feedback = updated.feedback
   }
 
+  /** 回答当前问题；成功后收掉卡片，同一条 SSE 会继续出 delta。 */
+  async function answerPendingQuestion(answers: Record<string, string>): Promise<void> {
+    const current = pendingQuestion.value
+    if (!current) return
+    await conversationsApi.answerQuestion(current.conversationId, current.questionId, answers)
+    pendingQuestion.value = null
+  }
+
   return {
     messages,
     loadingHistory,
@@ -882,6 +897,8 @@ export function useChatSession(options: ChatSessionOptions = {}) {
     loadError,
     generating,
     streamError,
+    pendingQuestion,
+    answerPendingQuestion,
     hasEarlier,
     lastAssistant,
     loadHistory,

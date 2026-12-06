@@ -280,6 +280,23 @@ export const stopMessage = (conversationId: string, messageId: string): Promise<
   })
 
 /**
+ * 回答模型在对话中途提出的问题（`question` 事件的回执）。
+ *
+ * @param answers 键是问题原文，值是用户选择的 label 或自由输入
+ */
+export const answerQuestion = (
+  conversationId: string,
+  questionId: string,
+  answers: Record<string, string>
+): Promise<void> =>
+  request<void>({
+    method: 'POST',
+    url: '/conversations/:conversationId/questions/:questionId',
+    path: { conversationId, questionId },
+    body: { answers }
+  })
+
+/**
  * ★★ 停止生成 —— **公开面（免登录）**的那一条（`#143` 前半，2026-10-16）。
  *
  * <h3>为什么不能复用上面那条 `stopMessage`</h3>

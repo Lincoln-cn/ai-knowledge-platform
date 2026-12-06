@@ -35,6 +35,12 @@ public sealed interface StreamEvent {
    */
   EventKind kind();
 
+  private static void requireText(String value, String field) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(field + " 不能为空");
+    }
+  }
+
   /**
    * 连接建立（契约的 {@code meta} 事件）—— 字段与 {@code StreamMeta} <strong>逐字一致</strong>。
    *
@@ -252,6 +258,45 @@ public sealed interface StreamEvent {
       return EventKind.TASK;
     }
   }
+
+  /**
+   * 向用户提问（{@code question} 事件）。
+   *
+   * <p>它不是终态：问题发出后工具线程阻塞等待，用户回答或超时后同一轮继续生成。
+   *
+   * @param questionId 本次提问的 id（回答时原样带回）
+   * @param conversationId 这条会话
+   * @param questions 1–4 个问题
+   */
+  record QuestionEvent(String questionId, String conversationId, List<Question> questions)
+      implements StreamEvent {
+
+    public QuestionEvent {
+      StreamEvent.requireText(questionId, "questionId");
+      StreamEvent.requireText(conversationId, "conversationId");
+      if (questions == null || questions.isEmpty()) {
+        throw new IllegalArgumentException("question 事件至少要有一个问题");
+      }
+      questions = List.copyOf(questions);
+    }
+
+    @Override
+    public EventKind kind() {
+      return EventKind.QUESTION;
+    }
+  }
+
+  /** 一个问题：单选或多选，选项可为空（空则让用户自由输入）。 */
+  record Question(String header, String question, boolean multiSelect, List<Option> options) {
+
+    public Question {
+      StreamEvent.requireText(question, "question");
+      options = options == null ? List.of() : List.copyOf(options);
+    }
+  }
+
+  /** 问题选项。 */
+  record Option(String label, String description) {}
 
   /**
    * 终态收尾（契约的 {@code done} 事件）—— 字段与 {@code StreamDone} <strong>逐字一致</strong>。

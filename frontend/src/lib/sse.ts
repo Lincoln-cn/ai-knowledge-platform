@@ -2,6 +2,7 @@ import { API_PREFIX } from '@/config/env'
 import { refreshAccessToken } from '@/lib/http'
 import { clearTokens, getToken } from '@/lib/token'
 import type {
+  StreamQuestion,
   Artifact,
   ChatStreamOptions,
   RetrievalStage,
@@ -116,6 +117,9 @@ function emit(
       break
     case 'tool_result':
       options.onToolResult?.(payload as unknown as ToolResultProgress)
+      break
+    case 'question':
+      options.onQuestion?.(payload as unknown as StreamQuestion)
       break
     case 'task':
       // `0.11.0` · A5：智能体任务进度。过程态，不参与终态判定。

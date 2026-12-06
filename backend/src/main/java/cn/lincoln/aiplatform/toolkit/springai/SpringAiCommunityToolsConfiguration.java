@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.agent.tools.AskUserQuestionTool;
 import org.springaicommunity.agent.tools.AutoMemoryTools;
 import org.springaicommunity.agent.tools.BraveWebSearchTool;
 import org.springaicommunity.agent.tools.FileSystemTools;
@@ -54,7 +55,8 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.skills-enabled:false}") boolean skillsEnabled,
       @Value("${app.toolkit.community.skills-dirs:}") String skillsDirs,
       ChatClient.Builder chatClientBuilder,
-      ToolCallbackResolver toolCallbackResolver) {
+      ToolCallbackResolver toolCallbackResolver,
+      AskQuestionBridge askQuestionBridge) {
     List<ToolExecutor> executors = new ArrayList<>();
 
     // ★ 文件工具必须按会话缓存：Write/Edit 依赖实例记住 Read 过哪些文件，每次新建会让
@@ -113,6 +115,29 @@ public class SpringAiCommunityToolsConfiguration {
                           .todoEventHandler(list -> log.debug("待办清单已更新：{} 项", list.todos().size()))
                           .build());
             }));
+
+    AskUserQuestionTool.QuestionHandler questionHandler =
+        questions ->
+            askQuestionBridge.ask(
+                questions.stream()
+                    .map(
+                        q ->
+                            new AskQuestionBridge.Question(
+                                q.header(),
+                                q.question(),
+                                Boolean.TRUE.equals(q.multiSelect()),
+                                q.options() == null
+                                    ? java.util.List.of()
+                                    : q.options().stream()
+                                        .map(
+                                            o ->
+                                                new AskQuestionBridge.Option(
+                                                    o.label(), o.description()))
+                                        .toList()))
+                    .toList());
+    executors.addAll(
+        SpringAiToolAdapter.adaptAll(
+            () -> AskUserQuestionTool.builder().questionHandler(questionHandler).build()));
 
     if (skillsEnabled) {
       List<String> dirs = parseHosts(skillsDirs);

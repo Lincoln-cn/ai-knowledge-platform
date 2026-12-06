@@ -201,6 +201,53 @@
       </template>
     </el-dialog>
 
+    <!-- 模型在对话中途提问：回答后同一条 SSE 继续出 delta，不是另起一轮 -->
+    <el-dialog
+      :model-value="!!chat.pendingQuestion"
+      title="模型需要你确认"
+      width="560px"
+      append-to-body
+      :close-on-click-modal="false"
+      :show-close="false"
+    >
+      <p class="micro muted ask-hint">
+        选一个选项，或直接写一句。回答后这一轮会继续生成；不回答的话，工具最多等 5 分钟。
+      </p>
+      <section
+        v-for="(q, qi) in pendingQuestion?.questions ?? []"
+        :key="qi"
+        class="ask-question"
+      >
+        <div class="ask-head">{{ q.header || `问题 ${qi + 1}` }}</div>
+        <p class="ask-text">{{ q.question }}</p>
+        <el-radio-group
+          v-if="!q.multiSelect"
+          v-model="questionAnswers[q.question]"
+          class="ask-options"
+        >
+          <el-radio v-for="o in q.options" :key="o.label" :value="o.label">
+            {{ o.label }}
+            <span v-if="o.description" class="micro faint">{{ o.description }}</span>
+          </el-radio>
+        </el-radio-group>
+        <el-checkbox-group v-else v-model="questionMulti[q.question]" class="ask-options">
+          <el-checkbox v-for="o in q.options" :key="o.label" :value="o.label">
+            {{ o.label }}
+            <span v-if="o.description" class="micro faint">{{ o.description }}</span>
+          </el-checkbox>
+        </el-checkbox-group>
+        <el-input
+          v-model="questionOther[q.question]"
+          size="small"
+          placeholder="也可以直接输入…（优先于上面的选择）"
+        />
+      </section>
+      <template #footer>
+        <el-button @click="submitQuestion(true)">跳过</el-button>
+        <el-button type="primary" @click="submitQuestion(false)">提交回答</el-button>
+      </template>
+    </el-dialog>
+
     <!--
       会话评分（契约 `POST /conversations/{id}/feedback`）。
       ★ 这个入口以前不存在：契约与后端都在，页面零调用 —— S3 的「评分」因此在界面上不可达。
@@ -237,7 +284,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { assistantsApi, conversationsApi } from '@/api'
@@ -284,6 +331,7 @@ const chat = useChatSession({
   appId: appId.value || undefined,
   thinking
 })
+const pendingQuestion = chat.pendingQuestion
 
 const activeConversation = ref<ConversationEx | null>(null)
 const appBrief = ref<AppBrief | null>(null)
@@ -298,6 +346,51 @@ const rateOpen = ref(false)
 const rateScore = ref(5)
 const rateComment = ref('')
 const rating = ref(false)
+const questionAnswers = reactive<Record<string, string>>({})
+const questionMulti = reactive<Record<string, string[]>>({})
+const questionOther = reactive<Record<string, string>>({})
+
+watch(
+  () => pendingQuestion.value,
+  (question) => {
+    if (!question) return
+    for (const key of Object.keys(questionAnswers)) delete questionAnswers[key]
+    for (const key of Object.keys(questionMulti)) delete questionMulti[key]
+    for (const key of Object.keys(questionOther)) delete questionOther[key]
+    for (const item of question.questions) {
+      questionAnswers[item.question] = ''
+      questionMulti[item.question] = []
+      questionOther[item.question] = ''
+    }
+  }
+)
+
+async function submitQuestion(skip: boolean) {
+  const question = pendingQuestion.value
+  if (!question) return
+  const answers: Record<string, string> = {}
+  for (const item of question.questions) {
+    if (skip) {
+      answers[item.question] = '用户跳过了这个问题（没有回答）'
+      continue
+    }
+    const free = questionOther[item.question]?.trim()
+    const picked = item.multiSelect
+      ? (questionMulti[item.question] ?? []).join('、')
+      : (questionAnswers[item.question] ?? '')
+    const answer = free || picked
+    if (!answer) {
+      ElMessage.warning('每个问题都要选一个或写一句')
+      return
+    }
+    answers[item.question] = answer
+  }
+  try {
+    await chat.answerPendingQuestion(answers)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '回答没送出去')
+  }
+}
 const msgListRef = ref<InstanceType<typeof MessageList>>()
 const composerRef = ref<InstanceType<typeof Composer>>()
 
@@ -1114,6 +1207,34 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
+.ask-hint {
+  margin: 0 0 var(--space-sm);
+  line-height: 1.6;
+}
+.ask-question {
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--color-rule-2);
+}
+.ask-question:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.ask-head {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.ask-text {
+  margin: var(--space-3xs) 0 var(--space-2xs);
+  color: var(--color-ink);
+  line-height: 1.6;
+}
+.ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  margin-bottom: var(--space-2xs);
+}
 .mount-hint {
   margin: 0 0 var(--space-sm);
   line-height: 1.6;

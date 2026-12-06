@@ -192,12 +192,20 @@ public class ChatService {
    */
   private ChatPolicyResolver policyResolver;
 
+  /** 提问桥（社区工具集 AskUserQuestion）；单测不装配时为 null，工具会走「没有界面」兜底。 */
+  private AskQuestionService askQuestionService;
+
   /**
    * @param resolver 解析器（可空 = 不加系统提示词，测试环境即如此）
    */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setPolicyResolver(ChatPolicyResolver resolver) {
     this.policyResolver = resolver;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setAskQuestionService(AskQuestionService service) {
+    this.askQuestionService = service;
   }
 
   /**
@@ -1663,6 +1671,9 @@ public class ChatService {
     int steps = resumeSteps;
     int toolCalls = resumeToolCalls;
     ChatPort.Completion usage = null;
+    if (askQuestionService != null) {
+      askQuestionService.open(run.sink);
+    }
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
           resume == null
@@ -1729,6 +1740,9 @@ public class ChatService {
       error = unexpected.getMessage();
       log.warn("智能体循环异常（按上游失败收尾）", unexpected);
     } finally {
+      if (askQuestionService != null) {
+        askQuestionService.close();
+      }
       int totalSteps = plan.isBlank() ? 0 : plan.split("\n").length;
       // ★ 终态帧先发、再落库：前端卡片与 tk_task 用同一组取值，方便用户拿 taskId 去查审计。
       //   发不出去只说明连接断了 —— 任务终态仍要落库，否则库里会留下一条永远 RUNNING 的任务。
