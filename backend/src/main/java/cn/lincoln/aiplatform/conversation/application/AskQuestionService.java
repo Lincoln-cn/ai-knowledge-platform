@@ -11,6 +11,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -24,6 +26,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AskQuestionService implements AskQuestionBridge {
+
+  private static final Logger log = LoggerFactory.getLogger(AskQuestionService.class);
 
   private static final Duration WAIT = Duration.ofMinutes(5);
 
@@ -49,7 +53,7 @@ public class AskQuestionService implements AskQuestionBridge {
     UUID conversationId = held.conversationId();
     UUID id = UUID.randomUUID();
     CompletableFuture<Map<String, String>> future = new CompletableFuture<>();
-    pending.put(id, new Pending(conversationId, future));
+    pending.put(id, new Pending(conversationId, future, System.nanoTime()));
     out.onEvent(
         new StreamEvent.QuestionEvent(
             id.toString(),
@@ -59,6 +63,11 @@ public class AskQuestionService implements AskQuestionBridge {
       return future.get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
     } catch (TimeoutException e) {
       pending.remove(id);
+      log.warn(
+          "AskUserQuestion 等待超时：conversationId={} questionId={} 等待={}s",
+          conversationId,
+          id,
+          WAIT.toSeconds());
       return unanswered(questions, "用户没有回答（超时）");
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -77,6 +86,12 @@ public class AskQuestionService implements AskQuestionBridge {
       return false;
     }
     pending.remove(questionId);
+    long waitedMs = (System.nanoTime() - waiting.startedAt()) / 1_000_000;
+    log.debug(
+        "AskUserQuestion 已收到回答：conversationId={} questionId={} 等待={}ms",
+        conversationId,
+        questionId,
+        waitedMs);
     return waiting.future().complete(answers == null ? Map.of() : answers);
   }
 
@@ -99,5 +114,6 @@ public class AskQuestionService implements AskQuestionBridge {
 
   private record Context(UUID conversationId, ChatService.EventSink sink) {}
 
-  private record Pending(UUID conversationId, CompletableFuture<Map<String, String>> future) {}
+  private record Pending(
+      UUID conversationId, CompletableFuture<Map<String, String>> future, long startedAt) {}
 }

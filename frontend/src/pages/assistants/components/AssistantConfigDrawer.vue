@@ -298,6 +298,7 @@
                 promptTools.length ? '（提示词带入的仍生效）' : ''
               }}。
               工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
+              Task 子代理是单轮、只读、不调工具；AskUserQuestion 会停下来等用户回答。
             </div>
           </div>
         </el-form-item>
