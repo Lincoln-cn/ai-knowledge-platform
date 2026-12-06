@@ -7,6 +7,49 @@
 
 ---
 
+## 0.15.0 · 工具来源统一：社区工具、会话工作区与可回答的提问（2026-12-06）
+
+> 本版把 `0.14.0`（配置模型收口 / B1 产物保留 / B2 跨任务挂载）、`0.14.1`（个人知识库）与
+> `0.15.0`（A5 工具来源统一）三个批次合并发布；仓库里没有对应的 0.14.x tag，不补假 tag。
+
+### 这一版能做什么
+
+- **配置抽屉按类型分区**：身份 / 角色与提示词 / 知识 / 工具 / 任务执行 / 输出。SIMPLE 不显示工具与任务预算，
+  AGENT 的检索参数收进「高级」且默认关闭；发布校验改为「角色设定或提示词至少有一个」，不再逼着用户两边都填。
+- **多提示词是运行时拼接**：按「类型 → 名称」稳定排序后拼在角色设定之前，角色设定最后且冲突时它赢；
+  抽屉里可以直接展开看实际拼接顺序，选提示词不再把正文抄进角色设定。
+- **应用级任务预算**：AGENT 可单独配最大步数 / 工具往返轮数 / 单轮工具调用数（关闭 = 跟随部署默认）。
+  任务总超时仍由部署参数控制，没有开放应用级覆盖（见 `#396`）。
+- **个人知识库**：知识库页「我的知识库」独立入口，只问名称；仅自己可见，不进共享列表；
+  分类、密级上限与向量模型取平台默认。
+- **产物保留与跨任务挂载**：删除任务不删产物（`task_id` 置空）；聊天可显式挂载本会话历史产物，
+  旧客户端不传 `mountedArtifactIds` 时保留原来的“自动带上一轮文件名”。
+- **工具来源统一**：`@Tool` 经 `SpringAiToolAdapter` 适配成平台 `ToolExecutor`；echo / slow / python / graph_neighbors
+  已迁移；社区 `TodoWrite` / `Read` / `Write` / `Edit` / `Grep` / `Glob` 默认装配，`Bash` / `WebFetch` / `WebSearch`
+  （出站白名单）/ `Skills` / `Memory*` 走显式开关；文件工具按会话工作区隔离。
+- **AskUserQuestion 端到端**：模型提问走 SSE `question` 事件，对话页原地弹窗，回答经
+  `POST /conversations/{id}/questions/{qid}` 回执，同一轮继续。
+- **Task 单轮子代理**：`Task` / `TaskOutput` 可接（`app.toolkit.community.task-enabled=true`），子代理
+  继承应用当前模型；它只做一次独立模型请求、只读归纳、不调工具，**不是**多轮带工具的子代理。
+
+### 取舍
+
+- **Task 先做单轮**：多轮带工具的子代理需要子代理自己的工具循环与权限边界，硬接一个“假多轮”比不接更糟；
+  当前如实标注为单轮。
+- **工具迁移不改 `ToolLoop`**：适配器只负责 `@Tool` → `ToolSpec`/`InvocationResult`，超时、取消、五态语义留在原地。
+- **Ask 的问题不落库**：当前是内存态 + 5 分钟超时，刷新/重启后未回答的问题不会恢复。
+- **总超时仍未实现**：`ToolLoop` 的 timeout 只是每次模型调用；任务级 deadline 见 `#396`。
+
+### 验证
+
+- 后端：`PromptToolBindingHttpTest` 1/1；`KnowledgeBaseManagementTest`（个人库）1/1；`AskQuestionServiceTest` 1/1；
+  `ChatStreamHttpTest` 11/11；`SpringAiCommunityToolsTest`、`SpringAiToolAdapterTest`、`PromptSubagentTest` 通过；
+  `MigrationIntegrationTest` 5/5；`ToolRegistryContractTest`、`ModuleBoundaryTest` 通过。
+- 前端：`npm run typecheck` 0 错；`npm run build` 通过；`npm test` 89 pass。
+- 真栈 E2E（2026-12-06）：Ask 弹窗 → 提交 → `tool_result 已返回`；Task `RUNNING` → `SUCCEEDED`。
+- 静态闸门：`check_design.py` 活代码违规 0；`check_mock_endpoints.py` 跳过 45 与基线一致；
+  `check_pending_endpoints.py` 后端台账 0。
+
 ## 0.13.2 · 工具可以成包选，角色提示词也能带工具（2026-12-05）
 
 ### 这一版能做什么
