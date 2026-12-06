@@ -1674,6 +1674,8 @@ public class ChatService {
     if (askQuestionService != null) {
       askQuestionService.open(turn.conversationId(), run.sink);
     }
+    // ★ 子代理（Task）必须继承应用这一轮选的模型；只放在线程上下文里，别让它跟全局默认走。
+    cn.lincoln.aiplatform.toolkit.ToolCallContext.setModelId(turn.modelId());
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
           resume == null
@@ -1740,6 +1742,7 @@ public class ChatService {
       error = unexpected.getMessage();
       log.warn("智能体循环异常（按上游失败收尾）", unexpected);
     } finally {
+      cn.lincoln.aiplatform.toolkit.ToolCallContext.clear();
       if (askQuestionService != null) {
         askQuestionService.close();
       }

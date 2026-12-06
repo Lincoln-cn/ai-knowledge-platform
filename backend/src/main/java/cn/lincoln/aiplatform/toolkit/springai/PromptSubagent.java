@@ -1,5 +1,7 @@
 package cn.lincoln.aiplatform.toolkit.springai;
 
+import cn.lincoln.aiplatform.platform.model.SubagentChatPort;
+import cn.lincoln.aiplatform.toolkit.ToolCallContext;
 import java.util.Map;
 import org.springaicommunity.agent.common.task.subagent.SubagentDefinition;
 import org.springaicommunity.agent.common.task.subagent.SubagentExecutor;
@@ -21,9 +23,11 @@ public final class PromptSubagent {
 
   private PromptSubagent() {}
 
-  public static SubagentType type(ChatClient.Builder chatClientBuilder) {
+  public static SubagentType type(
+      SubagentChatPort subagentChat, ChatClient.Builder chatClientBuilder) {
     SubagentDefinition definition = new Definition();
-    return new SubagentType(new Resolver(definition), new Executor(chatClientBuilder));
+    return new SubagentType(
+        new Resolver(definition), new Executor(subagentChat, chatClientBuilder));
   }
 
   /**
@@ -72,7 +76,8 @@ public final class PromptSubagent {
     }
   }
 
-  private record Executor(ChatClient.Builder chatClientBuilder) implements SubagentExecutor {
+  private record Executor(SubagentChatPort subagentChat, ChatClient.Builder chatClientBuilder)
+      implements SubagentExecutor {
 
     @Override
     public String getKind() {
@@ -84,7 +89,14 @@ public final class PromptSubagent {
       String system =
           "你是「" + definition.getName() + "」。" + definition.getDescription() + " 只输出结论与依据，不要假装调用工具。";
       String prompt = call.prompt() == null ? "" : call.prompt();
-      String text = chatClientBuilder.build().prompt().system(system).user(prompt).call().content();
+      // ★ 优先用这一轮对话实际选中的模型；没有模型上下文时才回退到全局 ChatClient。
+      java.util.UUID modelId = ToolCallContext.modelId();
+      String text;
+      if (subagentChat != null && modelId != null) {
+        text = subagentChat.complete(modelId, system, prompt);
+      } else {
+        text = chatClientBuilder.build().prompt().system(system).user(prompt).call().content();
+      }
       return text == null || text.isBlank() ? "（子代理没有返回内容）" : text;
     }
   }

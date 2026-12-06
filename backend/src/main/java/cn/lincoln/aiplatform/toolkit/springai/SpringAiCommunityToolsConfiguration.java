@@ -1,6 +1,7 @@
 package cn.lincoln.aiplatform.toolkit.springai;
 
 import cn.lincoln.aiplatform.platform.ask.AskQuestionBridge;
+import cn.lincoln.aiplatform.platform.model.SubagentChatPort;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -61,6 +62,7 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.skills-enabled:false}") boolean skillsEnabled,
       @Value("${app.toolkit.community.skills-dirs:}") String skillsDirs,
       ChatClient.Builder chatClientBuilder,
+      SubagentChatPort subagentChat,
       ToolCallbackResolver toolCallbackResolver,
       AskQuestionBridge askQuestionBridge) {
     List<ToolExecutor> executors = new ArrayList<>();
@@ -179,7 +181,7 @@ public class SpringAiCommunityToolsConfiguration {
           SpringAiToolAdapter.adaptCallbacks(
               List.of(
                   TaskTool.builder()
-                      .subagentTypes(PromptSubagent.type(chatClientBuilder))
+                      .subagentTypes(PromptSubagent.type(subagentChat, chatClientBuilder))
                       .subagentReferences(PromptSubagent.reference())
                       .taskRepository(taskRepository)
                       .build(),

@@ -10,6 +10,7 @@ import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.model.ChatMessage;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
 import cn.lincoln.aiplatform.platform.model.LoopReply;
+import cn.lincoln.aiplatform.platform.model.SubagentChatPort;
 import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import java.time.Duration;
 import java.util.List;
@@ -43,7 +44,7 @@ import org.springframework.stereotype.Component;
  * 官方转换器已经在做围栏/前后废话的处理，自研一份只会多一处要维护的猜测；这里只把"转换失败"统一成一次可读的调用失败。
  */
 @Component
-public class ChatModelAdapter implements ChatPort {
+public class ChatModelAdapter implements ChatPort, SubagentChatPort {
 
   private final ModelRepository models;
   private final ModelUpstreamResolver upstream;
@@ -172,6 +173,18 @@ public class ChatModelAdapter implements ChatPort {
     } catch (UpstreamGateway.UpstreamUnreachableException e) {
       throw upstreamFailure(e);
     }
+  }
+
+  /**
+   * 子代理补全：用应用这一轮实际选中的模型，而不是部署级默认模型。
+   *
+   * <p>为什么把 system 拼进 user：本项目的 {@link ChatMessage.Role} 只有 USER / ASSISTANT / TOOL 三种，没有 SYSTEM ——
+   * 为了子代理这一条路去改上游消息形状，风险大于收益。这里用清晰的分隔保留“指令在前、任务在后”的边界。
+   */
+  @Override
+  public String complete(UUID modelId, String system, String user) {
+    String prompt = (system == null ? "" : system) + "\n\n---\n\n" + (user == null ? "" : user);
+    return completeConversation(modelId, List.of(ChatMessage.user(prompt)), Duration.ofMinutes(2));
   }
 
   /**
