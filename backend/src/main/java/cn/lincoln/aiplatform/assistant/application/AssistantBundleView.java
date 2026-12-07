@@ -45,7 +45,8 @@ public record AssistantBundleView(
       /** AGENT 任务预算；null = 跟随部署默认（0.14.0 A3）。 */
       Integer agentMaxSteps,
       Integer agentMaxToolRounds,
-      Integer agentMaxCallsPerRound) {}
+      Integer agentMaxCallsPerRound,
+      Integer agentMaxTotalSeconds) {}
 
   /**
    * 一条依赖。

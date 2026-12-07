@@ -103,11 +103,15 @@ public class AppBindingAdapter implements AppBindingPort {
   private static AppBinding.AgentBudget budgetOf(Assistant app) {
     if (app.agentMaxSteps() == null
         && app.agentMaxToolRounds() == null
-        && app.agentMaxCallsPerRound() == null) {
+        && app.agentMaxCallsPerRound() == null
+        && app.agentMaxTotalSeconds() == null) {
       return null;
     }
     return new AppBinding.AgentBudget(
-        app.agentMaxSteps(), app.agentMaxToolRounds(), app.agentMaxCallsPerRound());
+        app.agentMaxSteps(),
+        app.agentMaxToolRounds(),
+        app.agentMaxCallsPerRound(),
+        app.agentMaxTotalSeconds());
   }
 
   /**

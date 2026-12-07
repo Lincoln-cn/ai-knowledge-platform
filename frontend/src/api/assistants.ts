@@ -47,6 +47,7 @@ export interface Assistant {
   agentMaxSteps?: number | null
   agentMaxToolRounds?: number | null
   agentMaxCallsPerRound?: number | null
+  agentMaxTotalSeconds?: number | null
   retrieval: RetrievalParams
   /** 是否开启多轮上下文 */
   multiTurn: boolean
@@ -159,6 +160,7 @@ export interface UpsertAssistantBody {
   agentMaxSteps?: number | null
   agentMaxToolRounds?: number | null
   agentMaxCallsPerRound?: number | null
+  agentMaxTotalSeconds?: number | null
 }
 
 /** 发布前校验项。任一项不通过则不允许发布（AS-I2~I5） */

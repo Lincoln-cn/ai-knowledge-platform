@@ -73,7 +73,7 @@
       同一屏用两套形状说同一件事，只会让"该看哪里"变得含糊。
       ★ 数据从会话侧派生，不新增接口：会话本来就是按最近更新倒序的。
     -->
-    <div class="cols">
+    <div :class="['cols', { solo: !consumer && !apps.length }]">
       <!-- 消费者左栏：最近在用 + 我的对话 + 我提的反馈；建设者/运营：常用应用 -->
       <template v-if="consumer">
         <div class="consumer-main">
@@ -139,7 +139,7 @@
         </div>
       </template>
       <template v-else>
-        <section class="panel">
+        <section v-if="apps.length" class="panel">
           <div class="panel-head">
             <h2 class="h2">常用应用</h2>
             <router-link v-if="canReach(router, '/assistants')" to="/assistants" class="link">全部应用</router-link>
@@ -570,6 +570,11 @@ const fmtMs = (n: number | null | undefined) => (n == null ? '—' : `${n.toLoca
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: var(--space-md);
   align-items: start;
+}
+/* 建设者还没有任何使用记录时，左栏只剩一张空卡 —— 让「从这里开始」独占一行，
+   等有数据再把两栏拉开（0.16.0 E3：首页密度收口，不展示没有读数的空壳）。 */
+.cols.solo {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* 消费者左栏：两块纵向排列 */

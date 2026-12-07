@@ -90,7 +90,11 @@ public interface AppBindingPort {
       AgentBudget agentBudget) {
 
     /** 应用级任务预算；每一格都可为 {@code null}（跟随该格的部署默认）。 */
-    public record AgentBudget(Integer maxSteps, Integer maxToolRounds, Integer maxCallsPerRound) {}
+    public record AgentBudget(
+        Integer maxSteps,
+        Integer maxToolRounds,
+        Integer maxCallsPerRound,
+        Integer maxTotalSeconds) {}
 
     /**
      * 不带应用类型的构造（只服务"通用问答 / 测试夹具"）。

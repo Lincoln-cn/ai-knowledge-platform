@@ -53,6 +53,7 @@ class AgentLoopTest {
             null,
             List.<UUID>of(),
             Duration.ofSeconds(5),
+            null,
             8,
             ToolLoop.Listener.noop(),
             () -> false);
@@ -86,6 +87,7 @@ class AgentLoopTest {
                 null,
                 List.<UUID>of(),
                 Duration.ofSeconds(5),
+                null,
                 8,
                 ToolLoop.Listener.noop(),
                 () -> false);
@@ -114,6 +116,7 @@ class AgentLoopTest {
                 null,
                 List.<UUID>of(),
                 Duration.ofSeconds(5),
+                null,
                 8,
                 ToolLoop.Listener.noop(),
                 () -> false);
@@ -122,10 +125,40 @@ class AgentLoopTest {
     assertThat(result.loop().text()).isEqualTo("完成。");
   }
 
+  @Test
+  void totalTimeoutStopsTheTaskAndSaysWhy() {
+    FakeChat chat = new FakeChat();
+    chat.delayMillis = 80;
+    chat.textReplies.add("1. 慢慢做");
+    chat.textReplies.add("本不该走到这里");
+
+    AgentLoop.Result result =
+        new AgentLoop(chat, new ToolLoop(chat, new FakeRegistry()))
+            .run(
+                MODEL,
+                "慢任务",
+                List.of(),
+                List.of(ECHO),
+                null,
+                USER,
+                ClassificationLevel.PUBLIC,
+                null,
+                List.<UUID>of(),
+                Duration.ofSeconds(5),
+                Duration.ofMillis(40),
+                8,
+                ToolLoop.Listener.noop(),
+                () -> false);
+
+    assertThat(result.loop().text()).contains("任务已超过总时长").contains("1 秒");
+    assertThat(result.loop().steps()).isEmpty();
+  }
+
   /** 按顺序吐出预设回复的假模型。 */
   private static final class FakeChat implements ChatPort {
     private final Deque<String> textReplies = new ArrayDeque<>();
     private final List<List<ChatMessage>> seen = new ArrayList<>();
+    private long delayMillis;
 
     @Override
     public Optional<UUID> pickChatModel() {
@@ -146,6 +179,13 @@ class AgentLoopTest {
     public LoopReply complete(
         UUID modelId, List<ChatMessage> messages, List<ToolSpec> tools, Duration timeout) {
       seen.add(List.copyOf(messages));
+      if (delayMillis > 0) {
+        try {
+          Thread.sleep(delayMillis);
+        } catch (InterruptedException ex) {
+          Thread.currentThread().interrupt();
+        }
+      }
       String text = textReplies.isEmpty() ? "" : textReplies.poll();
       return LoopReply.text(text, ChatPort.Completion.withoutUsage(text));
     }

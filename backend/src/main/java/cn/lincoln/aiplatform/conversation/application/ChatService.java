@@ -151,6 +151,11 @@ public class ChatService {
   @org.springframework.beans.factory.annotation.Value("${app.toolkit.agent.max-steps:8}")
   private int agentMaxSteps = 8;
 
+  /** 智能体一轮任务的总时长上限（秒）：可按部署调，默认 300；应用可覆盖（0.16.0 A3）。 */
+  @org.springframework.beans.factory.annotation.Value(
+      "${app.toolkit.agent.total-timeout-seconds:300}")
+  private int agentTotalTimeoutSeconds = 300;
+
   /** 候选过采样倍数 —— 过滤（去重 / 缺展示信息）会砍掉几条，按 1× 取会"少给"引用。 */
   private static final int RETRIEVAL_OVERFETCH = 3;
 
@@ -1494,6 +1499,16 @@ public class ChatService {
     return agentMaxSteps;
   }
 
+  /** 这一轮生效的任务总时长：应用配置覆盖部署默认；非 AGENT 不读（0.16.0 A3）。 */
+  private Duration effectiveAgentTotalTimeout(ChatTurnWriter.PreparedTurn turn) {
+    if (turn.agent()
+        && turn.agentBudget() != null
+        && turn.agentBudget().maxTotalSeconds() != null) {
+      return Duration.ofSeconds(turn.agentBudget().maxTotalSeconds());
+    }
+    return Duration.ofSeconds(agentTotalTimeoutSeconds);
+  }
+
   /**
    * 按这一轮的预算构造工具循环（0.14.0 A3）。
    *
@@ -1727,6 +1742,7 @@ public class ChatService {
                   turn.conversationId(),
                   turn.kbIds(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
+                  effectiveAgentTotalTimeout(turn),
                   effectiveAgentSteps(turn),
                   listener,
                   () -> stopSignal.isRequested(run.messageId))
@@ -1742,6 +1758,8 @@ public class ChatService {
                   turn.conversationId(),
                   turn.kbIds(),
                   Duration.ofMillis(properties.idleTimeoutMs()),
+                  effectiveAgentTotalTimeout(turn),
+                  effectiveAgentSteps(turn),
                   listener,
                   () -> stopSignal.isRequested(run.messageId));
       plan = result.plan();

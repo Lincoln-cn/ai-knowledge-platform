@@ -93,10 +93,16 @@ public final class AgentLoop {
       UUID conversationId,
       List<UUID> kbIds,
       Duration timeout,
+      Duration totalTimeout,
       int maxSteps,
       ToolLoop.Listener listener,
       BooleanSupplier stopRequested) {
-    String plan = stopRequested.getAsBoolean() ? "" : planOf(modelId, goal, timeout, maxSteps);
+    long deadline = deadlineOf(totalTimeout);
+    java.util.concurrent.atomic.AtomicBoolean timedOut =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    BooleanSupplier effectiveStop = deadlineStop(stopRequested, deadline, timedOut);
+    Duration callTimeout = remainingTimeout(timeout, deadline);
+    String plan = effectiveStop.getAsBoolean() ? "" : planOf(modelId, goal, callTimeout, maxSteps);
 
     List<ChatMessage> messages = new ArrayList<>();
     messages.add(ChatMessage.user(AGENT_PROMPT.formatted(plan.isBlank() ? "（空）" : plan)));
@@ -115,10 +121,10 @@ public final class AgentLoop {
             clearance,
             conversationId,
             kbIds,
-            timeout,
+            callTimeout,
             listener,
-            stopRequested);
-    return new Result(plan, loop);
+            effectiveStop);
+    return new Result(plan, timedOutResult(loop, timedOut, totalTimeout));
   }
 
   /**
@@ -144,8 +150,15 @@ public final class AgentLoop {
       UUID conversationId,
       List<UUID> kbIds,
       Duration timeout,
+      Duration totalTimeout,
+      int maxSteps,
       ToolLoop.Listener listener,
       BooleanSupplier stopRequested) {
+    long deadline = deadlineOf(totalTimeout);
+    java.util.concurrent.atomic.AtomicBoolean timedOut =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    BooleanSupplier effectiveStop = deadlineStop(stopRequested, deadline, timedOut);
+    Duration callTimeout = remainingTimeout(timeout, deadline);
     List<ChatMessage> messages = new ArrayList<>();
     messages.add(ChatMessage.user(RESUME_PROMPT.formatted(plan.isBlank() ? "（空）" : plan)));
     if (history != null) {
@@ -163,10 +176,10 @@ public final class AgentLoop {
             clearance,
             conversationId,
             kbIds,
-            timeout,
+            callTimeout,
             listener,
-            stopRequested);
-    return new Result(plan, loop);
+            effectiveStop);
+    return new Result(plan, timedOutResult(loop, timedOut, totalTimeout));
   }
 
   /** 拆计划；任何失败（模型不可用、超时、格式不对）都返回空串，调用方按"没有计划"继续。 */
@@ -213,6 +226,57 @@ public final class AgentLoop {
       }
     }
     return sb.toString();
+  }
+
+  private static long deadlineOf(Duration totalTimeout) {
+    if (totalTimeout == null || totalTimeout.isZero() || totalTimeout.isNegative()) {
+      return Long.MAX_VALUE;
+    }
+    return System.nanoTime() + totalTimeout.toNanos();
+  }
+
+  private static BooleanSupplier deadlineStop(
+      BooleanSupplier stopRequested,
+      long deadline,
+      java.util.concurrent.atomic.AtomicBoolean timedOut) {
+    return () -> {
+      if (stopRequested.getAsBoolean()) {
+        return true;
+      }
+      if (deadline != Long.MAX_VALUE && System.nanoTime() - deadline >= 0) {
+        timedOut.set(true);
+        return true;
+      }
+      return false;
+    };
+  }
+
+  private static Duration remainingTimeout(Duration timeout, long deadline) {
+    if (deadline == Long.MAX_VALUE) {
+      return timeout;
+    }
+    long remaining = deadline - System.nanoTime();
+    if (remaining <= 0) {
+      return Duration.ofMillis(1);
+    }
+    Duration left = Duration.ofNanos(remaining);
+    return left.compareTo(timeout) < 0 ? left : timeout;
+  }
+
+  private static ToolLoop.Result timedOutResult(
+      ToolLoop.Result loop,
+      java.util.concurrent.atomic.AtomicBoolean timedOut,
+      Duration totalTimeout) {
+    if (!timedOut.get()) {
+      return loop;
+    }
+    return new ToolLoop.Result(
+        "任务已超过总时长（" + Math.max(1, totalTimeout.toSeconds()) + " 秒），已停止。",
+        loop.steps(),
+        "timeout",
+        false,
+        loop.rounds(),
+        loop.usage());
   }
 
   /** 一次任务的结果：计划（可为空）+ 工具循环的终态（正文、步骤、用量）。 */

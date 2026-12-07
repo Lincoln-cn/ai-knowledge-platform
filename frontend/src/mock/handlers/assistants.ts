@@ -473,10 +473,12 @@ export const assistantRoutes: MockRoute[] = [
         app.agentMaxSteps = null
         app.agentMaxToolRounds = null
         app.agentMaxCallsPerRound = null
+        app.agentMaxTotalSeconds = null
       } else if (input.agentBudgetConfigured) {
         app.agentMaxSteps = input.agentMaxSteps ?? 8
         app.agentMaxToolRounds = input.agentMaxToolRounds ?? 4
         app.agentMaxCallsPerRound = input.agentMaxCallsPerRound ?? 5
+        app.agentMaxTotalSeconds = input.agentMaxTotalSeconds ?? 300
       }
       if (input.multiTurn !== undefined) app.multiTurn = input.multiTurn
       if (input.prologue !== undefined) app.prologue = input.prologue

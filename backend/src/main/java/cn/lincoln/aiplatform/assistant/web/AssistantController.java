@@ -503,6 +503,7 @@ public class AssistantController {
       Integer agentMaxSteps,
       Integer agentMaxToolRounds,
       Integer agentMaxCallsPerRound,
+      Integer agentMaxTotalSeconds,
       /** 是否启用应用级预算覆盖。{@code false} = 三格清空、跟随部署；{@code null} = 本次不改（PUT 部分更新的语义）。 */
       Boolean agentBudgetConfigured) {
 
@@ -526,6 +527,7 @@ public class AssistantController {
           agentMaxSteps,
           agentMaxToolRounds,
           agentMaxCallsPerRound,
+          agentMaxTotalSeconds,
           agentBudgetConfigured);
     }
   }

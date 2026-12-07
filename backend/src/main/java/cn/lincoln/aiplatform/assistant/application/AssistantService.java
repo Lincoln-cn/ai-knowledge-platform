@@ -612,7 +612,8 @@ public class AssistantService {
                 assistant.quickQuestions(),
                 assistant.agentMaxSteps(),
                 assistant.agentMaxToolRounds(),
-                assistant.agentMaxCallsPerRound()),
+                assistant.agentMaxCallsPerRound(),
+                assistant.agentMaxTotalSeconds()),
             dependenciesOf(assistant));
     // ★ 先取好包、再记审计、最后才返回：审计写不进去时整个请求必须失败（#257 判据 ④）——
     //   不能"包已经交出去了，才想起来记一笔"。
@@ -705,6 +706,7 @@ public class AssistantService {
             config.agentMaxSteps(),
             config.agentMaxToolRounds(),
             config.agentMaxCallsPerRound(),
+            config.agentMaxTotalSeconds(),
             config.agentMaxSteps() != null
                 || config.agentMaxToolRounds() != null
                 || config.agentMaxCallsPerRound() != null);
@@ -905,12 +907,13 @@ public class AssistantService {
     //   而 applyConfig 是覆盖式语义，混进去会把"没配"写成"配了 0"。
     //   `agentBudgetConfigured=false` 是显式清空：PUT 里"没传"与"明确恢复跟随部署"必须分开。
     if (Boolean.FALSE.equals(draft.agentBudgetConfigured())) {
-      assistant.applyAgentBudget(null, null, null, actorId);
+      assistant.applyAgentBudget(null, null, null, null, actorId);
     } else {
       assistant.applyAgentBudget(
           draft.agentMaxSteps(),
           draft.agentMaxToolRounds(),
           draft.agentMaxCallsPerRound(),
+          draft.agentMaxTotalSeconds(),
           actorId);
     }
   }
@@ -931,6 +934,7 @@ public class AssistantService {
     Integer budgetSteps = draft.agentMaxSteps();
     Integer budgetRounds = draft.agentMaxToolRounds();
     Integer budgetCalls = draft.agentMaxCallsPerRound();
+    Integer budgetTotal = draft.agentMaxTotalSeconds();
     if (budgetConfigured == null) {
       // PUT 没带这一组：保持当前值（创建时 = 跟随部署）
       budgetConfigured = !creating && hasAnyBudget(current);
@@ -938,12 +942,14 @@ public class AssistantService {
         budgetSteps = current.agentMaxSteps();
         budgetRounds = current.agentMaxToolRounds();
         budgetCalls = current.agentMaxCallsPerRound();
+        budgetTotal = current.agentMaxTotalSeconds();
       }
     }
     if (Boolean.FALSE.equals(budgetConfigured)) {
       budgetSteps = null;
       budgetRounds = null;
       budgetCalls = null;
+      budgetTotal = null;
     }
     return new Draft(
         draft.name() != null ? draft.name() : (creating ? null : current.name()),
@@ -975,13 +981,15 @@ public class AssistantService {
         budgetSteps,
         budgetRounds,
         budgetCalls,
+        budgetTotal,
         budgetConfigured);
   }
 
   private static boolean hasAnyBudget(Assistant assistant) {
     return assistant.agentMaxSteps() != null
         || assistant.agentMaxToolRounds() != null
-        || assistant.agentMaxCallsPerRound() != null;
+        || assistant.agentMaxCallsPerRound() != null
+        || assistant.agentMaxTotalSeconds() != null;
   }
 
   private static RetrievalDraft retrievalOf(Assistant assistant) {
@@ -1226,6 +1234,7 @@ public class AssistantService {
       Integer agentMaxSteps,
       Integer agentMaxToolRounds,
       Integer agentMaxCallsPerRound,
+      Integer agentMaxTotalSeconds,
       Boolean agentBudgetConfigured) {}
 
   /**

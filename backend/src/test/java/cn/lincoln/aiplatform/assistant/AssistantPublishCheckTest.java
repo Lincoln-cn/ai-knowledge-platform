@@ -305,6 +305,7 @@ class AssistantPublishCheckTest {
             null,
             null,
             null,
+            null,
             null);
 
     assertThatThrownBy(() -> service.update(app.id(), draft, OWNER))
@@ -372,6 +373,7 @@ class AssistantPublishCheckTest {
             null,
             null,
             AssistantType.WORKFLOW,
+            null,
             null,
             null,
             null,
@@ -729,6 +731,7 @@ class AssistantPublishCheckTest {
             false,
             null,
             List.of(),
+            null,
             null,
             null,
             null),

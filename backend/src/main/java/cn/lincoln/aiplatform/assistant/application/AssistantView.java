@@ -49,6 +49,7 @@ public record AssistantView(
     Integer agentMaxSteps,
     Integer agentMaxToolRounds,
     Integer agentMaxCallsPerRound,
+    Integer agentMaxTotalSeconds,
     RetrievalView retrieval,
     boolean multiTurn,
     boolean thinkingEnabled,
@@ -183,6 +184,7 @@ public record AssistantView(
         assistant.agentMaxSteps(),
         assistant.agentMaxToolRounds(),
         assistant.agentMaxCallsPerRound(),
+        assistant.agentMaxTotalSeconds(),
         new RetrievalView(
             assistant.retrievalMode().name(),
             assistant.retrievalThreshold().doubleValue(),

@@ -163,6 +163,10 @@ public class Assistant implements OwnedResource {
   @Column(name = "agent_max_calls_per_round")
   private Integer agentMaxCallsPerRound;
 
+  /** AGENT 整个任务的总时长上限（秒）；null = 跟随部署默认（0.16.0 A3）。 */
+  @Column(name = "agent_max_total_seconds")
+  private Integer agentMaxTotalSeconds;
+
   // ────────────────────────── 归属与状态 ──────────────────────────
 
   /** 内置应用不可编辑对话设定，仅供问答。 */
@@ -381,17 +385,26 @@ public class Assistant implements OwnedResource {
    * @throws IllegalArgumentException 任一格越界，或非 AGENT 传了非空值
    */
   public void applyAgentBudget(
-      Integer maxSteps, Integer maxToolRounds, Integer maxCallsPerRound, UUID updatedBy) {
+      Integer maxSteps,
+      Integer maxToolRounds,
+      Integer maxCallsPerRound,
+      Integer maxTotalSeconds,
+      UUID updatedBy) {
     if (type != AssistantType.AGENT
-        && (maxSteps != null || maxToolRounds != null || maxCallsPerRound != null)) {
+        && (maxSteps != null
+            || maxToolRounds != null
+            || maxCallsPerRound != null
+            || maxTotalSeconds != null)) {
       throw new IllegalArgumentException("只有 AGENT 应用可以配置任务预算");
     }
     requireBudget("最大步数", maxSteps, 1, 32);
     requireBudget("工具往返轮数", maxToolRounds, 1, 16);
     requireBudget("单轮工具调用数", maxCallsPerRound, 1, 32);
+    requireBudget("任务总时长", maxTotalSeconds, 30, 3600);
     this.agentMaxSteps = maxSteps;
     this.agentMaxToolRounds = maxToolRounds;
     this.agentMaxCallsPerRound = maxCallsPerRound;
+    this.agentMaxTotalSeconds = maxTotalSeconds;
     this.updatedBy = updatedBy;
   }
 
@@ -620,6 +633,11 @@ public class Assistant implements OwnedResource {
   /** AGENT 一轮最多执行几个工具；{@code null} = 跟随 ToolLoop 默认。 */
   public Integer agentMaxCallsPerRound() {
     return agentMaxCallsPerRound;
+  }
+
+  /** AGENT 整个任务的总时长上限（秒）；{@code null} = 跟随部署默认。 */
+  public Integer agentMaxTotalSeconds() {
+    return agentMaxTotalSeconds;
   }
 
   public RetrievalMode retrievalMode() {

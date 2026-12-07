@@ -337,10 +337,21 @@
                 controls-position="right"
               />
             </label>
+            <label>
+              <span class="micro">任务总时长（秒）</span>
+              <el-input-number
+                v-model="form.agentMaxTotalSeconds"
+                :min="30"
+                :max="3600"
+                :step="30"
+                :disabled="!form.agentBudgetConfigured"
+                controls-position="right"
+              />
+            </label>
           </div>
           <div class="hint micro">
-            最大步数管「计划拆几步」，工具往返与单轮调用数管「实际能调几次」；三者都只在 AGENT 应用生效。
-            任务总超时目前仍由部署参数控制，这一版没有开放应用级覆盖 —— 不做一个「能填但不生效」的输入框。
+            最大步数管「计划拆几步」，工具往返与单轮调用数管「实际能调几次」，任务总时长管「整轮最多跑多久」；
+            四者都只在 AGENT 应用生效，总时长到点会停止并保留已完成的步骤。
           </div>
         </el-form-item>
         <el-form-item v-if="isAgent" label="工作区">
@@ -523,6 +534,7 @@ const form = reactive({
   agentMaxSteps: 8 as number | null,
   agentMaxToolRounds: 4 as number | null,
   agentMaxCallsPerRound: 5 as number | null,
+  agentMaxTotalSeconds: 300 as number | null,
   kbIds: [] as string[],
   retrieval: {
     mode: 'HYBRID' as RetrievalMode,
@@ -671,11 +683,15 @@ const fillForm = (a: Assistant) => {
   // ★ 0.14.0 A3：预算三格「全空」= 跟随部署；只要有一格非空，就认为用户开过"单独配置"。
   //   空白格在输入框里回落到该格默认值，避免出现"已启用但输入框是空的"。
   const hasBudget =
-    a.agentMaxSteps != null || a.agentMaxToolRounds != null || a.agentMaxCallsPerRound != null
+    a.agentMaxSteps != null ||
+    a.agentMaxToolRounds != null ||
+    a.agentMaxCallsPerRound != null ||
+    a.agentMaxTotalSeconds != null
   form.agentBudgetConfigured = hasBudget
   form.agentMaxSteps = a.agentMaxSteps ?? 8
   form.agentMaxToolRounds = a.agentMaxToolRounds ?? 4
   form.agentMaxCallsPerRound = a.agentMaxCallsPerRound ?? 5
+  form.agentMaxTotalSeconds = a.agentMaxTotalSeconds ?? 300
   form.kbIds = [...a.kbIds]
   // ★ 查询理解三项在契约里是**可选**（第 12 周才加，老后端不回），而这里是无选项
   //   ⇒ 显式兜底成与后端 RetrievalBody.toDraft() 一致的默认值（3 / true / 3），
@@ -749,6 +765,10 @@ const toBody = () => ({
   agentMaxCallsPerRound:
     props.assistant?.type === 'AGENT' && form.agentBudgetConfigured
       ? form.agentMaxCallsPerRound
+      : null,
+  agentMaxTotalSeconds:
+    props.assistant?.type === 'AGENT' && form.agentBudgetConfigured
+      ? form.agentMaxTotalSeconds
       : null
 })
 
@@ -760,6 +780,7 @@ watch(
     if (form.agentMaxSteps == null) form.agentMaxSteps = 8
     if (form.agentMaxToolRounds == null) form.agentMaxToolRounds = 4
     if (form.agentMaxCallsPerRound == null) form.agentMaxCallsPerRound = 5
+    if (form.agentMaxTotalSeconds == null) form.agentMaxTotalSeconds = 300
   }
 )
 

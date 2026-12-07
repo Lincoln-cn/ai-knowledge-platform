@@ -105,7 +105,7 @@ AgentLoop.run(goal, budget)
 ### 3.2 预算与停止
 
 - `maxSteps = 8`、`maxToolCalls = 16`、任务总超时 `300s`（三者都可按应用配置覆盖）。
-  - **2026-12-05 现状**：最大步数、工具往返轮数、单轮工具调用数已可应用级覆盖（`as_assistant.agent_max_steps / agent_max_tool_rounds / agent_max_calls_per_round`，V153）；**任务总超时尚未实现**，现有 `AgentLoop.run(..., Duration timeout, ...)` 的 `timeout` 是每次模型调用，不是任务总时限。总时限落地前不要在界面上提供该输入框（缺口见 `#396`）。
+  - **2026-12-07 现状（0.16.0 A3）**：最大步数、工具往返轮数、单轮工具调用数、任务总时长均已可应用级覆盖（`as_assistant.agent_max_steps / agent_max_tool_rounds / agent_max_calls_per_round / agent_max_total_seconds`，V153 + V156）。总时长由 `AgentLoop` 的 deadline 执行：计划与工具循环共用同一个截止时间，到点把停止信号置真并返回「任务已超过总时长」，已完成的步骤保留。总时长范围 30–3600 秒，默认 300。
 - 超预算 ⇒ 任务 `FAILED`，`error_code = AGENT_BUDGET_EXCEEDED`，已产出内容与产物保留。
 - 停止：沿用 `stopSignal`；停止后任务置 `CANCELLED`，**已完成步骤的产物仍可下载**（0.10 的判据不变）。
 - 暂停：`PAUSED` 不主动 kill 容器（暂停发生在"步骤之间"，不打断正在跑的 exec）。
@@ -149,7 +149,7 @@ AgentLoop.run(goal, budget)
 ## 六、前端
 
 1. **应用创建/编辑**：类型选 `AGENT` 时多出「任务预算」（最大步数、工具往返轮数、单轮工具调用数；0.14.0 A3 已落，2026-12-05）。
-   总超时仍是设计目标（300s），尚未实现，暂不提供输入框（`#396`）；工具绑定区与 `SIMPLE` 共用（`AssistantConfigDrawer` 已有）。
+   总超时已落地为应用级第四格（30–3600 秒，默认 300）；工具绑定区与 `SIMPLE` 共用（`AssistantConfigDrawer` 已有）。
 2. **对话页**：AGENT 消息在工具卡片上方显示「任务卡片」——
    - 标题：目标（用户那句话）· 状态徽标；
    - 步骤进度：`第 3/8 步`；
