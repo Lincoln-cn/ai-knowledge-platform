@@ -484,6 +484,7 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.toolkit.artifact-retention-days`（`TOOLKIT_ARTIFACT_RETENTION_DAYS`） | 30 | 产物保留天数。回收作业每天按这个数删**过期的行与文件**；删文件失败的下一轮还会被选中（不把"删不掉"当"删掉了"） |
 | `app.toolkit.artifact-retention-cron`（`TOOLKIT_ARTIFACT_RETENTION_CRON`） | `0 30 3 * * *` | 回收作业的执行时刻（Spring 六段式）。配错会抛 cron 解析异常、服务起不来 —— 这一条是"配错就红"的少数例外 |
 | `app.toolkit.agent.max-steps`（`TOOLKIT_AGENT_MAX_STEPS`） | 8 | 一次智能体任务最多几步。★ 上限写死在 `AgentLoop` 的 `parseSteps` 里（超过就只取前 N 步），调大等于允许更长的自查循环，成本随之上升 |
+| `app.toolkit.agent.total-timeout-seconds`（`TOOLKIT_AGENT_TOTAL_TIMEOUT_SECONDS`） | 300 | 一轮智能体任务的总时长上限（秒）。到点把「超时」并入停止信号，保留已完成步骤并回「任务已超过总时长（N 秒）」。★ 应用可在配置抽屉里单独覆盖为 30–3600；计时从 `AgentLoop` 开始，检索与模型选择不计入 |
 | `app.toolkit.dev-tools.enabled`（`TOOLKIT_DEV_TOOLS_ENABLED`） | false | 开发工具（`echo` / `slow` / `python`）是否装配。**生产不要打开 `python`**：它是"容器里跑任意代码"的入口，只该在演示/联调环境出现 |
 | `app.runtime.retention-days`（`RUNTIME_RETENTION_DAYS`） | 7 | 工具运行页只显示最近几天的读数。★ 这是**读数窗口**，不是数据保留策略：产物另由 `app.toolkit.artifact-retention-days` 回收，调小这个值不会删任何数据 |
 | `app.toolkit.community.enabled`（`TOOLKIT_COMMUNITY_ENABLED`） | true | 是否装配 Spring AI 社区工具集（TodoWrite / Read / Write / Edit / Grep / Glob 等）。关掉它不影响四个内置工具 |
@@ -552,6 +553,7 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.embedding.local.enabled`（`LOCAL_ONNX_ENABLED`） | true | 进程内 ONNX 向量化。★ `model-name` 是**路由判据**：知识库登记的 `baseModel` 必须与它一致，否则会去连上游 11434 |
 | `app.embedding.local.model-name`（`LOCAL_ONNX_MODEL_NAME`） | `multilingual-e5-small` | ★★ **路由判据**：`RoutingEmbeddingAdapter` 按 `baseModel` 名分派，知识库里登记的名字必须与它一致，否则那条模型会去连上游 11434（而 11434 上可能根本没有这个模型） |
 | `app.chat.advisors.enabled`（`CHAT_ADVISORS_ENABLED`） | true | Spring AI advisor 链总开关。★ 只用于排障 —— 关着上线等于安全闸门不生效 |
+| `app.chat.pii-mask.enabled`（`CHAT_PII_MASK_ENABLED`） | true | 出站 PII 掩码：发给模型供应商的系统提示、用户消息、检索上下文与工具结果先掩掉身份证/手机号/银行卡/邮箱，再出站。★ 只改发送的那一份，不改引用快照与用户看到的原文；掩码失败 fail-open 并记日志，审计只记类型×数量 |
 | `app.chat.guard.sensitive-words`（`CHAT_GUARD_SENSITIVE_WORDS`） | 空 | 问答输入/输出两侧的敏感词表（逗号分隔）。★ 默认空**不是**"没有这个功能"，而是"部署方按自己的合规要求填" —— 留着默认值上线等于这一层不设防 |
 | `app.chat.suggestions.parallel`（`AIP_SUGGESTIONS_PARALLEL`） | false | 「猜你想问」的并行模式：开着时回答一开始生成就用「问题 + 检索上下文」猜，用户"看到完成"时 chips 已经在了；代价是**它没看到答案**，追问更容易偏，且每次都多一次模型调用、与主回答抢同一个模型槽位（`#285`）。★ 默认关 = 拿质量换给愿意换速度的人 |
 | `app.chat.retrieval.neighbor-context.enabled`（`AIP_NEIGHBOR_CONTEXT_ENABLED`） | false | 查询侧的**上下文窗口**（`#65`）：把命中段的**邻座正文**一并拼进"给模型的上下文"，用于补上被硬分段边界劈开的那半句（"…见下表" / 表在下一节）。★ **不产生新引用**：`SourceRef` 的条数、编号、`full` 一律不变，邻居段只标一句"与上段相邻，仅供理解上下文，不单独编号"。★ 默认关 = 凡是主链路上多一次数据库查询的开关，缺省必须与不做这件事一致 |
