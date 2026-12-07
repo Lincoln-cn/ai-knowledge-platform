@@ -211,6 +211,7 @@ final class CaliberShape {
           "toolkit/V152__prompt_tool_binding.sql",
           // ── 0.14.0 A3（2026-12-05）：应用级任务预算三格。
           "assistant/V153__assistant_agent_budget.sql",
+          "assistant/V157__assistant_agent_total_timeout.sql",
           // ── 0.15.0 A5（2026-12-06）：社区工具集登记。
           "toolkit/V154__community_tools.sql",
           "toolkit/V155__task_tools.sql",
