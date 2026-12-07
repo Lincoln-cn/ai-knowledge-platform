@@ -40,7 +40,7 @@
 - 前端：`npm run typecheck` 0 错；`npm run build` 通过；`npm test` 89 pass。
 - 静态闸门：`check_design.py` 活代码违规 0；`check_mock_endpoints.py` 跳过 45 与基线一致；
   `check_pending_endpoints.py` 后端台账 0。
-- 五条 CI 结果以本次提交后的运行为准。
+- 五条 CI 全绿（2026-12-07，`4b40717d`）：快闸 / 前端构建+冒烟 / 浏览器闸门 / 真栈端到端 / 后端回归+架构。
 
 ## 0.15.0 · 工具来源统一：社区工具、会话工作区与可回答的提问（2026-12-06）
 
