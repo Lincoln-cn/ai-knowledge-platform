@@ -430,7 +430,6 @@ public class ChatService {
   private boolean piiMaskingEnabled;
 
   /** 审计端口（{@code #85} 留痕用）。缺席时（测试/裁剪容器）只打日志，不影响问答。 */
-  @Autowired(required = false)
   private AuditLogPort auditLog;
 
   /**
@@ -506,6 +505,17 @@ public class ChatService {
    * <p>★ {@code required = false}：本类的单元测试都是直接 `new ChatService(...)`，不走容器 ⇒ 没有这个 setter
    * 调用，`suggestions` 保持 `null`，并行分支天然关闭。
    */
+  /**
+   * 注入审计端口（{@code #85}）。{@code required = false} 的理由同 {@link #setSuggestions}：
+   * 脱离容器构造的单元测试拿不到它，此时提问/掩码只打日志。
+   *
+   * <p>★ 用 setter 而不是字段注入：架构闸门禁止字段注入（{@code ModuleBoundaryTest}）。
+   */
+  @Autowired(required = false)
+  public void setAuditLog(AuditLogPort auditLog) {
+    this.auditLog = auditLog;
+  }
+
   @Autowired(required = false)
   public void setSuggestions(SuggestionService suggestions) {
     this.suggestions = suggestions;
