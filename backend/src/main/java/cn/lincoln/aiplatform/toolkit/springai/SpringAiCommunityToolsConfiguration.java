@@ -183,7 +183,9 @@ public class SpringAiCommunityToolsConfiguration {
               List.of(
                   TaskTool.builder()
                       .subagentTypes(
-                          PromptSubagent.type(subagentChat.getIfAvailable(), chatClientBuilder))
+                          PromptSubagent.type(
+                              subagentChat == null ? null : subagentChat.getIfAvailable(),
+                              chatClientBuilder))
                       .subagentReferences(PromptSubagent.reference())
                       .taskRepository(taskRepository)
                       .build(),
