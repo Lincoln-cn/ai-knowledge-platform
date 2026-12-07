@@ -26,6 +26,7 @@ import org.springaicommunity.agent.tools.task.repository.DefaultTaskRepository;
 import org.springaicommunity.agent.tools.task.repository.TaskRepository;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.tool.resolution.ToolCallbackResolver;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -62,7 +63,7 @@ public class SpringAiCommunityToolsConfiguration {
       @Value("${app.toolkit.community.skills-enabled:false}") boolean skillsEnabled,
       @Value("${app.toolkit.community.skills-dirs:}") String skillsDirs,
       ChatClient.Builder chatClientBuilder,
-      SubagentChatPort subagentChat,
+      ObjectProvider<SubagentChatPort> subagentChat,
       ToolCallbackResolver toolCallbackResolver,
       AskQuestionBridge askQuestionBridge) {
     List<ToolExecutor> executors = new ArrayList<>();
@@ -181,7 +182,8 @@ public class SpringAiCommunityToolsConfiguration {
           SpringAiToolAdapter.adaptCallbacks(
               List.of(
                   TaskTool.builder()
-                      .subagentTypes(PromptSubagent.type(subagentChat, chatClientBuilder))
+                      .subagentTypes(
+                          PromptSubagent.type(subagentChat.getIfAvailable(), chatClientBuilder))
                       .subagentReferences(PromptSubagent.reference())
                       .taskRepository(taskRepository)
                       .build(),

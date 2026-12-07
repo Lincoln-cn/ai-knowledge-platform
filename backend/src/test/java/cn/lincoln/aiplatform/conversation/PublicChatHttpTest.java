@@ -87,9 +87,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
       "app.security.captcha.enabled=false",
       // 时间压缩（契约默认 20s / 60s 由 ChatStreamTimingTest 单独钉住，这里要的是"该发的时候真的发了"）
       "app.chat.heartbeat-interval-ms=300",
-      "app.chat.idle-timeout-ms=1200",
+      // 本机 ONNX 检索冷启动可达 5s，1.2s 的空闲窗口会在生成开始前就判超时；超时契约由 ChatStreamTimingTest 单独钉
+      "app.chat.idle-timeout-ms=20000",
       "app.chat.flush-interval-ms=60",
-      "app.chat.flush-chars=200"
+      "app.chat.flush-chars=200",
+      // 本类验公开面契约，不验重排；本机 ONNX 重排冷启动可耗 9s，会把 1.2s 的生成空闲窗口挤爆
+      "app.retrieval.rerank.enabled=false",
+      // 同理：公开面契约不依赖 ONNX 实体识别，避免冷启动把检索阶段拖过空闲窗口
+      "app.entity.recognizer=hanlp"
     })
 class PublicChatHttpTest {
 
