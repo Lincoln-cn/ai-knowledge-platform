@@ -30,6 +30,8 @@ export type AuditActionCode =
   | 'guard.rule.change'
   | 'guard.settings.change'
   | 'guard.block'
+  | 'guard.injection.suspicion'
+  | 'guard.pii.mask'
   // ★ 工具调用（0.10.x · S5）：工具名、成败与耗时落在 detail 里。
   //   只写终态，是为了与「审计日志只追加」的约束一致 —— 过程态在 tk_tool_invocation。
   | 'tool.invoke'

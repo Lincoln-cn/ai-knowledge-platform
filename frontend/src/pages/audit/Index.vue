@@ -210,6 +210,8 @@ const ACTIONS = [
   { value: 'guard.rule.change', label: '改围栏规则' },
   { value: 'guard.settings.change', label: '改围栏开关' },
   { value: 'guard.block', label: '围栏拦截问答' },
+  { value: 'guard.injection.suspicion', label: '间接注入可疑（只审计）' },
+  { value: 'guard.pii.mask', label: '出站 PII 掩码' },
   { value: 'tool.invoke', label: '工具调用' },
   { value: 'agent.task', label: '智能体任务' },
   { value: 'artifact.download', label: '产物下载' },
