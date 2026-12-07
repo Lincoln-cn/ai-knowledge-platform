@@ -131,7 +131,22 @@ public enum AuditAction {
    *
    * <p>★ 明细只带 {@code name / sizeBytes / mediaType}，不带内容；actor 是下载者本人。
    */
-  ARTIFACT_DOWNLOAD("artifact.download");
+  ARTIFACT_DOWNLOAD("artifact.download"),
+
+  /**
+   * 出站正文的 PII 被掩码（{@code #85} · 0.16.0）。
+   *
+   * <p>★ 只记"哪几类、各几次"，<strong>不记原值与掩码后的值</strong>：原值本身就是敏感内容； 明细里带 {@code kinds}（如 {@code
+   * phone:2,email:1}）与 {@code conversationId}。
+   */
+  GUARD_PII_MASK("guard.pii.mask"),
+
+  /**
+   * 检索正文疑似间接提示注入（{@code #84} · 0.16.0，只记不拦）。
+   *
+   * <p>★ 明细带 {@code rules}（规则 id 列表）与 {@code conversationId}，不带命中原文。
+   */
+  GUARD_INJECTION_SUSPICION("guard.injection.suspicion");
 
   private final String code;
 

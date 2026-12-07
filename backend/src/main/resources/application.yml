@@ -82,6 +82,9 @@ app:
   # 对话侧的 advisor 链总开关（Spring AI 的 SafeGuardAdvisor 等）：默认开。
   # ★ 关掉只用于排障 —— 关着上线等于安全闸门不生效（12 §12）
   chat:
+    # `#85` 出站正文的 PII 掩码：只改发给上游的那一份，不改引用快照/界面原文。
+    pii-mask:
+      enabled: ${AIP_PII_MASK_ENABLED:true}
     advisors:
       enabled: ${CHAT_ADVISORS_ENABLED:true}
     # 安全围栏的敏感词表（逗号分隔，空 = 不拦）。

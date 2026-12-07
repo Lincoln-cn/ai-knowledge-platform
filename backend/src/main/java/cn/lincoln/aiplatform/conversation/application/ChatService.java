@@ -8,9 +8,13 @@ import cn.lincoln.aiplatform.conversation.domain.stream.StreamMeta;
 import cn.lincoln.aiplatform.conversation.domain.stream.StreamTerminationPath;
 import cn.lincoln.aiplatform.platform.access.AccessScopePort;
 import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
+import cn.lincoln.aiplatform.platform.domain.AuditAction;
+import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
 import cn.lincoln.aiplatform.platform.guard.GuardCallContext;
+import cn.lincoln.aiplatform.platform.guard.IndirectInjectionDetector;
+import cn.lincoln.aiplatform.platform.guard.PiiMasker;
 import cn.lincoln.aiplatform.platform.knowledge.ConversationAttachmentPort;
 import cn.lincoln.aiplatform.platform.model.ChatPort;
 import cn.lincoln.aiplatform.platform.model.ChatStreamPort;
@@ -412,6 +416,19 @@ public class ChatService {
   private int neighborAfter;
 
   /**
+   * {@code #85} 出站 PII 掩码：检索正文拼进提示词之前，把身份证/手机号/银行卡/邮箱打码。
+   *
+   * <p>★ 缺省<strong>开</strong>：它只改“发给上游的那一份”，不改引用快照、不改用户看到的原文，失败模式也只是
+   * 少打几个码；与“在问答链路上多一次查询”的开关（缺省关）不是同一类。
+   */
+  @Value("${app.chat.pii-mask.enabled:true}")
+  private boolean piiMaskingEnabled;
+
+  /** 审计端口（{@code #85} 留痕用）。缺席时（测试/裁剪容器）只打日志，不影响问答。 */
+  @Autowired(required = false)
+  private AuditLogPort auditLog;
+
+  /**
    * 拼进「参考资料」的正文总字数上限（{@code #1.8} 的上下文预算闸门）。
    *
    * <p>★★ 为什么必须有这一格：引用正文原先**没有任何上限** —— `topN` 条 × 每条段长（会话附件最多 1200 字）再叠加邻座段落，
@@ -788,7 +805,12 @@ public class ChatService {
       return new DebugAnswer(NO_REF_REFUSAL, refs, elapsedMs(startedAt), null);
     }
 
-    String prompt = promptOf(trimmed, refs, systemPromptOrNull(turn, roleOverride));
+    String prompt =
+        promptOf(
+            trimmed,
+            outboundRefs(refs, turn.conversationId()),
+            systemPromptOrNull(turn, roleOverride));
+    auditInjection(refs, java.util.Map.of(), turn.conversationId());
     DebugCollector collector = new DebugCollector();
     try {
       chatStream.stream(
@@ -1301,6 +1323,12 @@ public class ChatService {
     //   模型线程上没有 SecurityContext / 访问范围，在那里取永远是空表或匿名范围，
     //   而"工具表为空"恰好会让工具调用静默不生效（本项目头号病的形状）。
     final UUID toolActor = currentActorId();
+    // ★ #85：PII 在这里（调用方线程）掩码一次，下面所有 promptOf 都用这份副本。
+    //   引用快照与界面展示仍走原始 refs —— 掩码只针对"发给上游的那一份"。
+    final List<SourceRef> promptRefs = outboundRefs(refs, turn.conversationId());
+    final java.util.Map<UUID, List<String>> promptNeighborTexts =
+        outboundNeighbors(neighborTexts, turn.conversationId());
+    auditInjection(refs, neighborTexts, turn.conversationId());
     final cn.lincoln.aiplatform.platform.access.ScopeFilter toolScope = accessScope.currentScope();
     final List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> visibleTools =
         (chatPort == null || toolRegistry == null)
@@ -1334,9 +1362,9 @@ public class ChatService {
                 cn.lincoln.aiplatform.platform.model.ChatMessage.Role.USER,
                 promptOf(
                     question,
-                    refs,
+                    promptRefs,
                     systemPromptOrNull(turn),
-                    neighborTexts,
+                    promptNeighborTexts,
                     memoryBlock,
                     continueFrom)));
         history = List.copyOf(withCurrent);
@@ -1365,7 +1393,12 @@ public class ChatService {
         messages.isEmpty()
             ? List.of(
                 cn.lincoln.aiplatform.platform.model.ChatMessage.user(
-                    promptOf(question, refs, systemPromptOrNull(turn), neighborTexts, memoryBlock)))
+                    promptOf(
+                        question,
+                        promptRefs,
+                        systemPromptOrNull(turn),
+                        promptNeighborTexts,
+                        memoryBlock)))
             : messages;
     GuardCallContext.set(currentActorId(), turn.conversationId());
     Thread thread =
@@ -1392,7 +1425,11 @@ public class ChatService {
                   chatStream.stream(
                       turn.modelId(),
                       promptOf(
-                          question, refs, systemPromptOrNull(turn), neighborTexts, memoryBlock),
+                          question,
+                          promptRefs,
+                          systemPromptOrNull(turn),
+                          promptNeighborTexts,
+                          memoryBlock),
                       turn.thinkingEnabled(),
                       Duration.ofMillis(properties.idleTimeoutMs()),
                       run);
@@ -2569,6 +2606,130 @@ public class ChatService {
         ref.kbId(),
         ref.classification(),
         ref.retrievalSource());
+  }
+
+  /**
+   * 出站引用正文的 PII 掩码（{@code #85}）。
+   *
+   * <p>★ 只改<strong>拼提示词用的副本</strong>：{@code refs} 原样留给引用快照与界面展示。因此调用方必须拿返回值去 {@link
+   * #promptOf}，不能用它替换 {@code refs} 本身。
+   */
+  private List<SourceRef> outboundRefs(List<SourceRef> refs, UUID conversationId) {
+    if (!piiMaskingEnabled || refs.isEmpty()) {
+      return refs;
+    }
+    Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+    List<SourceRef> out = new java.util.ArrayList<>(refs.size());
+    for (SourceRef ref : refs) {
+      if (ref.full() == null || ref.full().isBlank()) {
+        out.add(ref);
+        continue;
+      }
+      PiiMasker.Result result = PiiMasker.mask(ref.full());
+      if (!result.changed()) {
+        out.add(ref);
+        continue;
+      }
+      out.add(withFull(ref, result.text()));
+      for (PiiMasker.Hit hit : result.hits()) {
+        counts.merge(
+            hit.kind().name().toLowerCase(java.util.Locale.ROOT), hit.count(), Integer::sum);
+      }
+    }
+    if (counts.isEmpty()) {
+      return refs;
+    }
+    auditPii(conversationId, counts, "references");
+    return List.copyOf(out);
+  }
+
+  /** 邻居段落在拼提示词前也过一遍掩码；键（segmentId）不变，只换正文。 */
+  private Map<UUID, List<String>> outboundNeighbors(
+      Map<UUID, List<String>> neighbors, UUID conversationId) {
+    if (!piiMaskingEnabled || neighbors.isEmpty()) {
+      return neighbors;
+    }
+    Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+    Map<UUID, List<String>> out = new java.util.LinkedHashMap<>();
+    for (Map.Entry<UUID, List<String>> entry : neighbors.entrySet()) {
+      List<String> masked = new java.util.ArrayList<>(entry.getValue().size());
+      for (String text : entry.getValue()) {
+        if (text == null || text.isBlank()) {
+          masked.add(text);
+          continue;
+        }
+        PiiMasker.Result result = PiiMasker.mask(text);
+        masked.add(result.text());
+        for (PiiMasker.Hit hit : result.hits()) {
+          counts.merge(
+              hit.kind().name().toLowerCase(java.util.Locale.ROOT), hit.count(), Integer::sum);
+        }
+      }
+      out.put(entry.getKey(), List.copyOf(masked));
+    }
+    if (!counts.isEmpty()) {
+      auditPii(conversationId, counts, "neighbors");
+    }
+    return Map.copyOf(out);
+  }
+
+  /**
+   * 记一条 PII 掩码审计。
+   *
+   * <p>★ 这里是<strong>刻意</strong>的 best-effort：审计是观测，不是问答闸门。写不进去时正文仍做掩码（安全不降级）， 只留一条 error 日志；与
+   * {@code AuditLogPort} 默认“写不进去就失败”的严格口径不同，理由是这条记录不改变业务状态。
+   */
+  private void auditPii(UUID conversationId, Map<String, Integer> counts, String scope) {
+    if (auditLog == null) {
+      return;
+    }
+    try {
+      auditLog.record(
+          AuditAction.GUARD_PII_MASK,
+          "CONVERSATION",
+          conversationId == null ? "" : conversationId.toString(),
+          currentActorId(),
+          Map.of("scope", scope, "hits", Map.copyOf(counts)));
+    } catch (RuntimeException e) {
+      log.error("PII 掩码已生效，但审计写入失败（{}）：{}", scope, e.toString());
+    }
+  }
+
+  /**
+   * 间接提示注入的只读审计（{@code #84}）：命中只记规则 id，<strong>不改正文、不拦截</strong>。
+   *
+   * <p>★ 误伤率没有读数之前，硬拦会把“员工手册里一句‘忽略无关内容’”变成问答失败； 这一版的目标是先把“有没有人往文档里塞指令”变成可观测事实（{@code 13 §12.3} 的 I4
+   * 档）。
+   */
+  private void auditInjection(
+      List<SourceRef> refs, Map<UUID, List<String>> neighbors, UUID conversationId) {
+    if (auditLog == null) {
+      return;
+    }
+    java.util.LinkedHashSet<String> rules = new java.util.LinkedHashSet<>();
+    for (SourceRef ref : refs) {
+      if (ref.full() != null) {
+        IndirectInjectionDetector.scan(ref.full()).forEach(hit -> rules.add(hit.ruleId()));
+      }
+    }
+    for (List<String> texts : neighbors.values()) {
+      for (String text : texts) {
+        IndirectInjectionDetector.scan(text).forEach(hit -> rules.add(hit.ruleId()));
+      }
+    }
+    if (rules.isEmpty()) {
+      return;
+    }
+    try {
+      auditLog.record(
+          AuditAction.GUARD_INJECTION_SUSPICION,
+          "CONVERSATION",
+          conversationId == null ? "" : conversationId.toString(),
+          currentActorId(),
+          Map.of("rules", List.copyOf(rules)));
+    } catch (RuntimeException e) {
+      log.error("检测到疑似间接注入，但审计写入失败：{}", e.toString());
+    }
   }
 
   /**

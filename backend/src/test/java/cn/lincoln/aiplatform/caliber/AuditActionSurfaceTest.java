@@ -74,7 +74,11 @@ class AuditActionSurfaceTest {
           "agent.task",
           // ★ 2026-12-03（0.12.x 工程欠账）：产物下载也是一次"内容搬运" —— 定向共享之后被共享者也能下，
           //   没有留痕就答不上"谁把这份文件拿走了"。
-          "artifact.download");
+          "artifact.download",
+          // ★ 2026-12-07（0.16.0 · D5/D4）：PII 掩码与疑似间接注入都只记“发生过”，
+          //   不记原值；D4 只记不拦，所以它不是 guard.block。
+          "guard.pii.mask",
+          "guard.injection.suspicion");
 
   /** 读侧实现类：它们一旦依赖 `AuditLogPort`，就说明读侧审计已经接了，而 §7.4 说的是没接。 */
   private static final List<String> READ_SIDE_CLASSES =
