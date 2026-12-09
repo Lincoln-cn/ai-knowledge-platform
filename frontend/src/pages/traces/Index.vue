@@ -42,9 +42,15 @@
         v-loading="loading"
         :data="rows"
         size="small"
-        empty-text="还没有请求链路；发一轮问答后这里会出现"
         @row-click="openDetail"
       >
+        <template #empty>
+          <div class="table-empty">
+            <p>还没有请求链路。</p>
+            <p class="muted">发一轮问答后，检索、模型与工具耗时会自动记到同一条 trace 上。</p>
+            <el-button link type="primary" @click="goConversation">去发起一轮问答</el-button>
+          </div>
+        </template>
         <el-table-column label="问句" min-width="260">
           <template #default="{ row }">
             <span class="question">{{ row.question || '（空）' }}</span>
@@ -111,11 +117,13 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getTrace, listTraces, type TraceDetail, type TraceSummary } from '@/api/traces'
 
 const rows = ref<TraceSummary[]>([])
+const router = useRouter()
 const loading = ref(false)
 const query = reactive({ traceId: '', conversationId: '' })
 
@@ -137,6 +145,10 @@ async function load() {
 
 function refresh() {
   void load()
+}
+
+function goConversation() {
+  void router.push('/conversation')
 }
 
 async function openDetail(row: TraceSummary) {
@@ -234,5 +246,12 @@ onMounted(load)
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.table-empty {
+  padding: 36px 0;
+  line-height: var(--leading-body);
+}
+.table-empty p {
+  margin: 0 0 6px;
 }
 </style>

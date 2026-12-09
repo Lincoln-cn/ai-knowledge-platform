@@ -13,8 +13,8 @@ import { currentSubjects } from '../policy'
 const summaries: TraceSummary[] = [
   {
     traceId: 'trace_mock_1',
-    conversationId: 'conv_mock_1',
-    appId: 'app_mock_1',
+    conversationId: 'c1',
+    appId: 'as1',
     messageId: 'msg_mock_1',
     question: '差旅住宿标准是多少？',
     status: 'COMPLETED',
@@ -27,8 +27,8 @@ const summaries: TraceSummary[] = [
   },
   {
     traceId: 'trace_mock_2',
-    conversationId: 'conv_mock_2',
-    appId: 'app_mock_1',
+    conversationId: 'c2',
+    appId: 'as1',
     messageId: 'msg_mock_2',
     question: '帮我总结一下这份合同的风险',
     status: 'FAILED',
