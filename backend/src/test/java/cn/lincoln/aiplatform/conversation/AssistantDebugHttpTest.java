@@ -142,6 +142,22 @@ class AssistantDebugHttpTest {
   }
 
   @Test
+  void injectedContextBypassesRetrievalAndNoRefRefusal() throws Exception {
+    Fixture fixture = seedApp(0.99, "REFUSE");
+    promptSeen.set(null);
+
+    HttpResponse<String> response =
+        postDebug(login(), fixture.appId(), "差旅住宿标准", "人工置入上下文：住宿标准为 600 元。");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).as("★ 人工置入上下文时不检索 ⇒ refs 必须为空，即使库里有命中").contains("\"refs\":[]");
+    assertThat(promptSeen.get())
+        .as("★ 置入的上下文必须真的进了提示词，而不是只回了一个 200")
+        .contains("人工置入上下文：住宿标准为 600 元。");
+    assertThat(modelCalls.get()).as("★ REFUSE 策略下也必须走到模型").isEqualTo(1);
+  }
+
+  @Test
   void appThresholdChangesTheRefsOfTheSameQuestion() throws Exception {
     Fixture fixture = seedApp(0.99, "FREE_ANSWER");
     String token = login();
@@ -249,6 +265,11 @@ class AssistantDebugHttpTest {
 
   private HttpResponse<String> postDebug(String token, UUID appId, String question)
       throws Exception {
+    return postDebug(token, appId, question, null);
+  }
+
+  private HttpResponse<String> postDebug(String token, UUID appId, String question, String context)
+      throws Exception {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create(base() + "/api/v1/assistants/" + appId + "/debug"))
             .timeout(Duration.ofSeconds(30))
@@ -256,7 +277,10 @@ class AssistantDebugHttpTest {
             .header("Authorization", "Bearer " + token)
             .POST(
                 HttpRequest.BodyPublishers.ofString(
-                    "{\"question\":\"" + question + "\"}", StandardCharsets.UTF_8))
+                    context == null
+                        ? "{\"question\":\"" + question + "\"}"
+                        : "{\"question\":\"" + question + "\",\"context\":\"" + context + "\"}",
+                    StandardCharsets.UTF_8))
             .build();
     return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
   }

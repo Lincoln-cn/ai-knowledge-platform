@@ -745,7 +745,17 @@ public class ChatService {
    * @throws BusinessException 应用不存在 / 不可见（404）· 空问题（400）· 上游失败（502）
    */
   public DebugAnswer debugTurn(UUID appId, String question) {
-    return runDebug(appId, question, null);
+    return debugTurn(appId, question, null);
+  }
+
+  /**
+   * 同上，但可以带一段"人工置入的上下文"。
+   *
+   * <p>★ 这条路径<strong>不检索</strong>：{@code context} 非空时直接把它拼在问题之后， 用于评测里控制 A/B 上下文（D7 预跑），也用于排障
+   * "只测模型、不测检索"。它同样不写会话记录，不产生引用。
+   */
+  public DebugAnswer debugTurn(UUID appId, String question, String context) {
+    return runDebug(appId, question, null, context);
   }
 
   /**
@@ -805,35 +815,55 @@ public class ChatService {
     }
   }
 
-  private DebugAnswer runDebug(UUID appId, String question, String roleOverride) {
+  private DebugAnswer runDebug(UUID appId, String question, String roleOverride, String context) {
     requireDebugQuestion(question);
     String trimmed = question.strip();
-    return runDebug(turns.prepareDebug(appId, trimmed), trimmed, roleOverride);
+    return runDebug(turns.prepareDebug(appId, trimmed), trimmed, roleOverride, context);
   }
 
   private DebugAnswer runDebug(
       ChatTurnWriter.PreparedTurn turn, String trimmed, String roleOverride) {
+    return runDebug(turn, trimmed, roleOverride, null);
+  }
+
+  private DebugAnswer runDebug(
+      ChatTurnWriter.PreparedTurn turn, String trimmed, String roleOverride, String context) {
     UUID appId = turn.appId();
     long startedAt = System.nanoTime();
     RetrievalParams retrieval = effectiveRetrieval(turn);
     // ★ 调试链路不写库、没有会话历史 ⇒ 对话上文传 null（#297 的指代消解只在正式链路生效）
     // ★ 应用调试轮不消费 notice：它返回的是结构化结果（refs + 拒答判定），
     //   没有一条给终端用户看的"原因"通道。留在这里会让调用方以为该显示它。
-    RetrievalOutcome outcome =
-        retrieve(trimmed, turn.kbIds(), null, turn.modelId(), retrieval, null);
-    List<SourceRef> refs = outcome.refs();
+    List<SourceRef> refs;
+    String prompt;
+    String contextBlock = context == null ? "" : context.strip();
+    if (contextBlock.isEmpty()) {
+      RetrievalOutcome outcome =
+          retrieve(trimmed, turn.kbIds(), null, turn.modelId(), retrieval, null);
+      refs = outcome.refs();
 
-    if (refuses(refs, retrieval)) {
-      log.info("应用 {} 的调试命中零引用且策略为 REFUSE ⇒ 直接回拒答文案", appId);
-      return new DebugAnswer(NO_REF_REFUSAL, refs, elapsedMs(startedAt), null);
+      if (refuses(refs, retrieval)) {
+        log.info("应用 {} 的调试命中零引用且策略为 REFUSE ⇒ 直接回拒答文案", appId);
+        return new DebugAnswer(NO_REF_REFUSAL, refs, elapsedMs(startedAt), null);
+      }
+
+      prompt =
+          promptOf(
+              trimmed,
+              outboundRefs(refs, turn.conversationId()),
+              systemPromptOrNull(turn, roleOverride));
+      auditInjection(refs, java.util.Map.of(), turn.conversationId());
+    } else {
+      // ★ 人工置入上下文：不检索、不拒答、不产生 refs。格式与检索上下文刻意不同，
+      //   防止把"评测置入的材料"误读成平台真的检索到了这些来源。
+      refs = List.of();
+      prompt =
+          promptOf(trimmed, List.of(), systemPromptOrNull(turn, roleOverride))
+              + "\n\n参考资料（调试时人工置入，未经过检索，不产生引用）：\n"
+              + contextBlock
+              + "\n\n请只依据以上资料回答；每个事实断言后用 [N] 标注它依据的资料编号；"
+              + "资料不足时直说资料不足，不要补充资料外的内容。";
     }
-
-    String prompt =
-        promptOf(
-            trimmed,
-            outboundRefs(refs, turn.conversationId()),
-            systemPromptOrNull(turn, roleOverride));
-    auditInjection(refs, java.util.Map.of(), turn.conversationId());
     DebugCollector collector = new DebugCollector();
     try {
       chatStream.stream(

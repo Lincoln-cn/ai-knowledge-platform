@@ -47,7 +47,9 @@ public class DebugChatController {
   @PreAuthorize("hasAuthority('assistant:view')")
   public ApiResponse<ChatService.DebugAnswer> debug(
       @PathVariable UUID id, @RequestBody DebugBody body) {
-    return ApiResponse.ok(chat.debugTurn(id, body == null ? null : body.question()));
+    return ApiResponse.ok(
+        chat.debugTurn(
+            id, body == null ? null : body.question(), body == null ? null : body.context()));
   }
 
   /**
@@ -78,7 +80,7 @@ public class DebugChatController {
    * <p>★ 只有 {@code question}：模型 / 知识库 / 角色 / 检索参数全部来自应用配置 —— 请求体里再收一份， 就等于允许"调试时用 A 配置、线上用 B 配置"，
    * 而那正是 {@code BR-02-08} 要防的。
    */
-  public record DebugBody(String question) {}
+  public record DebugBody(String question, String context) {}
 
   /**
    * 对比调试的请求体。

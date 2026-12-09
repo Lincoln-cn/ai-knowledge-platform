@@ -353,8 +353,13 @@ export const setAssistantTrigger = (id: string, cron: string | null) =>
     body: { cron }
   })
 
-/** 调试问答不产生正式会话记录，故走独立接口 */
-export const debugAssistant = (id: string, question: string) =>
+/**
+ * 调试问答不产生正式会话记录，故走独立接口。
+ *
+ * `context` 非空时只调模型、不检索：把这段文字直接作为参考资料拼进提示词，
+ * 用于 D7 的受控 A/B 与“只测模型”排障；响应里的 `refs` 始终为空。
+ */
+export const debugAssistant = (id: string, question: string, context?: string) =>
   request<{
     answer: string
     refs: unknown[]
@@ -365,7 +370,7 @@ export const debugAssistant = (id: string, question: string) =>
     method: 'POST',
     url: '/assistants/:id/debug',
     path: { id },
-    body: { question }
+    body: { question, context }
   })
 
 /**
