@@ -1,6 +1,6 @@
 package cn.lincoln.aiplatform.toolkit.springai.builtin;
 
-import java.net.URI;
+import cn.lincoln.aiplatform.toolkit.springai.outbound.OutboundGuard;
 import java.util.List;
 import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springframework.ai.chat.model.ToolContext;
@@ -18,11 +18,11 @@ public class WebFetchTool {
   private static final System.Logger LOG = System.getLogger(WebFetchTool.class.getName());
 
   private final SmartWebFetchTool delegate;
-  private final List<String> allowlist;
+  private final OutboundGuard guard;
 
   public WebFetchTool(SmartWebFetchTool delegate, List<String> allowlist) {
     this.delegate = delegate;
-    this.allowlist = allowlist == null ? List.of() : List.copyOf(allowlist);
+    this.guard = new OutboundGuard(allowlist);
   }
 
   @Tool(name = "WebFetch", description = "抓取一个网页并整理成 markdown；只允许访问出站白名单里的域名")
@@ -43,38 +43,11 @@ public class WebFetchTool {
   }
 
   private void checkAllowed(String rawUrl) {
-    URI uri;
     try {
-      uri = URI.create(rawUrl);
+      guard.check(rawUrl);
     } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException("URL 不合法：" + rawUrl);
+      LOG.log(System.Logger.Level.WARNING, "WebFetch 拒绝出站：{0}", e.getMessage());
+      throw e;
     }
-    String scheme = uri.getScheme();
-    String host = uri.getHost();
-    if (scheme == null
-        || host == null
-        || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-      throw new IllegalArgumentException("只支持 http/https URL：" + rawUrl);
-    }
-    boolean allowed =
-        allowlist.stream()
-            .map(String::trim)
-            .filter(entry -> !entry.isEmpty())
-            .anyMatch(entry -> matches(entry, host));
-    if (!allowed) {
-      LOG.log(System.Logger.Level.WARNING, "WebFetch 拒绝出站：{0} 不在白名单 {1} 里", host, allowlist);
-      throw new IllegalStateException("域名不在出站白名单里：" + host);
-    }
-  }
-
-  /** 白名单条目：精确域名或 {@code *.example.com} 后缀。 */
-  static boolean matches(String entry, String host) {
-    String value = entry.toLowerCase();
-    String target = host.toLowerCase();
-    if (value.startsWith("*.")) {
-      String suffix = value.substring(1); // ".example.com"
-      return target.endsWith(suffix);
-    }
-    return target.equals(value);
   }
 }
