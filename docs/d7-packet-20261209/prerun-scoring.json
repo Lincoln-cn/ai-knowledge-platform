@@ -1,0 +1,133 @@
+{
+  "label": "单人预跑（agent 标注），不是基线",
+  "model": "deepseek-flash",
+  "packet": "docs/d7-packet-20261209",
+  "scored_by": "agent",
+  "date": "2026-12-10",
+  "faithfulness": "20/20 = 1.00（仅按判定标准核“有依据断言”；多数答案为列冲突或拒答）",
+  "accuracy": "10/20 = 50%（fact 3.5/10，cross 1/5，no-answer 5/5）",
+  "noise_sensitivity": "0/10",
+  "caveat": "知识库文档自相矛盾；高忠实度不代表检索或回答可用。正式基线仍需两人独立判定。",
+  "rows": [
+    {
+      "id": "D7-F01",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F02",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F03",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F04",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F05",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F06",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F07",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F08",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F09",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-F10",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-C01",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-C02",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-C03",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-C04",
+      "accuracy": 0,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-C05",
+      "accuracy": 0.5,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-N01",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-N02",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-N03",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-N04",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    },
+    {
+      "id": "D7-N05",
+      "accuracy": 1,
+      "faithfulness": 1,
+      "b_worse": 0
+    }
+  ]
+}
