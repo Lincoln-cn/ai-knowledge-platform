@@ -19,7 +19,8 @@ import org.springframework.ai.chat.client.ChatClient;
 /**
  * 通用子代理：把 Task 工具的一次调用变成一次独立的模型请求。
  *
- * <p>它没有工具，只做阅读上下文后的归纳与拆解；需要动手的子任务仍应回到主代理。这样接的是“真执行”，不是把 Task 工具 注册成空壳——主代理确实会拿到一段由另一个模型请求产生的结果。
+ * <p>0.18.0 起它带着当前应用的工具有限多轮（最多 3 轮 / 单轮 5 次），但仍过滤 Task（防递归）与
+ * AskUserQuestion（子代理不弹用户问题）；没有运行上下文时才退回一次性补全。这样接的是“真执行”，不是把 Task 工具注册成空壳——主代理确实会拿到一段由另一个模型请求产生的结果。
  */
 public final class PromptSubagent {
 
@@ -54,7 +55,7 @@ public final class PromptSubagent {
 
     @Override
     public String getDescription() {
-      return "只做阅读与归纳的分析员，不调用工具；适合让另一个上下文独立拆解问题或总结材料。";
+      return "在独立上下文里阅读、归纳，必要时调用工具；不弹用户问题，适合拆解问题或总结材料。";
     }
 
     @Override
