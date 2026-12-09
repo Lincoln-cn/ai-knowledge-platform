@@ -14,6 +14,7 @@ import cn.lincoln.aiplatform.conversation.application.ChatStreamProperties;
 import cn.lincoln.aiplatform.conversation.application.ChatStreamWriter;
 import cn.lincoln.aiplatform.conversation.application.ChatTurnStore;
 import cn.lincoln.aiplatform.conversation.application.ChatTurnWriter;
+import cn.lincoln.aiplatform.conversation.application.TraceStore;
 import cn.lincoln.aiplatform.conversation.support.AssistantGeneratedTextWait;
 import cn.lincoln.aiplatform.conversation.support.FakeChatPorts;
 import cn.lincoln.aiplatform.conversation.support.FakeChatStreamPorts;
@@ -194,6 +195,8 @@ class ChatStreamHttpTest {
 
   @Autowired ChatStopSignal stopSignal;
 
+  @Autowired TraceStore traceStore;
+
   /** 每个用例自己装一个假模型（见 {@link FakeChatStreamPorts}）；本类每个用例都必须先 set。 */
   @Autowired AtomicReference<ChatStreamPort> fakeModel;
 
@@ -317,6 +320,46 @@ class ChatStreamHttpTest {
     fakeModel.set(null);
     // ★ 注入是"按用例"的一次性开关：不重置的话它会漏到下一条用例（而它正是"写失败⇒FAILED"的成因）
     resetWriteFailureInjection();
+  }
+
+  // ────────────────────────── C6：一次请求的链路 ──────────────────────────
+
+  /**
+   * ★ C6 判据：同一次请求产生的 retrieval / LLM 段，必须能按 {@code meta.traceId} 串起来。
+   *
+   * <p>这条用真 HTTP + 真库：只断言"有 traceId 字段"是不够的（那是既有契约，改之前就绿）； 这里读的是 trace 详情里真的有两类段，并且状态已收口。
+   */
+  @Test
+  void requestTraceJoinsRetrievalAndLlmUnderOneTraceId() throws Exception {
+    Fixture fixture = seedWithVisibleSegment();
+    fakeModel.set(FakeChatStreamPorts.longAnswerStreaming(5, 3));
+
+    Response response = chat(login(), body(fixture.appId(), null, "差旅住宿标准"));
+    assertThat(response.status()).isEqualTo(200);
+    String meta = response.dataOf("meta");
+    java.util.regex.Matcher matcher =
+        java.util.regex.Pattern.compile("\"traceId\":\"([^\"]+)\"").matcher(meta);
+    assertThat(matcher.find()).as("meta 必须带 traceId").isTrue();
+    String traceId = matcher.group(1);
+
+    TraceStore.Detail detail =
+        traceStore.find(traceId).orElseThrow(() -> new AssertionError("没有写入 trace：" + traceId));
+    assertThat(detail.summary().status()).as("流正常收口后 trace 不能还是 RUNNING").isNotEqualTo("RUNNING");
+    assertThat(detail.spans())
+        .as("C6：检索段与模型段必须在同一条 trace 下")
+        .extracting(TraceStore.SpanView::kind)
+        .contains("RETRIEVAL", "LLM");
+    assertThat(detail.spans())
+        .as("每段都必须带耗时（排查链路靠它定位慢在哪）")
+        .allSatisfy(span -> assertThat(span.durationMs()).isGreaterThanOrEqualTo(0L));
+    assertThat(traceStore.list(traceId, null, 10))
+        .as("列表按 traceId 能查到同一行（页面首屏走的就是这条 SQL）")
+        .extracting(TraceStore.Summary::traceId)
+        .contains(traceId);
+    assertThat(traceStore.list(null, detail.summary().conversationId(), 10))
+        .as("按会话查也要能查到（会话详情跳链路时用）")
+        .extracting(TraceStore.Summary::traceId)
+        .contains(traceId);
   }
 
   // ────────────────────────── ① 正常路径：序列 + 落库 ──────────────────────────

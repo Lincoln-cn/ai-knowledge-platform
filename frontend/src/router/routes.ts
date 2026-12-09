@@ -171,6 +171,9 @@ export const navGroups: NavGroup[] = [
       // 审计回答"谁动了配置"，拦截回答"谁的问题被挡住了"：前者关心权限，后者关心内容安全，
       // 合规汇报里也是两栏，所以始终是两张表
       { path: '/audit', label: '审计记录', icon: 'Document' },
+      // 请求链路是“一次问答内部发生了什么”，与审计“谁改了配置”同属排查材料，
+      // 但读的是检索/模型/工具耗时，不是操作留痕 —— 所以单独一页，不塞进审计表。
+      { path: '/audit-traces', label: '请求链路', icon: 'Connection' },
       { path: '/guard-hits', label: '拦截记录', icon: 'Filter' },
       // 登录日志是"怎么进的门"，与审计表分开：受众（安全排查）、保留期都不同（V104 注释）
       { path: '/login-logs', label: '登录日志', icon: 'Key' },

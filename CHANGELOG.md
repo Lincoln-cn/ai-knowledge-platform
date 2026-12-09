@@ -7,6 +7,42 @@
 
 ---
 
+## 0.17.0 · 检索质量与可观测：请求链路、忠实度抽样与重排触发（2026-12-09）
+
+### 这一版能做什么
+
+- **一次请求的全链路可查**：每次问答生成一个 `traceId`，把检索、每轮模型调用、每次工具调用写成
+  `cv_trace` / `cv_trace_span`；管理页「审计与风险 → 请求链路」可按 `traceId` / 会话查列表与时间线。
+  链路写入是旁路：写失败只 warn，不影响回答；30 天后自动清理。
+- **D7 抽样可复跑**：固定 20 条问题（10 事实 / 5 跨段 / 5 语料外）落在
+  `tools/faithfulness_questions.json`；`tools/faithfulness_noise_probe.py` 跑 A（正常上下文）/
+  B（混入 2–3 段无关段落）两遍，产出 `answers.json` + `worksheet.md`。脚本**只出答案、不判分**，
+  忠实度/噪声敏感度仍按抽查表由两人独立判。
+- **重排触发有依据**：合成语料 B1 81.5% / B3 67.2% 满足 `10 §4.5` 的“B1 达标、B3 不达标”条件；
+  保留现有 cross-encoder（窗口 10、截断 512），不引入新模型。结论与对照读数见
+  `docs/技术结论/0.17.0-重排触发与读数.md`。
+
+### 取舍
+
+- **trace 不写进回答正文**：`traceId` 走既有 `meta` 事件，不新增页面必须读的字段；
+  列表默认只查最近 50 条，避免“审计页变成全表扫描”。
+- **D7 不自动化**：`13 §12.13` 与 `backend/tools/check_quality_metrics.py` 明确本版人工抽查；
+  没有真实上游模型时不出数，验收报告写“未出”，不写 0 或估算值。
+- **重排不加新模型**：触发条件已由现有 cross-encoder 覆盖；再引一个模型只会增加部署对象，
+  收益没有对照读数支撑。
+
+### 验证
+
+- 后端：`ChatStreamHttpTest` 12/12（含 `requestTraceJoinsRetrievalAndLlmUnderOneTraceId`）；
+  `MigrationIntegrationTest` 5/5；`check_quality_metrics.py --self-check` 通过。
+- 前端：`npm run typecheck` 0 错；`npm test` 89 pass；`npm run build` / `npm run build:mock` 通过；
+  `check_design` 活代码违规 0；`check_mock_endpoints` 跳过 45 与基线一致；
+  `check_pending_endpoints` 台账 0；`verify_permissions` 通过（`/audit-traces` 只给 ADMIN）。
+- 视觉：真实栈截图 `D:/tmp/trace-list.png`（列表）、`D:/tmp/trace-detail.png`（时间线抽屉）；
+  示例行 `trace_demo_c6` 由本地库插入，验证完可删。
+
+---
+
 ## 0.16.0 · 安全与输入边界：注入审计、PII 掩码、任务总超时与首页收口（2026-12-07）
 
 ### 这一版能做什么

@@ -196,6 +196,7 @@ final class CaliberShape {
           "conversation/V128__conversation_chat_settings_retrieval_mode.sql",
           "conversation/V129__feedback_event.sql",
           "conversation/V137__share_shared_with.sql",
+          "conversation/V158__cv_request_trace.sql",
           "toolkit/V130__tool_execution.sql",
           "toolkit/V131__tool_binding.sql",
           "toolkit/V133__agent_task.sql",

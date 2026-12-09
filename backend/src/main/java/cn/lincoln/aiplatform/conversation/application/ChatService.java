@@ -349,6 +349,9 @@ public class ChatService {
    */
   private SegmentRetrievalPort retrievalService;
 
+  /** 链路账（C6）；{@code null} = 没装配，整条链退化成 noop。 */
+  private TraceStore traceStore;
+
   /**
    * 检索服务（`#378` 收口之后，对话与命中测试走的是同一段策略）。
    *
@@ -358,6 +361,11 @@ public class ChatService {
   @Autowired(required = false)
   public void setRetrievalService(SegmentRetrievalPort retrievalService) {
     this.retrievalService = retrievalService;
+  }
+
+  @Autowired(required = false)
+  public void setTraceStore(TraceStore traceStore) {
+    this.traceStore = traceStore;
   }
 
   /**
@@ -1081,8 +1089,17 @@ public class ChatService {
                 // ★ 这一轮落到哪条会话必须告诉调用方（`#1.8`）：不带 conversationId 的请求会
                 //   续写"最近一条同 (人, 应用) 的会话"，集成方只能靠这个字段维护自己的会话状态。
                 turn.conversationId() == null ? null : turn.conversationId().toString()));
+    TurnTrace trace =
+        TurnTrace.begin(
+            traceStore,
+            turn.traceId(),
+            turn.conversationId(),
+            turn.appId(),
+            turn.assistantMessageId(),
+            question);
     Run run =
-        new Run(assembler, turn.assistantMessageId(), startedAtNanos, sink, mountedArtifactIds);
+        new Run(
+            assembler, turn.assistantMessageId(), startedAtNanos, sink, mountedArtifactIds, trace);
     // ★ 收尾入口在这里交出去（它只指向同一个 Run 的收尾方法，不含任何判据）
     terminalGate.onSecondTerminal(() -> finishTurn(turn, run, run.pathOf(), upstreamFailed(run)));
     // ★★ 从 `begin` 到 `awaitTerminal` 的整段必须包在 try 里 —— 这一段里任何异常逃出去，就等于
@@ -1127,6 +1144,7 @@ public class ChatService {
       // ★ 指代消解的对话上文（#297 判据 3）：最近 2 轮的「问 + 答前 200 字」，
       //   只给查询理解那段提示词用（不进模型 prompt、不额外加 LLM 调用）。
       // ★★ 续写**不检索**（见 streamTurn 的 javadoc）：`outcome` 保持 null，下游三处都按它分支。
+      long retrievalStartedAt = System.nanoTime();
       RetrievalOutcome outcome =
           continuing
               ? null
@@ -1138,6 +1156,18 @@ public class ChatService {
                   retrieval,
                   recentContextOf(turn));
       List<SourceRef> refs = continuing ? List.of() : outcome.refs();
+      if (!continuing) {
+        run.trace.span(
+            "RETRIEVAL",
+            "total",
+            "OK",
+            elapsedMs(retrievalStartedAt),
+            Map.of("hits", refs.size(), "stages", outcome.stages().size()));
+        for (var stage : outcome.stages()) {
+          run.trace.span(
+              "RETRIEVAL", stage.name(), "OK", stage.ms(), Map.of("count", stage.count()));
+        }
+      }
       // ★ notice 只在这一轮零引用时非空 ⇒ 随 refs 帧一起发出去，界面才说得出"为什么没有引用"。
       //   这是本项目的头号病（silent-failure）在检索链路上的收口点：没有它，用户与管理员
       //   面对的都是同一句"没有引用"，而这句后面有六种完全不同的成因。
@@ -1437,24 +1467,48 @@ public class ChatService {
                     runToolLoop(turn, toolConversation, tools, toolScope, toolActor, run);
                   }
                 } else if (messages.isEmpty()) {
-                  chatStream.stream(
-                      turn.modelId(),
-                      promptOf(
-                          question,
-                          promptRefs,
-                          systemPromptOrNull(turn),
-                          promptNeighborTexts,
-                          memoryBlock),
-                      turn.thinkingEnabled(),
-                      Duration.ofMillis(properties.idleTimeoutMs()),
-                      run);
+                  long llmStartedAt = System.nanoTime();
+                  boolean llmOk = false;
+                  try {
+                    chatStream.stream(
+                        turn.modelId(),
+                        promptOf(
+                            question,
+                            promptRefs,
+                            systemPromptOrNull(turn),
+                            promptNeighborTexts,
+                            memoryBlock),
+                        turn.thinkingEnabled(),
+                        Duration.ofMillis(properties.idleTimeoutMs()),
+                        run);
+                    llmOk = true;
+                  } finally {
+                    run.trace.span(
+                        "LLM",
+                        "stream",
+                        llmOk ? "OK" : "FAILED",
+                        elapsedMs(llmStartedAt),
+                        Map.of());
+                  }
                 } else {
-                  chatStream.streamConversation(
-                      turn.modelId(),
-                      messages,
-                      turn.thinkingEnabled(),
-                      Duration.ofMillis(properties.idleTimeoutMs()),
-                      run);
+                  long llmStartedAt = System.nanoTime();
+                  boolean llmOk = false;
+                  try {
+                    chatStream.streamConversation(
+                        turn.modelId(),
+                        messages,
+                        turn.thinkingEnabled(),
+                        Duration.ofMillis(properties.idleTimeoutMs()),
+                        run);
+                    llmOk = true;
+                  } finally {
+                    run.trace.span(
+                        "LLM",
+                        "stream",
+                        llmOk ? "OK" : "FAILED",
+                        elapsedMs(llmStartedAt),
+                        Map.of());
+                  }
                 }
               } catch (StopUpstream cancel) {
                 // 用户停止 / 已判超时：不是错，终态由收尾线程按标志决定
@@ -1617,6 +1671,19 @@ public class ChatService {
       }
 
       @Override
+      public void onModelReply(
+          int round, long durationMs, Integer promptTokens, Integer completionTokens) {
+        java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        if (promptTokens != null) {
+          detail.put("promptTokens", promptTokens);
+        }
+        if (completionTokens != null) {
+          detail.put("completionTokens", completionTokens);
+        }
+        run.trace.span("LLM", "round-" + round, "OK", durationMs, detail);
+      }
+
+      @Override
       public void onResult(cn.lincoln.aiplatform.toolkit.ToolLoop.Step step) {
         run.assembler.toolResult(
             new StreamEvent.ToolResultEvent(
@@ -1626,6 +1693,12 @@ public class ChatService {
                 step.content(),
                 step.truncated(),
                 step.durationMs()));
+        run.trace.span(
+            "TOOL",
+            step.toolName(),
+            step.status(),
+            step.durationMs(),
+            Map.of("callId", step.callId(), "truncated", step.truncated()));
         UUID invocationId = invocationIds.remove(step.callId());
         if (invocationId != null) {
           // ★ 产物必须先落（外键挂在调用行上），再收终态
@@ -1987,6 +2060,12 @@ public class ChatService {
       log.info("终态帧写不出去（连接已断）：{} —— 库里仍会落终态", gone.getMessage());
     } finally {
       persistTerminal(turn, run, path, durationMs, upstreamFailed);
+      StreamEvent.StreamDoneEvent done = run.assembler.done();
+      run.trace.finish(
+          path.name(),
+          durationMs,
+          done == null ? null : done.tokens().prompt(),
+          done == null ? null : done.tokens().completion());
     }
   }
 
@@ -3245,6 +3324,9 @@ public class ChatService {
     /** 本轮显式挂载的产物（{@code 0.14.0 · B2}）；{@code null} = 旧客户端，保留自动带上一轮产物名。 */
     private final List<UUID> mountedArtifactIds;
 
+    /** 本轮的链路账（C6）。 */
+    private final TurnTrace trace;
+
     /** ★ 写连接与心跳线程都会写出 ⇒ 全部过这把锁（装配器刻意不做线程安全）。 */
     private final ReentrantLock writeLock = new ReentrantLock();
 
@@ -3298,12 +3380,14 @@ public class ChatService {
         UUID messageId,
         long startedAtNanos,
         EventSink sink,
-        List<UUID> mountedArtifactIds) {
+        List<UUID> mountedArtifactIds,
+        TurnTrace trace) {
       this.assembler = assembler;
       this.messageId = messageId;
       this.startedAtNanos = startedAtNanos;
       this.sink = sink;
       this.mountedArtifactIds = mountedArtifactIds == null ? null : List.copyOf(mountedArtifactIds);
+      this.trace = trace == null ? TurnTrace.noop() : trace;
       this.lastBusinessFrameAtNanos = startedAtNanos;
       this.lastHeartbeatAtNanos = startedAtNanos;
       this.lastFlushAtNanos = startedAtNanos;

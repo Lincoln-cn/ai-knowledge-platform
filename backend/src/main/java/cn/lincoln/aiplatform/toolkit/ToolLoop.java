@@ -194,7 +194,14 @@ public final class ToolLoop {
         break;
       }
       round++;
+      long modelStartedAt = System.nanoTime();
       LoopReply reply = chat.complete(modelId, messages, tools, timeout);
+      long modelElapsedMs = (System.nanoTime() - modelStartedAt) / 1_000_000L;
+      listener.onModelReply(
+          round,
+          modelElapsedMs,
+          reply.usage() == null ? null : reply.usage().promptTokens(),
+          reply.usage() == null ? null : reply.usage().completionTokens());
       lastText = reply.text();
       finishReason = reply.finishReason();
       if (reply.usage() != null && reply.usage().promptTokens() != null) {
@@ -469,6 +476,14 @@ public final class ToolLoop {
     void onCall(String callId, String toolName, String args, int seq);
 
     void onResult(Step step);
+
+    /**
+     * 每轮模型调用结束（{@code C6}）：链路页用它画 LLM 段。
+     *
+     * <p>★ 默认空实现 —— 已有调用方（单测、调试）不用为一个观测钩子改签名； 工具循环仍是唯一知道 "这轮模型调了多久"的地方，所以时间必须在这里取。
+     */
+    default void onModelReply(
+        int round, long durationMs, Integer promptTokens, Integer completionTokens) {}
 
     /** 什么都不做的实现（单元测试与"只要结果不要事件"的调用方用）。 */
     static Listener noop() {
