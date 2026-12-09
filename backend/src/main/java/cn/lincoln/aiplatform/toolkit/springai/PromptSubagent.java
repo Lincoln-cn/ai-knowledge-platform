@@ -1,8 +1,13 @@
 package cn.lincoln.aiplatform.toolkit.springai;
 
+import cn.lincoln.aiplatform.platform.model.ChatMessage;
 import cn.lincoln.aiplatform.platform.model.SubagentChatPort;
 import cn.lincoln.aiplatform.toolkit.ToolCallContext;
+import cn.lincoln.aiplatform.toolkit.ToolLoop;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springaicommunity.agent.common.task.subagent.SubagentDefinition;
 import org.springaicommunity.agent.common.task.subagent.SubagentExecutor;
 import org.springaicommunity.agent.common.task.subagent.SubagentReference;
@@ -79,6 +84,14 @@ public final class PromptSubagent {
   private record Executor(SubagentChatPort subagentChat, ChatClient.Builder chatClientBuilder)
       implements SubagentExecutor {
 
+    private static final org.slf4j.Logger log =
+        org.slf4j.LoggerFactory.getLogger(PromptSubagent.class);
+
+    /** 0.18.0：子任务检查点只保留“上一次最终回答”，恢复时作为上下文继续；不重放已执行的工具。 */
+    private static final Map<String, String> CHECKPOINTS = new ConcurrentHashMap<>();
+
+    private static final int MAX_CHECKPOINTS = 200;
+
     @Override
     public String getKind() {
       return KIND;
@@ -87,17 +100,96 @@ public final class PromptSubagent {
     @Override
     public String execute(TaskCall call, SubagentDefinition definition) {
       String system =
-          "你是「" + definition.getName() + "」。" + definition.getDescription() + " 只输出结论与依据，不要假装调用工具。";
+          "你是「"
+              + definition.getName()
+              + "」。"
+              + definition.getDescription()
+              + " 只输出结论与依据；可以用工具，但不要把工具调用过程写进最终结论。";
       String prompt = call.prompt() == null ? "" : call.prompt();
+      String checkpointId =
+          call.resume() == null || call.resume().isBlank()
+              ? UUID.randomUUID().toString().substring(0, 8)
+              : call.resume();
+      String checkpoint = CHECKPOINTS.get(checkpointId);
+      if (checkpoint != null) {
+        prompt = "上一次子任务的结果：\n" + checkpoint + "\n\n继续：" + prompt;
+      }
       // ★ 优先用这一轮对话实际选中的模型；没有模型上下文时才回退到全局 ChatClient。
       java.util.UUID modelId = ToolCallContext.modelId();
+      ToolCallContext.Run run = ToolCallContext.run();
       String text;
-      if (subagentChat != null && modelId != null) {
-        text = subagentChat.complete(modelId, system, prompt);
+      if (run != null && modelId != null && !run.tools().isEmpty() && run.chat() != null) {
+        // ★ 0.18.0：子代理不再是“一次性补全”，而是带着当前应用的工具有限多轮。
+        //   去掉 Task（递归）与 AskUserQuestion（子代理不该弹用户问题），其余工具仍然受同一 ScopeFilter 约束。
+        List<cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec> tools =
+            run.tools().stream()
+                .filter(tool -> !"Task".equals(tool.name()))
+                .filter(tool -> !"AskUserQuestionTool".equals(tool.name()))
+                .toList();
+        if (!tools.isEmpty()) {
+          ToolLoop loop = new ToolLoop(run.chat(), run.registry(), 3, 5);
+          List<ChatMessage> conversation = List.of(ChatMessage.user(system + "\n\n" + prompt));
+          ToolLoop.Result result;
+          try {
+            result =
+                loop.run(
+                    modelId,
+                    conversation,
+                    tools,
+                    run.scope(),
+                    run.subjectId(),
+                    run.clearance(),
+                    run.conversationId(),
+                    run.kbIds(),
+                    run.timeout(),
+                    ToolLoop.Listener.noop());
+          } catch (RuntimeException first) {
+            // ★ 只重试一次：模型/上游的瞬时失败值得再给一次；工具是否幂等由工具自己负责。
+            log.warn("子代理首轮失败，重试一次：{}", first.getMessage());
+            result =
+                loop.run(
+                    modelId,
+                    conversation,
+                    tools,
+                    run.scope(),
+                    run.subjectId(),
+                    run.clearance(),
+                    run.conversationId(),
+                    run.kbIds(),
+                    run.timeout(),
+                    ToolLoop.Listener.noop());
+          }
+          text = result.text();
+        } else {
+          text = oneShot(subagentChat, chatClientBuilder, modelId, system, prompt);
+        }
       } else {
-        text = chatClientBuilder.build().prompt().system(system).user(prompt).call().content();
+        text = oneShot(subagentChat, chatClientBuilder, modelId, system, prompt);
       }
-      return text == null || text.isBlank() ? "（子代理没有返回内容）" : text;
+      if (text == null || text.isBlank()) {
+        return "（子代理没有返回内容）";
+      }
+      remember(checkpointId, text);
+      return text + "\n\n（续跑标识：" + checkpointId + "）";
+    }
+
+    private static void remember(String id, String text) {
+      if (CHECKPOINTS.size() >= MAX_CHECKPOINTS) {
+        CHECKPOINTS.clear();
+      }
+      CHECKPOINTS.put(id, text);
+    }
+
+    private static String oneShot(
+        SubagentChatPort subagentChat,
+        ChatClient.Builder chatClientBuilder,
+        java.util.UUID modelId,
+        String system,
+        String prompt) {
+      if (subagentChat != null && modelId != null) {
+        return subagentChat.complete(modelId, system, prompt);
+      }
+      return chatClientBuilder.build().prompt().system(system).user(prompt).call().content();
     }
   }
 }

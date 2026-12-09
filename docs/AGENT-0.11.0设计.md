@@ -250,3 +250,15 @@ AgentLoop.run(goal, budget)
 
 **B2 与旧行为的关系**：旧客户端不传字段 ⇒ 服务端仍自动带上一轮 `SUCCEEDED` 任务的最多 10 个文件名（兼容，不打断既有会话）；
 新前端每轮都传数组（可能为空）⇒ "带不带、带哪些"由用户显式决定，界面清单与计划里看到的名字一致。
+
+## 十二、0.18.0 落地记录（2026-12-10）
+
+| # | 项 | 做法 | 判据 |
+|---|---|---|---|
+| A5 | Task 子代理多轮 | `PromptSubagent` 从 `ToolCallContext.Run` 取当前应用的模型/注册表/工具/范围/超时，建嵌套 `ToolLoop`（3 轮、单轮 5 次）；过滤 `Task` 与 `AskUserQuestionTool`，其余工具同受 `ScopeFilter` 约束。 | `PromptSubagentTest#runsToolsForMultipleRoundsAndFiltersRecursiveTools`：模型声明里只有 `echo`，第二轮能看到 `TOOL` 消息 |
+| A5 | 检查点/恢复 | 每次结果附「续跑标识」；`TaskCall.resume` 命中时把上一次最终回答作为上下文继续；检查点只存回答，不重放工具。 | `PromptSubagentTest#resumesFromCheckpointAndReusesThePriorResult`：第二次 prompt 含上一次回答 |
+| A5 | 失败重试 | 嵌套循环首轮抛 `RuntimeException` 时按同一会话重试一次；第二次失败原样抛出。 | 代码路径 + 日志；不吞异常 |
+| C5 | 出站守卫 | `OutboundGuard` 统一 WebFetch/WebSearch/Bash 的显式 URL；空白名单 fail-closed；只允许 80/443；拒绝私网/回环/链路本地/元数据地址；拒绝写 `tool.invoke` 审计。 | `OutboundGuardTest` 5 条 + `OutboundToolGuardTest` 4 条 |
+| C5 | Bash 边界 | Bash 仍默认不装配；开启后扫描命令里的 http(s) URL 与网络客户端；未写 URL 的客户端属残余风险，文档写明。 | `OutboundToolGuardTest#deniesBashWithExplicitPrivateUrl` |
+
+**为什么检查点只存回答**：社区 `TaskTool` 的 executor 只拿到 `TaskCall`，不暴露 task/call 主键；完整工具序列要另建持久化表并改 Task 协议。本版先把“能续、能带上下文”做成可验证的一步，副作用不重放；完整检查点属后续扩展，不写进 0.18.0 的判据。

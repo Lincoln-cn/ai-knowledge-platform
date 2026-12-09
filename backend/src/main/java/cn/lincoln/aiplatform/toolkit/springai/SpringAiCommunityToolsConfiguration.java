@@ -1,8 +1,11 @@
 package cn.lincoln.aiplatform.toolkit.springai;
 
 import cn.lincoln.aiplatform.platform.ask.AskQuestionBridge;
+import cn.lincoln.aiplatform.platform.domain.AuditLogPort;
 import cn.lincoln.aiplatform.platform.model.SubagentChatPort;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
+import cn.lincoln.aiplatform.toolkit.springai.outbound.OutboundGuard;
+import cn.lincoln.aiplatform.toolkit.springai.outbound.OutboundToolGuard;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,7 +68,8 @@ public class SpringAiCommunityToolsConfiguration {
       ChatClient.Builder chatClientBuilder,
       ObjectProvider<SubagentChatPort> subagentChat,
       ToolCallbackResolver toolCallbackResolver,
-      AskQuestionBridge askQuestionBridge) {
+      AskQuestionBridge askQuestionBridge,
+      AuditLogPort auditLog) {
     List<ToolExecutor> executors = new ArrayList<>();
 
     // ★ 文件工具必须按会话缓存：Write/Edit 依赖实例记住 Read 过哪些文件，每次新建会让
@@ -238,9 +242,13 @@ public class SpringAiCommunityToolsConfiguration {
               }));
     }
 
+    // ★ C5：WebFetch 在工具内部校验；这里给 WebSearch / Bash 补同一张白名单与拒绝审计。
+    //   白名单为空时 OutboundGuard 本身 fail-closed，所有出站都拒绝。
+    List<ToolExecutor> guarded =
+        OutboundToolGuard.wrap(executors, new OutboundGuard(outboundHosts), auditLog);
     log.info(
-        "社区工具集已装配：{}（Bash={}）", executors.stream().map(ToolExecutor::name).toList(), shellEnabled);
-    return new CommunityToolSet(List.copyOf(executors));
+        "社区工具集已装配：{}（Bash={}）", guarded.stream().map(ToolExecutor::name).toList(), shellEnabled);
+    return new CommunityToolSet(guarded);
   }
 
   @Bean

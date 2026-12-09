@@ -1637,6 +1637,19 @@ public class ChatService {
     java.util.Map<String, UUID> invocationIds = new java.util.concurrent.ConcurrentHashMap<>();
     cn.lincoln.aiplatform.toolkit.ToolLoop.Listener listener =
         toolListener(turn, actor, run, invocationIds);
+    // ★ 0.18.0：Task 子代理要在同一条对话里再跑工具循环，必须拿到同样的模型/范围/工具快照。
+    cn.lincoln.aiplatform.toolkit.ToolCallContext.setModelId(turn.modelId());
+    cn.lincoln.aiplatform.toolkit.ToolCallContext.setRun(
+        new cn.lincoln.aiplatform.toolkit.ToolCallContext.Run(
+            toolRegistry,
+            chatPort,
+            tools,
+            scope,
+            actor,
+            scope.maxClassification(),
+            turn.conversationId(),
+            turn.kbIds(),
+            Duration.ofMillis(properties.idleTimeoutMs())));
     try {
       cn.lincoln.aiplatform.toolkit.ToolLoop.Result result =
           loop.run(
@@ -1676,6 +1689,8 @@ public class ChatService {
       run.upstream.set(ChatStreamPort.End.FAILED);
       run.lastFailReason = unexpected.getMessage();
       log.warn("工具循环异常（按上游失败收尾）", unexpected);
+    } finally {
+      cn.lincoln.aiplatform.toolkit.ToolCallContext.clear();
     }
   }
 
@@ -1841,6 +1856,17 @@ public class ChatService {
     }
     // ★ 子代理（Task）必须继承应用这一轮选的模型；只放在线程上下文里，别让它跟全局默认走。
     cn.lincoln.aiplatform.toolkit.ToolCallContext.setModelId(turn.modelId());
+    cn.lincoln.aiplatform.toolkit.ToolCallContext.setRun(
+        new cn.lincoln.aiplatform.toolkit.ToolCallContext.Run(
+            toolRegistry,
+            chatPort,
+            tools,
+            scope,
+            actor,
+            scope.maxClassification(),
+            turn.conversationId(),
+            turn.kbIds(),
+            Duration.ofMillis(properties.idleTimeoutMs())));
     try {
       cn.lincoln.aiplatform.toolkit.AgentLoop.Result result =
           resume == null

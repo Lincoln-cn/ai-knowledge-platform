@@ -36,7 +36,7 @@ class SpringAiCommunityToolsTest {
         new SpringAiCommunityToolsConfiguration()
             .communityToolSet(
                 workspace, 100, 50, false, "", false, false, true, "", "", false, "", null, null,
-                null, null);
+                null, null, null);
     assertThat(set.executors())
         .extracting(ToolExecutor::name)
         .contains("Read", "Write", "Edit", "Grep", "Glob", "TodoWrite", "Task", "TaskOutput");

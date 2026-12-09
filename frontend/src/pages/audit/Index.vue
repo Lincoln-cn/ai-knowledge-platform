@@ -229,6 +229,7 @@ const RESOURCES = [
   { value: 'GUARD_CATEGORY', label: '围栏分类' },
   { value: 'GUARD_RULE', label: '围栏规则' },
   { value: 'GUARD_SETTINGS', label: '围栏开关' },
+  { value: 'TOOL', label: '工具' },
   { value: 'TOOL_INVOCATION', label: '工具调用' },
   { value: 'AGENT_TASK', label: '智能体任务' },
   // ★ 产物下载（0.12.x）：对象是"哪个文件被下走了"，与"工具跑过什么"是两条线 ——

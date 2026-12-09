@@ -1,5 +1,11 @@
 package cn.lincoln.aiplatform.toolkit;
 
+import cn.lincoln.aiplatform.platform.access.ClassificationLevel;
+import cn.lincoln.aiplatform.platform.access.ScopeFilter;
+import cn.lincoln.aiplatform.platform.model.ChatPort;
+import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -20,6 +26,8 @@ public final class ToolCallContext {
 
   private ToolCallContext() {}
 
+  private static final ThreadLocal<Run> RUN = new ThreadLocal<>();
+
   public static void setModelId(UUID modelId) {
     MODEL_ID.set(modelId);
   }
@@ -28,7 +36,41 @@ public final class ToolCallContext {
     return MODEL_ID.get();
   }
 
+  /** 这一轮工具循环的完整上下文；Task 子代理用它跑自己的多轮工具循环。 */
+  public static void setRun(Run run) {
+    RUN.set(run);
+  }
+
+  public static Run run() {
+    return RUN.get();
+  }
+
   public static void clear() {
     MODEL_ID.remove();
+    RUN.remove();
+  }
+
+  /**
+   * 一轮工具循环的快照。
+   *
+   * @param registry 当前注册表（子代理据此执行工具）
+   * @param chat 当前模型端口
+   * @param tools 本轮可用的工具（子代理会去掉 Task，避免递归）
+   */
+  public record Run(
+      ToolRegistry registry,
+      ChatPort chat,
+      List<ToolSpec> tools,
+      ScopeFilter scope,
+      UUID subjectId,
+      ClassificationLevel clearance,
+      UUID conversationId,
+      List<UUID> kbIds,
+      Duration timeout) {
+
+    public Run {
+      tools = tools == null ? List.of() : List.copyOf(tools);
+      kbIds = kbIds == null ? List.of() : List.copyOf(kbIds);
+    }
   }
 }
