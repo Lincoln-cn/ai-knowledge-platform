@@ -2406,8 +2406,8 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 
 ### 11.70.2 形状
 
-- `POST /api/v1/apps/{appId}/workflow/chat`：`{conversationId?, question}`，返回 `{conversationId, executionId, answer, paused, form}`；
-- `POST /api/v1/apps/{appId}/workflow/chat/{conversationId}/resume`：`{executionId, formData}`；
+- `POST /api/v1/conversations/workflow/chat`：`{appId, conversationId?, question}`，返回 `{conversationId, executionId, answer, paused, form}`；
+- 同一端点带 `{appId, conversationId, resumeExecutionId, formAnswer}` 即续跑；`resumeExecutionId` 为空才走新的一轮。
 - 执行会话只认**本应用 + 本会话 + 当前用户**：`aip_workflow_conversation`（V160）记住 executionId 的归属，别人拿到 id 也不能续跑；
 - 暂停时把表单放进回答里，前端渲染 `WorkflowForm`（text/textarea/select/radio/checkbox）并提交；没有交互 UI 的旧客户端只会看到“请填写表单”的文本；
 - 状态仍走 `tk_workflow_execution`，所以编辑器试运行和应用会话看到的是同一份执行记录。
