@@ -77,7 +77,7 @@ public class WorkflowChatService {
   public View resume(
       UUID userId, UUID appId, UUID conversationId, UUID executionId, String formValues) {
     requireWorkflowApp(appId);
-    Conversation conversation = requireConversation(userId, conversationId);
+    Conversation conversation = requireConversation(userId, appId, conversationId);
     if (executionId == null || !executions.belongs(executionId, conversationId, appId, userId)) {
       throw new BusinessException(ErrorCode.NOT_FOUND, "这次执行已经不存在了", "刷新对话后重新发起，或回到应用重新开始");
     }
@@ -106,18 +106,18 @@ public class WorkflowChatService {
   private Conversation resolveConversation(
       UUID userId, UUID appId, UUID conversationId, String question) {
     if (conversationId != null) {
-      return requireConversation(userId, conversationId);
+      return requireConversation(userId, appId, conversationId);
     }
     String title = question.strip().substring(0, Math.min(30, question.strip().length()));
     return conversations.save(new Conversation(UUID.randomUUID(), userId, appId, title));
   }
 
-  private Conversation requireConversation(UUID userId, UUID conversationId) {
+  private Conversation requireConversation(UUID userId, UUID appId, UUID conversationId) {
     Conversation conversation =
         conversations
             .findById(conversationId)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "会话不存在", "请刷新页面后重新进入"));
-    if (!conversation.userId().equals(userId)) {
+    if (!conversation.userId().equals(userId) || !appId.equals(conversation.assistantId())) {
       // 别人的会话与不存在同一个出口（07 §3.3 纪律 2）。
       throw new BusinessException(ErrorCode.NOT_FOUND, "会话不存在", "请刷新页面后重新进入");
     }
