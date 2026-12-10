@@ -3,7 +3,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import ToolPicker from '@/components/ToolPicker.vue'
+import FunctionsPanel from './FunctionsPanel.vue'
 import { useSessionStore } from '@/stores/session'
+import { listFunctions } from '@/api/functionLibrary'
 import {
   createToolBundle,
   deleteToolBundle,
@@ -27,6 +29,7 @@ const canManage = computed(() => session.can('system:manage'))
 
 const tools = ref<ToolEntry[]>([])
 const bundles = ref<ToolBundle[]>([])
+const functionCount = ref(0)
 const loading = ref(false)
 const saving = ref(false)
 
@@ -37,7 +40,7 @@ const form = ref({ code: '', name: '', description: '', toolCodes: [] as string[
 // 工具到 200+ 时的浏览器端收口：搜索 + 状态筛选 + 按命名空间分组 + 分页。
 // 数据仍一次拉全量（200 条约 20–30 KB，接口层不是瓶颈），这里的筛选不产生额外请求。
 const TOOL_PAGE_SIZE = 20
-const tab = ref<'tools' | 'bundles'>('tools')
+const tab = ref<'tools' | 'bundles' | 'functions'>('tools')
 const toolKeyword = ref('')
 const toolStatus = ref<'all' | 'enabled' | 'disabled'>('all')
 const groupFilter = ref('all')
@@ -128,9 +131,14 @@ watch(groupStats, (list) => {
 const load = async () => {
   loading.value = true
   try {
-    const [t, b] = await Promise.all([listRegisteredTools(), listToolBundles()])
+    const [t, b, f] = await Promise.all([
+      listRegisteredTools(),
+      listToolBundles(),
+      listFunctions(),
+    ])
     tools.value = t ?? []
     bundles.value = b ?? []
+    functionCount.value = (f ?? []).length
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '工具与工具包读取失败')
   } finally {
@@ -277,6 +285,16 @@ onMounted(load)
       >
         工具包
         <span class="seg-count">{{ bundles.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'functions'"
+        :class="['seg', { active: tab === 'functions' }]"
+        @click="tab = 'functions'"
+      >
+        函数库
+        <span class="seg-count">{{ functionCount }}</span>
       </button>
     </div>
 
@@ -457,6 +475,8 @@ onMounted(load)
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+
+    <FunctionsPanel v-if="tab === 'functions'" />
   </div>
 </template>
 
