@@ -45,6 +45,7 @@ public class FunctionLibraryController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
+  @PreAuthorize("hasAuthority('system:manage')")
   public FunctionDefinition create(@Valid @RequestBody UpsertBody body) {
     return service.create(
         body.name(),
@@ -57,6 +58,7 @@ public class FunctionLibraryController {
   }
 
   @PutMapping("/{id}")
+  @PreAuthorize("hasAuthority('system:manage')")
   public FunctionDefinition update(@PathVariable UUID id, @Valid @RequestBody UpsertBody body) {
     return service.update(
         id,
@@ -71,6 +73,7 @@ public class FunctionLibraryController {
 
   @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
+  @PreAuthorize("hasAuthority('system:manage')")
   public void delete(@PathVariable UUID id) {
     service.delete(id);
   }
