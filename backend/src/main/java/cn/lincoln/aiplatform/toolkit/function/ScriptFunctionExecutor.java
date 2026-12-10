@@ -166,6 +166,10 @@ public class ScriptFunctionExecutor implements ToolExecutor {
     command.add("32");
     command.add("--user");
     command.add("65534:65534");
+    command.add("--cap-drop");
+    command.add("ALL");
+    command.add("--security-opt");
+    command.add("no-new-privileges");
     command.add("-i");
     command.add("-e");
     command.add("PYTHONDONTWRITEBYTECODE=1");
