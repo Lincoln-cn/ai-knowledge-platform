@@ -210,13 +210,19 @@ public class ScriptFunctionExecutor implements ToolExecutor {
   private static String readLimited(InputStream stream) throws IOException {
     byte[] buffer = new byte[4096];
     var text = new StringBuilder();
+    boolean truncated = false;
     int read;
+    // 即使已经截断也要继续把管道读空：否则子进程写满缓冲区后会卡死，waitFor 只能等到超时。
     while ((read = stream.read(buffer)) >= 0) {
+      if (truncated) {
+        continue;
+      }
       text.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
       if (text.length() > MAX_TEXT) {
-        return text.substring(0, MAX_TEXT) + "\n…（输出已截断）";
+        text.setLength(MAX_TEXT);
+        truncated = true;
       }
     }
-    return text.toString();
+    return truncated ? text + "\n…（输出已截断）" : text.toString();
   }
 }
