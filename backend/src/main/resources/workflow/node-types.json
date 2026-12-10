@@ -98,6 +98,14 @@
         "default": ""
       },
       {
+        "key": "historyTurns",
+        "label": "历史轮数",
+        "type": "number",
+        "required": false,
+        "panelOnly": false,
+        "default": 0
+      },
+      {
         "key": "promptIds",
         "label": "提示词模板",
         "type": "string-list",

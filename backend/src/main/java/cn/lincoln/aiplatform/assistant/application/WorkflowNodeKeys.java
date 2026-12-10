@@ -103,6 +103,11 @@ public final class WorkflowNodeKeys {
     public static final String PROLOGUE = "prologue";
     public static final String QUICK_QUESTIONS = "quickQuestions";
     public static final String ROLE_PROMPT = "rolePrompt";
+    public static final String PROMPT = "prompt";
+
+    /** 带多少轮本会话历史（0 = 只带当前输入）。 */
+    public static final String HISTORY_TURNS = "historyTurns";
+
     public static final String PROMPT_IDS = "promptIds";
     public static final String THINKING_ENABLED = "thinkingEnabled";
     public static final String MULTI_TURN = "multiTurn";
@@ -235,6 +240,8 @@ public final class WorkflowNodeKeys {
         Config.PROLOGUE,
         Config.QUICK_QUESTIONS,
         Config.ROLE_PROMPT,
+        Config.PROMPT,
+        Config.HISTORY_TURNS,
         Config.PROMPT_IDS,
         Config.THINKING_ENABLED,
         Config.MULTI_TURN,
