@@ -487,6 +487,7 @@ grep -c 'MimeHeaders.removeHeader' logs/ai-platform.log  # 被 NPE 擦痕的次�
 | `app.toolkit.agent.total-timeout-seconds`（`TOOLKIT_AGENT_TOTAL_TIMEOUT_SECONDS`） | 300 | 一轮智能体任务的总时长上限（秒）。到点把「超时」并入停止信号，保留已完成步骤并回「任务已超过总时长（N 秒）」。★ 应用可在配置抽屉里单独覆盖为 30–3600；计时从 `AgentLoop` 开始，检索与模型选择不计入 |
 | `app.toolkit.dev-tools.enabled`（`TOOLKIT_DEV_TOOLS_ENABLED`） | false | 开发工具（`echo` / `slow` / `python`）是否装配。**生产不要打开 `python`**：它是"容器里跑任意代码"的入口，只该在演示/联调环境出现 |
 | `app.runtime.retention-days`（`RUNTIME_RETENTION_DAYS`） | 7 | 工具运行页只显示最近几天的读数。★ 这是**读数窗口**，不是数据保留策略：产物另由 `app.toolkit.artifact-retention-days` 回收，调小这个值不会删任何数据 |
+| `app.toolkit.function.image`（`TOOLKIT_FUNCTION_IMAGE`） | `python:3.12-alpine` | 函数库脚本执行用的 Docker 镜像；脚本以 `--network none`、只读根、非 root 运行 |
 | `app.toolkit.community.enabled`（`TOOLKIT_COMMUNITY_ENABLED`） | true | 是否装配 Spring AI 社区工具集（TodoWrite / Read / Write / Edit / Grep / Glob 等）。关掉它不影响四个内置工具 |
 | `app.toolkit.community.workspace-root`（`TOOLKIT_COMMUNITY_WORKSPACE_ROOT`） | `${java.io.tmpdir}/ai-platform/workspaces` | 会话工作区根目录；每个会话一个子目录，文件工具不能越出本会话 |
 | `app.toolkit.community.workspace-retention-days`（`TOOLKIT_COMMUNITY_WORKSPACE_RETENTION_DAYS`） | 7 | 会话工作区保留天数，启动时清理过期目录 |
