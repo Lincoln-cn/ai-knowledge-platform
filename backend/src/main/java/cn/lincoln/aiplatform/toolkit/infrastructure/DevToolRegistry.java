@@ -5,6 +5,7 @@ import cn.lincoln.aiplatform.platform.model.ToolProvider.ToolSpec;
 import cn.lincoln.aiplatform.toolkit.ToolCatalogPort;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import cn.lincoln.aiplatform.toolkit.ToolRegistry;
+import cn.lincoln.aiplatform.toolkit.function.FunctionLibraryRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +43,14 @@ public class DevToolRegistry implements ToolRegistry {
   private final List<ToolExecutor> executors;
 
   private ToolCatalogPort catalog;
+
+  /**
+   * 函数库（{@code 0.19.0} · C3）。可空：只装配单测或没跑 V159 的旧库不会因此起不来。
+   *
+   * <p>★ 函数库<strong>不经过</strong> {@code tk_tool} 的启停名单：{@code tk_function.enabled} 就是它的开关。
+   * 两套开关叠在一起，停用后“到底是哪一边拦的”会在排障时说不清。
+   */
+  private FunctionLibraryRegistry functions;
 
   /**
    * ★ 额外工具由 Spring 收集（{@code List<ToolExecutor>}）：图谱的 {@code graph_neighbors} 住在 {@code graph} 模块，
@@ -85,20 +94,35 @@ public class DevToolRegistry implements ToolRegistry {
     this.catalog = catalog;
   }
 
+  /** 函数库是可选依赖：迁移没跑或单测里没有它时，注册表行为与旧版完全一致。 */
+  @Autowired(required = false)
+  public void setFunctions(FunctionLibraryRegistry functions) {
+    this.functions = functions;
+  }
+
   @Override
   public List<ToolSpec> visibleTools(UUID modelId, ScopeFilter scope) {
     Set<String> enabled = enabledCodes();
-    if (enabled == null) {
-      return executors.stream().map(ToolExecutor::spec).toList();
+    List<ToolSpec> builtins =
+        enabled == null
+            ? executors.stream().map(ToolExecutor::spec).toList()
+            : executors.stream()
+                .filter(e -> enabled.contains(e.name()))
+                .map(ToolExecutor::spec)
+                .toList();
+    if (functions == null) {
+      return builtins;
     }
-    return executors.stream()
-        .filter(e -> enabled.contains(e.name()))
-        .map(ToolExecutor::spec)
+    return java.util.stream.Stream.concat(
+            builtins.stream(), functions.enabled().stream().map(ToolExecutor::spec))
         .toList();
   }
 
   @Override
   public ToolExecutor resolve(String name, ScopeFilter scope) {
+    if (name != null && name.startsWith("fn_") && functions != null) {
+      return functions.find(name);
+    }
     Set<String> enabled = enabledCodes();
     if (enabled != null && !enabled.contains(name)) {
       return null;

@@ -216,7 +216,9 @@ final class CaliberShape {
           // ── 0.15.0 A5（2026-12-06）：社区工具集登记。
           "toolkit/V154__community_tools.sql",
           "toolkit/V155__task_tools.sql",
-          "toolkit/V156__ask_question_tool.sql");
+          "toolkit/V156__ask_question_tool.sql",
+          // ── 0.19.0 C3（2026-12-10）：函数库（用户脚本作为工具）。
+          "toolkit/V159__function_library.sql");
 
   private CaliberShape() {}
 
