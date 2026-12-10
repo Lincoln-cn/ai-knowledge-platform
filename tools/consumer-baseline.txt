@@ -22,13 +22,11 @@
 
 POST	/assistants/{}/workflow/versions/{}/rollback	#198
 
-# ★ 2026-11-27：`POST …/workflow/resume`（契约函数 `resumeWorkflow`）登记在这里。
 #   后端 `WorkflowResumeController` 已落（中断后续跑的入口），e2e `frontend/e2e/workflow-full-run.mjs`
 #   直接调它 —— 但**界面还没有「继续跑到结束」的入口**，全库 pages 零命中。
 #   ★ 销账方式：编排页接上恢复入口后删掉下面这行；若判定不该有界面入口，就连端点一起摘。
 #   ★ 它属于 `#79` 那本三格台账里的「后端已落 + 契约已登记 + 零消费点」一格 ——
 #   不登记的话，这格空白连"看得见"都做不到（这正是本闸门存在的理由）。
-POST	/assistants/{}/workflow/resume	#79
 
 # ★ 2026-10-31（编排第七块，`#198`）：`GET …/workflow/records` 的后端端点与领域表 `as_workflow_record`
 #   （V62）都已落地（真栈 6 条用例 + 金丝雀），前端契约函数 `listWorkflowRecords` 也早在 `api/workflow.ts` 里，
