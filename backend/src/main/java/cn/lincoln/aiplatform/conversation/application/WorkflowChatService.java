@@ -12,7 +12,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 真实对话里的编排应用（0.19.1 C）。
@@ -54,7 +53,7 @@ public class WorkflowChatService {
       UUID executionId,
       WorkflowConversationPort.Form form) {}
 
-  @Transactional
+  // 不包事务：一次编排可能跑数十秒的模型/工具调用，不能把数据库连接和锁一直攥在手里。
   public View start(UUID userId, UUID appId, UUID conversationId, String question) {
     requireWorkflowApp(appId);
     if (question == null || question.isBlank()) {
@@ -73,7 +72,6 @@ public class WorkflowChatService {
     return view(conversation, user, assistant, execution);
   }
 
-  @Transactional
   public View resume(
       UUID userId, UUID appId, UUID conversationId, UUID executionId, String formValues) {
     requireWorkflowApp(appId);
