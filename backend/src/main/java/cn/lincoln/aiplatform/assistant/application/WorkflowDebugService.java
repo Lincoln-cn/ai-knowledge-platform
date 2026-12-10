@@ -52,13 +52,18 @@ public class WorkflowDebugService {
     //   前端「试用」对话框会显示"成功"、记录表里却是失败 —— 正是项目一直在批的静默失败形状。
     //   失败时把原因放进 errors，调用方不用再去查记录表才知道为什么没跑成。
     List<String> errors = outcome.ok() ? null : List.of(outcome.failReason());
+    WorkflowFormSpec form = formOf(compiled.plan(), outcome);
     return new Result(
         outcome.ok(),
         errors,
         outcome.output(),
         outcome.trail(),
         outcome.elapsedMs(),
-        outcome.executionId());
+        outcome.executionId(),
+        outcome.paused(),
+        outcome.pauseNodeId(),
+        outcome.pauseNodeType(),
+        form);
   }
 
   /**
@@ -73,12 +78,39 @@ public class WorkflowDebugService {
       String finalOutput,
       List<TrailStep> nodeTrail,
       int elapsedMs,
-      UUID executionId) {
+      UUID executionId,
+      boolean paused,
+      String pausedAtNode,
+      String pausedAtType,
+      WorkflowFormSpec form) {
 
     static Result rejected(List<String> errors) {
       return new Result(
-          false, errors == null ? List.of() : List.copyOf(errors), null, List.of(), 0, null);
+          false,
+          errors == null ? List.of() : List.copyOf(errors),
+          null,
+          List.of(),
+          0,
+          null,
+          false,
+          null,
+          null,
+          null);
     }
+  }
+
+  /** 暂停节点在计划里的配置 → 表单字段说明；没暂停或不是表单节点时返回 {@code null}。 */
+  private static WorkflowFormSpec formOf(
+      WorkflowCompiler.ExecutionPlan plan, WorkflowRunRecorder.Outcome outcome) {
+    if (!outcome.paused() || outcome.pauseNodeId() == null) {
+      return null;
+    }
+    return plan.steps().stream()
+        .filter(step -> step.nodeId().equals(outcome.pauseNodeId()))
+        .filter(step -> "FORM_NODE".equals(step.type()))
+        .findFirst()
+        .map(WorkflowFormSpec::of)
+        .orElse(null);
   }
 
   /** 轨迹的一步（与前端 {@code WorkflowRecord['nodeTrail']} 对齐）。 */

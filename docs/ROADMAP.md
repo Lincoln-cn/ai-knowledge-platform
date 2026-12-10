@@ -2396,6 +2396,38 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 - **不做脚本市场/版本**：本轮只有“一条函数一行”，没有多版本；改动直接覆盖，审计记 `updated_at`；
 - **不做前端函数编辑器**：C3 先保证后端能力与安全边界；管理端入口随后补，避免先把“能写脚本”暴露给全部管理员。
 
+## 11.70 编排应用的会话入口（0.19.1 C）：先让表单采集能在真实对话里跑
+
+### 11.70.1 补的是哪一段
+
+0.19.0 的 C3 只做了“脚本即工具”。编排应用此前只有两条路：编辑器里的试运行（`assistant:edit`），或应用节点调用另一个应用（`ApplicationInvokePort`）。用户在「应用」里发消息，`ChatService` 仍按普通 RAG/工具链处理，`node-types.json` 里的 `WORKFLOW` 不会被执行。
+
+0.19.1 补的是第三条：**已发布的编排应用 = 真实会话入口**。用户从应用列表点「演示/开始对话」进入 `#/workflow/chat?appId=...`，发一轮消息就执行一次已发布的流程。
+
+### 11.70.2 形状
+
+- `POST /api/v1/apps/{appId}/workflow/chat`：`{conversationId?, question}`，返回 `{conversationId, executionId, answer, paused, form}`；
+- `POST /api/v1/apps/{appId}/workflow/chat/{conversationId}/resume`：`{executionId, formData}`；
+- 执行会话只认**本应用 + 本会话 + 当前用户**：`aip_workflow_conversation`（V160）记住 executionId 的归属，别人拿到 id 也不能续跑；
+- 暂停时把表单放进回答里，前端渲染 `WorkflowForm`（text/textarea/select/radio/checkbox）并提交；没有交互 UI 的旧客户端只会看到“请填写表单”的文本；
+- 状态仍走 `tk_workflow_execution`，所以编辑器试运行和应用会话看到的是同一份执行记录。
+
+### 11.70.3 为什么不做成“聊天里塞流程节点”
+
+普通会话的 `ChatSession` 是逐 token 流式、可中断、可重新生成；编排执行是“节点执行 + 暂停/恢复 + 表单”这一整套状态机。把两者硬塞进同一个 SSE 会同时破坏对话的流式语义和流程的暂停语义。**入口分开、状态同源**是这一版选定的折中。
+
+### 11.70.4 判据与测试
+
+- `WorkflowChatServiceTest`：暂停返回表单并记住 executionId；跨会话 resume 被拒（2/2）；
+- 前端 `npm test` 89 pass；`WorkflowChat` 页面在 `vite build` 内；
+- 真实后端冒烟（本地 8080 + DeepSeek）：只在服务重启后执行，未完成的服务不在文档里写成已验收。
+
+### 11.70.5 明确不做
+
+- **不做聊天内流式节点事件**：先给“提交一轮、拿完整回答”，不做节点级 trace 推流；
+- **不做表单会话恢复列表**：本版只认最近一次 executionId，不做“继续上次未填完的表单”；
+- **不做多应用共享执行**：执行仍属于一个 app + 一个 conversation。
+
 ## 附录：归档索引
 
 被搬到 [`ROADMAP-归档-2026-11-20.md`](./ROADMAP-归档-2026-11-20.md) 的小节（一字未改）：

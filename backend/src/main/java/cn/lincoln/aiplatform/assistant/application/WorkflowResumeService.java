@@ -58,14 +58,17 @@ public class WorkflowResumeService {
       int elapsedMs,
       UUID executionId,
       boolean pausedAgain,
-      String pausedAtNode) {
+      String pausedAtNode,
+      String pausedAtType,
+      WorkflowFormSpec form) {
 
     static Result notFoundResult() {
-      return new Result(false, true, List.of("这次执行已经不存在了，或者已经被恢复过"), null, 0, null, false, null);
+      return new Result(
+          false, true, List.of("这次执行已经不存在了，或者已经被恢复过"), null, 0, null, false, null, null, null);
     }
 
     static Result rejectedResult(List<String> errors) {
-      return new Result(false, false, errors, null, 0, null, false, null);
+      return new Result(false, false, errors, null, 0, null, false, null, null, null);
     }
   }
 
@@ -147,6 +150,8 @@ public class WorkflowResumeService {
     String output = null;
     boolean pausedAgain = false;
     String pausedAt = null;
+    String pausedAtType = null;
+    WorkflowFormSpec form = null;
     try {
       // ★ +1：暂停点那一步就是中断点本身，用户这一次的答复把它「走完」了。
       //   传 stepsDone 原值会让执行器从同一个中断点重来 ⇒ 立刻又抛一次 WorkflowInterrupted，
@@ -160,6 +165,13 @@ public class WorkflowResumeService {
       // 图里还有第二个人工介入节点 ⇒ 停在新位置，把新快照覆盖上去（同一次执行）。
       pausedAgain = true;
       pausedAt = again.nodeId();
+      pausedAtType = again.nodeType();
+      if (again.stepsDone() < steps.size()) {
+        WorkflowCompiler.PlanStep step = steps.get(again.stepsDone());
+        if ("FORM_NODE".equals(step.type())) {
+          form = WorkflowFormSpec.of(step);
+        }
+      }
       pauses.save(
           new WorkflowPause(
               executionId,
@@ -202,7 +214,9 @@ public class WorkflowResumeService {
         elapsedMs,
         executionId,
         pausedAgain,
-        pausedAt);
+        pausedAt,
+        pausedAtType,
+        form);
   }
 
   /**

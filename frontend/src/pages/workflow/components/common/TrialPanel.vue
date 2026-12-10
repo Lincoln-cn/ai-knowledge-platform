@@ -24,7 +24,36 @@
                 <div class="ask">{{ turn.question }}</div>
 
                 <div class="answer" :class="{ failed: !turn.ok }">
-                    <template v-if="turn.ok">
+                    <template v-if="turn.paused">
+                        <p class="answer-text">
+                            流程停在{{ turn.form ? '表单节点' : '人工介入节点' }}「{{ turn.pausedAtNode || '未命名' }}」。
+                            {{ turn.form ? '填写下面的字段后继续。' : '这个节点还没有可填写的字段。' }}
+                        </p>
+                        <el-form v-if="turn.form && turn.form.fields.length" label-position="top" class="pause-form"
+                            @submit.prevent="resumeTurn(turn)">
+                            <el-form-item v-for="field in turn.form.fields" :key="field.key"
+                                :label="field.label || field.key" :required="field.required">
+                                <el-select v-if="field.type === 'select'" v-model="turn.values[field.key]"
+                                    :placeholder="`请选择${field.label || field.key}`" class="w-full">
+                                    <el-option v-for="option in field.options" :key="option" :label="option"
+                                        :value="option" />
+                                </el-select>
+                                <el-input v-else v-model="turn.values[field.key]"
+                                    :type="field.type === 'textarea' ? 'textarea' : 'text'"
+                                    :rows="field.type === 'textarea' ? 3 : undefined"
+                                    :placeholder="`请填写${field.label || field.key}`" />
+                            </el-form-item>
+                            <p v-if="turn.resumeError" class="resume-error">{{ turn.resumeError }}</p>
+                            <el-button type="primary" :loading="turn.resuming" @click="resumeTurn(turn)">
+                                提交并继续
+                            </el-button>
+                        </el-form>
+                        <el-button v-else-if="!turn.form" type="primary" plain :loading="turn.resuming"
+                            @click="resumeTurn(turn)">
+                            继续
+                        </el-button>
+                    </template>
+                    <template v-else-if="turn.ok">
                         <p class="answer-text">{{ turn.output || '（这次没有输出）' }}</p>
                     </template>
                     <template v-else>
@@ -76,7 +105,11 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
-import type { DebugWorkflowResult } from '@/api/workflow'
+import type {
+    DebugWorkflowResult,
+    ResumeWorkflowResult,
+    WorkflowFormSpec
+} from '@/api/workflow'
 
 /** 一轮试用。 */
 interface Turn {
@@ -87,11 +120,19 @@ interface Turn {
     elapsedMs: number
     trail: DebugWorkflowResult['nodeTrail']
     executionId: string | null
+    paused: boolean
+    pausedAtNode: string | null
+    form: WorkflowFormSpec | null
+    values: Record<string, string>
+    resumeError: string | null
+    resuming: boolean
 }
 
 const props = defineProps<{
     /** 由画布页提供：先保存当前画布，再用这张图跑一次。组件不管图的来源。 */
     run: (question: string, conversationId: string) => Promise<DebugWorkflowResult>
+    /** 提交暂停点的答复并继续；同样由画布页负责带上当前图。 */
+    resume: (executionId: string, answer: string) => Promise<ResumeWorkflowResult>
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -132,7 +173,13 @@ async function run() {
             errors: result.errors,
             elapsedMs: result.elapsedMs,
             trail: result.nodeTrail ?? [],
-            executionId: result.executionId
+            executionId: result.executionId,
+            paused: Boolean(result.paused),
+            pausedAtNode: result.pausedAtNode ?? null,
+            form: result.form ?? null,
+            values: initialValues(result.form),
+            resumeError: null,
+            resuming: false
         })
         question.value = ''
         await scrollToEnd()
@@ -145,11 +192,72 @@ async function run() {
             errors: [error instanceof Error ? error.message : String(error)],
             elapsedMs: 0,
             trail: [],
-            executionId: null
+            executionId: null,
+            paused: false,
+            pausedAtNode: null,
+            form: null,
+            values: {},
+            resumeError: null,
+            resuming: false
         })
         await scrollToEnd()
     } finally {
         running.value = false
+    }
+}
+
+function initialValues(form: WorkflowFormSpec | null | undefined): Record<string, string> {
+    const values: Record<string, string> = {}
+    for (const field of form?.fields ?? []) {
+        values[field.key] = ''
+    }
+    return values
+}
+
+/** 把恢复结果写回同一轮：暂停/完成都是这一轮的下一状态，不另起一条消息。 */
+function applyResume(turn: Turn, result: ResumeWorkflowResult) {
+    turn.ok = result.ok
+    turn.output = result.finalOutput
+    turn.errors = result.errors
+    turn.elapsedMs += result.elapsedMs
+    if (result.pausedAgain) {
+        turn.paused = true
+        turn.pausedAtNode = result.pausedAtNode
+        turn.form = result.form ?? null
+        turn.values = initialValues(result.form)
+        turn.resumeError = null
+        return
+    }
+    turn.paused = false
+    turn.pausedAtNode = null
+    turn.form = null
+    turn.values = {}
+    turn.resumeError = null
+}
+
+async function resumeTurn(turn: Turn) {
+    if (turn.resuming || !turn.executionId) {
+        return
+    }
+    const missing = (turn.form?.fields ?? []).filter(
+        (field) => field.required && !(turn.values[field.key] ?? '').trim()
+    )
+    if (missing.length) {
+        turn.resumeError = `还有必填项没填：${missing.map((field) => field.label || field.key).join('、')}`
+        return
+    }
+    turn.resuming = true
+    turn.resumeError = null
+    try {
+        // 表单节点要的是 JSON：后端按 form_data_<字段> 拆平铺键，下游才能 ${form_data.xxx} 取值。
+        const answer = turn.form ? JSON.stringify(turn.values) : ''
+        const result = await props.resume(turn.executionId, answer)
+        applyResume(turn, result)
+        await scrollToEnd()
+    } catch (error: unknown) {
+        turn.resumeError = error instanceof Error ? error.message : String(error)
+    } finally {
+        turn.resuming = false
     }
 }
 
@@ -294,6 +402,21 @@ function clear() {
             padding-left: 18px;
             line-height: 1.7;
         }
+    }
+
+    .pause-form {
+        margin-top: var(--space-sm);
+        padding: var(--space-sm);
+        border: 1px solid var(--color-rule);
+        border-radius: var(--radius-md);
+        background: var(--color-surface-2, var(--color-surface));
+    }
+
+    .resume-error {
+        margin: 0 0 var(--space-xs);
+        color: var(--color-danger);
+        font-size: 12px;
+        line-height: 1.6;
     }
 
     .panel-foot {

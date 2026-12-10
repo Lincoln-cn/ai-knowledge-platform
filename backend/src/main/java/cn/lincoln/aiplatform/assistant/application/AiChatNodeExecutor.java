@@ -40,6 +40,15 @@ public class AiChatNodeExecutor implements NodeExecutor {
   /** 节点的 {@code properties.config} 里读采样参数的键（{@code #371} 第 135 条）。 */
   static final String CONFIG_MODEL_PARAMS = WorkflowNodeKeys.Config.MODEL_PARAMS;
 
+  /** 画布「提示词」框。旧图里是 `{{知识库检索.data}}` 那套模板，不解析；新图写 `${...}` 才生效。 */
+  static final String CONFIG_PROMPT = "prompt";
+
+  /** 画布「角色设定」框；非空时放在提示词最前面，作为一次补全的约束。 */
+  static final String CONFIG_ROLE_PROMPT = "rolePrompt";
+
+  /** 旧画布默认值。它用的是旧变量语法 {@code {{...}}}，后端从未解析过；把它当「没配」处理， 才能让升级前保存的图继续走原来的默认提示词，而不是把一串花括号发给模型。 */
+  static final String LEGACY_DEFAULT_PROMPT = "已知信息：\n{{知识库检索.data}}\n问题：\n{{开始.question}}";
+
   /** 一次补全的上限。与对话链路的口径一致，慢于此值多半是上游不可达。 */
   static final Duration TIMEOUT = Duration.ofSeconds(60);
 
@@ -64,7 +73,7 @@ public class AiChatNodeExecutor implements NodeExecutor {
     String retrieval = Optional.ofNullable(retrievalText(context)).orElse("");
 
     UUID modelId = modelIdOf(context.nodeConfig());
-    String prompt = buildPrompt(question, retrieval);
+    String prompt = promptOf(context, question, retrieval);
 
     Map<String, Object> modelParams = modelParamsOf(context.nodeConfig());
     log.debug(
@@ -81,6 +90,46 @@ public class AiChatNodeExecutor implements NodeExecutor {
     }
 
     context.state().write(ANSWER_KEY, answer, KeyUpdate.REPLACE);
+  }
+
+  /**
+   * 这次真正发给模型的提示词。
+   *
+   * <p>★ 三档，顺序不能反：
+   *
+   * <ol>
+   *   <li>画布提示词为空、或还是旧默认模板 ⇒ 走 {@link #buildPrompt}，与老图逐字一致；
+   *   <li>画布提示词含 {@code ${...}} ⇒ 用流程状态渲染（表单字段就是 {@code ${form_data.xxx}}）；
+   *   <li>角色设定非空 ⇒ 放在最前面。它是"怎么答"，不是"答什么"。
+   * </ol>
+   *
+   * <p>★ 渲染后仍残留 {@code ${...}} 时<strong>直接报错</strong>：把占位符原样发给模型，用户会看到一段 莫名其妙的回答，且失败点离"变量名写错"很远。
+   */
+  static String promptOf(WorkflowNodeContext context, String question, String retrieval) {
+    Map<String, Object> config = context.nodeConfig();
+    String configured = text(config.get(CONFIG_PROMPT));
+    String prompt;
+    if (configured == null || LEGACY_DEFAULT_PROMPT.equals(configured)) {
+      prompt = buildPrompt(question, retrieval);
+    } else {
+      prompt = WorkflowVariables.render(configured, context.state());
+      java.util.regex.Matcher unresolved =
+          java.util.regex.Pattern.compile("\\$\\{[^{}]+}").matcher(prompt);
+      if (unresolved.find()) {
+        throw new IllegalStateException(
+            "AI 对话节点的提示词里有没解析到的变量：" + unresolved.group() + "（检查字段名是否与上游节点输出一致）");
+      }
+    }
+    String role = text(config.get(CONFIG_ROLE_PROMPT));
+    return role == null ? prompt : "角色设定：\n" + role + "\n\n" + prompt;
+  }
+
+  private static String text(Object value) {
+    if (value == null) {
+      return null;
+    }
+    String text = String.valueOf(value).trim();
+    return text.isEmpty() ? null : text;
   }
 
   /**

@@ -105,7 +105,7 @@
             />
             <!-- 试用抽屉（`#355`）：同一层定位，与画布并存。它是「按对话过程试」的落点 ——
                  旧形态是一条 el-message-box 弹窗，只显示最后一步的文本，关掉就没了。 -->
-            <TrialPanel v-if="trialOpen" :run="trialRun" @close="trialOpen = false" />
+            <TrialPanel v-if="trialOpen" :run="trialRun" :resume="resumeRun" @close="trialOpen = false" />
         </div>
         <!-- 下拉框是绝对定位的浮层，不参与高度计算 -->
         <el-collapse-transition>
@@ -200,6 +200,7 @@ import {
     validateWorkflow,
     publishWorkflow,
     debugWorkflow,
+    resumeWorkflow,
     listWorkflowRecords,
     type WorkflowGraph,
     type WorkflowRecord,
@@ -778,6 +779,18 @@ async function trialRun(question: string, conversationId: string): Promise<Debug
         inputs: { entry: question },
         conversationId
     })
+}
+
+/**
+ * 从试用面板的暂停点继续。
+ *
+ * ★ 与 trialRun 一样「先保存再跑」：恢复必须用同一张图，否则后端按 stepsDone 比对时会拒绝；
+ *   面板只拿到 executionId，图仍由这里保管。
+ */
+async function resumeRun(executionId: string, answer: string) {
+    await saveApplication(false)
+    const graph = fromLogicFlow(getGraphData())
+    return resumeWorkflow(id, { executionId, answer, graph })
 }
 </script>
 

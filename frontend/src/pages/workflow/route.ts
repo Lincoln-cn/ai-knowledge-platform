@@ -10,6 +10,12 @@ import { PERM } from '@/constants/permissions'
  */
 export default [
   {
+    path: 'workflow-chat',
+    name: 'workflow-chat',
+    component: () => import('./Chat.vue'),
+    meta: { title: '编排应用对话', permission: PERM.conversationView }
+  },
+  {
     path: 'assistants/:appId/workflow',
     name: 'assistant-workflow',
     component: () => import('./Index.vue'),

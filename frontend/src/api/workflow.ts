@@ -623,6 +623,22 @@ export interface DebugWorkflowBody {
   conversationId?: string | null
 }
 
+/** 表单节点暂停时交给页面的字段说明；与后端 `WorkflowFormSpec` 同形。 */
+export interface WorkflowFormField {
+  key: string
+  label: string
+  type: 'text' | 'textarea' | 'number' | 'select' | 'date' | string
+  required: boolean
+  options: string[]
+}
+
+export interface WorkflowFormSpec {
+  nodeId: string | null
+  contentType: string
+  asResult: boolean
+  fields: WorkflowFormField[]
+}
+
 export interface DebugWorkflowResult {
   /**
    * 图能不能跑。`false` = 编译没过或执行失败，此时 `errors` 非空。
@@ -638,6 +654,12 @@ export interface DebugWorkflowResult {
   elapsedMs: number
   /** 这次执行落下的记录 id；编译就没过时为 null（那种情况不产生运行记录） */
   executionId: string | null
+  /** 是否停在人工介入节点（表单/追问）上，等页面提交后恢复 */
+  paused?: boolean
+  pausedAtNode?: string | null
+  pausedAtType?: string | null
+  /** 暂停在表单节点时的字段说明；其他情况为 null */
+  form?: WorkflowFormSpec | null
 }
 
 /* ────────────────────────── 接口 ────────────────────────── */
@@ -753,8 +775,21 @@ export interface ResumeWorkflowBody {
  * 「后端已落 + 契约已登记 + 零消费点」是一格可以核对的空白；不登记则连这格空白都看不见，
  * 而 `ContractDriftTest` 的规则 1 也正是为此存在（它第一次真的跑起来就抓到了这条）。
  */
+export interface ResumeWorkflowResult {
+  ok: boolean
+  notFound: boolean
+  errors: string[] | null
+  finalOutput: string | null
+  elapsedMs: number
+  executionId: string | null
+  pausedAgain: boolean
+  pausedAtNode: string | null
+  pausedAtType?: string | null
+  form?: WorkflowFormSpec | null
+}
+
 export const resumeWorkflow = (appId: string, body: ResumeWorkflowBody) =>
-  request<{ finalOutput: string; nodeTrail: WorkflowRecord['nodeTrail']; elapsedMs: number }>({
+  request<ResumeWorkflowResult>({
     method: 'POST',
     url: '/assistants/:appId/workflow/resume',
     path: { appId },
@@ -768,3 +803,58 @@ export const listWorkflowRecords = (appId: string, query: WorkflowRecordQuery = 
     path: { appId },
     query
   })
+
+/* ────────────────────────── 真实对话：编排应用（0.19.1 C） ────────────────────────── */
+
+export interface WorkflowChatField {
+  key: string
+  label: string
+  type: string
+  required: boolean
+  placeholder: string | null
+  options: string[]
+}
+
+export interface WorkflowChatForm {
+  nodeId: string
+  title: string
+  description: string
+  fields: WorkflowChatField[]
+}
+
+export interface WorkflowChatResult {
+  conversationId: string
+  userMessageId: string
+  assistantMessageId: string
+  answer: string | null
+  paused: boolean
+  executionId: string | null
+  form: WorkflowChatForm | null
+}
+
+/** 编排应用的一轮：没有暂停就返回 final answer；暂停就返回 form。 */
+export function chatWorkflow(body: {
+  appId: string
+  conversationId?: string | null
+  question: string
+}): Promise<WorkflowChatResult> {
+  return request<WorkflowChatResult>({
+    url: '/conversations/workflow/chat',
+    method: 'POST',
+    body,
+  })
+}
+
+/** 提交表单，从暂停点继续。formAnswer 是 JSON 字符串（表单字段名→值）。 */
+export function resumeWorkflowChat(body: {
+  appId: string
+  conversationId: string
+  resumeExecutionId: string
+  formAnswer: string
+}): Promise<WorkflowChatResult> {
+  return request<WorkflowChatResult>({
+    url: '/conversations/workflow/chat',
+    method: 'POST',
+    body,
+  })
+}

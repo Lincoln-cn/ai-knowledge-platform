@@ -65,6 +65,8 @@ public class WorkflowRunRecorder {
     String failReason = null;
     String output = null;
     boolean paused = false;
+    String pauseNodeId = null;
+    String pauseNodeType = null;
     try {
       FlowState state = executor.executeAndReturn(executionId, plan, input);
       output = state.read("reply");
@@ -72,6 +74,8 @@ public class WorkflowRunRecorder {
       // ★ 中断不是失败：它是「这次执行停在这里、状态还在、可以接着跑」。
       //   所以单独一档，不能落进下面那个 catch 的 FAILED 分支。
       paused = true;
+      pauseNodeId = interrupted.nodeId();
+      pauseNodeType = interrupted.nodeType();
       output = null;
       // ★ 把暂停那一刻的状态存住 —— 没有它，「恢复」无从谈起：已走到的节点丢了，重跑一遍等于从头来。
       pauses.save(
@@ -113,7 +117,15 @@ public class WorkflowRunRecorder {
             triggerSource));
 
     return new Outcome(
-        failReason == null, failReason, output, paused, trail, elapsedMs, executionId);
+        failReason == null,
+        failReason,
+        output,
+        paused,
+        pauseNodeId,
+        pauseNodeType,
+        trail,
+        elapsedMs,
+        executionId);
   }
 
   /** 一次运行的结果（不含"编译失败"，那种情况调用方连记录都不该产生）。 */
@@ -122,6 +134,8 @@ public class WorkflowRunRecorder {
       String failReason,
       String output,
       boolean paused,
+      String pauseNodeId,
+      String pauseNodeType,
       List<WorkflowDebugService.TrailStep> trail,
       int elapsedMs,
       UUID executionId) {}

@@ -90,6 +90,14 @@
         "default": ""
       },
       {
+        "key": "prompt",
+        "label": "提示词",
+        "type": "string",
+        "required": false,
+        "panelOnly": false,
+        "default": ""
+      },
+      {
         "key": "promptIds",
         "label": "提示词模板",
         "type": "string-list",

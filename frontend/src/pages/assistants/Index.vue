@@ -435,7 +435,10 @@ const openShare = (a: Assistant) => {
 }
 
 const demo = (a: Assistant) => {
-  router.push({ path: '/conversation', query: { appId: a.id } })
+  // 编排应用没有「模型逐字生成」这一段：一次跑完整张图才有一个 reply，
+  // 所以它走独立的 /workflow-chat（普通 JSON 一轮一答 + 暂停表单），
+  // 而不是复用 SSE 问答页。
+  router.push({ path: a.type === 'WORKFLOW' ? '/workflow-chat' : '/conversation', query: { appId: a.id } })
 }
 
 const togglePublish = async (a: Assistant) => {

@@ -140,7 +140,9 @@ export const NODE_CONFIG_FIELDS: Record<WorkflowNodeTypeName, readonly NodeConfi
   ],
   AI_CHAT_NODE: [
     { key: "modelId", label: "模型", type: "uuid", required: false, panelOnly: false, defaultValue: null },
+    { key: "modelParams", label: "模型参数", type: "object", required: false, panelOnly: true, defaultValue: {} },
     { key: "rolePrompt", label: "角色提示词", type: "string", required: false, panelOnly: true, defaultValue: "" },
+    { key: "prompt", label: "提示词", type: "string", required: false, panelOnly: false, defaultValue: "" },
     { key: "promptIds", label: "提示词模板", type: "string-list", required: false, panelOnly: true, defaultValue: [] },
     { key: "kbIds", label: "知识库", type: "string-list", required: false, panelOnly: true, defaultValue: [] },
     { key: "retrieval", label: "检索参数", type: "object", required: false, panelOnly: true },
@@ -261,7 +263,9 @@ export const NODE_DEFAULT_DATA: Record<WorkflowNodeTypeName, Record<string, unkn
   },
   AI_CHAT_NODE: {
     modelId: null,
+    modelParams: {},
     rolePrompt: "",
+    prompt: "",
     promptIds: [],
     kbIds: [],
     thinkingEnabled: false,
