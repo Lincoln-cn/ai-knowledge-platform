@@ -5,16 +5,18 @@ import cn.lincoln.aiplatform.toolkit.InvocationRequest;
 import cn.lincoln.aiplatform.toolkit.InvocationResult;
 import cn.lincoln.aiplatform.toolkit.ToolExecutor;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
@@ -62,17 +64,22 @@ public class ScriptFunctionExecutor implements ToolExecutor {
   public InvocationResult invoke(InvocationRequest request) {
     long startedAt = System.currentTimeMillis();
     String container = containerName(request.invocationId());
-    Path stdoutFile = null;
     try {
-      stdoutFile = Files.createTempFile("aip-fn-", ".out");
       List<String> command = command(definition, image, container);
-      Process process =
-          new ProcessBuilder(command)
-              .redirectErrorStream(true)
-              .redirectOutput(stdoutFile.toFile())
-              .start();
+      Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
       running.put(request.invocationId(), process);
       containers.put(request.invocationId(), container);
+
+      // 边跑边读 stdout：输出超过管道缓冲区时只 waitFor 不读会把进程卡死。
+      CompletableFuture<String> output =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  return readLimited(process.getInputStream());
+                } catch (IOException exception) {
+                  return "";
+                }
+              });
 
       try (OutputStream stdin = process.getOutputStream()) {
         stdin.write(JSON.writeValueAsBytes(request.arguments()));
@@ -91,7 +98,12 @@ public class ScriptFunctionExecutor implements ToolExecutor {
             elapsed);
       }
 
-      String text = readLimited(stdoutFile);
+      String text;
+      try {
+        text = output.get(2, TimeUnit.SECONDS);
+      } catch (TimeoutException | ExecutionException exception) {
+        text = "";
+      }
       int exit = process.exitValue();
       if (wasCancelled) {
         return InvocationResult.failed(
@@ -122,13 +134,6 @@ public class ScriptFunctionExecutor implements ToolExecutor {
     } finally {
       running.remove(request.invocationId());
       containers.remove(request.invocationId());
-      if (stdoutFile != null) {
-        try {
-          Files.deleteIfExists(stdoutFile);
-        } catch (IOException ignored) {
-          // 临时文件删不掉不影响调用结果
-        }
-      }
     }
   }
 
@@ -202,11 +207,16 @@ public class ScriptFunctionExecutor implements ToolExecutor {
     }
   }
 
-  private static String readLimited(Path file) throws IOException {
-    if (!Files.exists(file)) {
-      return "";
+  private static String readLimited(InputStream stream) throws IOException {
+    byte[] buffer = new byte[4096];
+    var text = new StringBuilder();
+    int read;
+    while ((read = stream.read(buffer)) >= 0) {
+      text.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+      if (text.length() > MAX_TEXT) {
+        return text.substring(0, MAX_TEXT) + "\n…（输出已截断）";
+      }
     }
-    String text = Files.readString(file, StandardCharsets.UTF_8);
-    return text.length() <= MAX_TEXT ? text : text.substring(0, MAX_TEXT) + "\n…（输出已截断）";
+    return text.toString();
   }
 }
