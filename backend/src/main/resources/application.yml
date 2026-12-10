@@ -135,6 +135,9 @@ app:
       max-steps: ${TOOLKIT_AGENT_MAX_STEPS:8}
       # 一轮任务的总时长上限（秒）；到点停止并保留已完成步骤。
       total-timeout-seconds: ${TOOLKIT_AGENT_TOTAL_TIMEOUT_SECONDS:300}
+    # 函数库（0.19.0 C3）：脚本在 Docker 里执行；镜像是唯一的可执行环境来源。
+    function:
+      image: ${TOOLKIT_FUNCTION_IMAGE:python:3.12-alpine}
     # 单个会话的产物总量上限（字节）。超限时整批不落（见 JdbcToolInvocationRecorder）：
     # 半截落进去会让"看得到产物但下不全"变成一个没人报的坏状态。
     artifact-quota-bytes: ${TOOLKIT_ARTIFACT_QUOTA_BYTES:104857600}
