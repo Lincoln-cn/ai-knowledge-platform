@@ -2420,9 +2420,17 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 
 - `WorkflowChatServiceTest`：暂停返回表单并记住 executionId；跨会话 resume 被拒（2/2）；
 - 前端 `npm test` 89 pass；`WorkflowChat` 页面在 `vite build` 内；
-- 真实后端冒烟（本地 8080 + DeepSeek）：只在服务重启后执行，未完成的服务不在文档里写成已验收。
+- 真实后端冒烟（本地 8080 + 桩模型 + 真 Postgres）：2026-12-12 已走通「配置草稿 → 保存 → 试用（表单暂停/续跑）→ 发布 → 应用市场 → 真实会话 → 表单提交 → 最终回答」，截图见会话记录；
 
-### 11.70.5 明确不做
+### 11.70.5 真栈冒烟暴露并修掉的三处
+
+- **发布不置 `published`**：`WorkflowPublishService` 只写 `as_workflow_version`，应用市场因此看不到编排应用。现在版本落库与 `as_assistant.published=true` 同一事务；`WorkflowPublishHttpTest` 增加“发布后 `published` 必须为真”的断言（5/5）。
+- **市场入口固定走普通会话**：`market/Index.vue` 的 `startChat` 不区分应用类型，编排应用被送到 `/conversation`。现在 `WORKFLOW → /workflow-chat`，其余仍走 `/conversation`。
+- **表单引导文案不生效**：编辑器里的引导文案存进 `contentFormat`，但适配器把 `description` 写成固定句。现在把 `contentFormat` 透传为表单说明（去掉 `{{form}}` 占位），真实会话能看到配置的引导语。
+
+仍未做：字段级 `placeholder` 也还没进表单契约（编辑器的字段行目前本来就没有 placeholder 输入），不假装它已生效。
+
+### 11.70.6 明确不做
 
 - **不做聊天内流式节点事件**：先给“提交一轮、拿完整回答”，不做节点级 trace 推流；
 - **不做表单会话恢复列表**：本版只认最近一次 executionId，不做“继续上次未填完的表单”；

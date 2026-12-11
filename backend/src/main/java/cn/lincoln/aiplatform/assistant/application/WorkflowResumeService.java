@@ -160,7 +160,12 @@ public class WorkflowResumeService {
       FlowState finished =
           executor.resumeAndReturn(
               executionId, compiled.plan(), answer, pause.stepsDone() + 1, state);
-      output = finished.read("reply");
+      // ★ 0.19.1 修复：AI 节点把正文写在 answer，只有 REPLY_NODE 才写 reply。
+      //   这里原来只读 reply ⇒ 停在表单、恢复后由 AI 节点收尾的图会"跑成功但输出为空"。
+      output = finished.read(ReplyNodeExecutor.REPLY_KEY);
+      if (output == null || output.isBlank()) {
+        output = finished.read(AiChatNodeExecutor.ANSWER_KEY);
+      }
     } catch (WorkflowInterrupted again) {
       // 图里还有第二个人工介入节点 ⇒ 停在新位置，把新快照覆盖上去（同一次执行）。
       pausedAgain = true;

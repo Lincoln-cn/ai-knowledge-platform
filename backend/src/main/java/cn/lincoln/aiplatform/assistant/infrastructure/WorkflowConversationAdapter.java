@@ -150,10 +150,12 @@ public class WorkflowConversationAdapter implements WorkflowConversationPort {
     if (spec == null) {
       return null;
     }
+    String guide =
+        spec.contentType() == null ? "" : spec.contentType().replace("{{form}}", "").strip();
     return new Form(
         spec.nodeId(),
         "需要你补充信息",
-        "这是一张由流程表单节点生成的表单，提交后会从当前步骤继续。",
+        guide.isBlank() ? "这是一张由流程表单节点生成的表单，提交后会从当前步骤继续。" : guide,
         spec.fields().stream()
             .map(f -> new Form.Field(f.key(), f.label(), f.type(), f.required(), null, f.options()))
             .toList());

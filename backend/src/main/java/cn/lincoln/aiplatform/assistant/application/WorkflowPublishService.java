@@ -1,5 +1,7 @@
 package cn.lincoln.aiplatform.assistant.application;
 
+import cn.lincoln.aiplatform.assistant.domain.Assistant;
+import cn.lincoln.aiplatform.assistant.domain.AssistantRepository;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowVersion;
 import cn.lincoln.aiplatform.platform.domain.BusinessException;
 import cn.lincoln.aiplatform.platform.domain.ErrorCode;
@@ -8,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 发布编排版本（{@code #198} 第四块，契约 {@code POST /assistants/{appId}/workflow/publish}）。
@@ -31,14 +34,17 @@ public class WorkflowPublishService {
   private final WorkflowDraftService drafts;
   private final WorkflowValidationService validations;
   private final WorkflowVersionStore store;
+  private final AssistantRepository assistants;
 
   public WorkflowPublishService(
       WorkflowDraftService drafts,
       WorkflowValidationService validations,
-      WorkflowVersionStore store) {
+      WorkflowVersionStore store,
+      AssistantRepository assistants) {
     this.drafts = drafts;
     this.validations = validations;
     this.store = store;
+    this.assistants = assistants;
   }
 
   /**
@@ -50,6 +56,7 @@ public class WorkflowPublishService {
    * @return 新版本（契约 {@code WorkflowVersion}）
    * @throws BusinessException 404 应用不存在 / 400 校验不过 / 409 并发发布冲突
    */
+  @Transactional
   public Published publish(
       UUID assistantId,
       String graphJson,
@@ -72,14 +79,20 @@ public class WorkflowPublishService {
     String snapshot = graphJson == null || graphJson.isBlank() ? EMPTY_GRAPH_JSON : graphJson;
 
     try {
-      return published(store.append(assistantId, snapshot, note, actorId, nodeCount), nodeCount);
+      Published publishedRow =
+          published(store.append(assistantId, snapshot, note, actorId, nodeCount), nodeCount);
+      markPublished(assistantId, actorId);
+      return publishedRow;
     } catch (DataIntegrityViolationException first) {
       if (!isVersionConflict(first)) {
         // 不是版本号撞车（外键、check 约束…）⇒ 重试一次没有意义，原样抛给全局处理器。
         throw first;
       }
       try {
-        return published(store.append(assistantId, snapshot, note, actorId, nodeCount), nodeCount);
+        Published publishedRow =
+            published(store.append(assistantId, snapshot, note, actorId, nodeCount), nodeCount);
+        markPublished(assistantId, actorId);
+        return publishedRow;
       } catch (DataIntegrityViolationException second) {
         if (!isVersionConflict(second)) {
           throw second;
@@ -90,6 +103,16 @@ public class WorkflowPublishService {
             "取号之后撞上了唯一约束（同一版本号已经有人写入），已自动重试一次仍然冲突 —— 说明并发发布还在继续，请稍后重试");
       }
     }
+  }
+
+  /** 版本与发布状态必须同一事务：只写版本而不置 published，应用市场会看不到这一版。 */
+  private void markPublished(UUID assistantId, UUID actorId) {
+    Assistant assistant =
+        assistants
+            .findById(assistantId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "应用不存在", "发布过程中应用被删除了"));
+    assistant.publish(true, actorId);
+    assistants.save(assistant);
   }
 
   private static Published published(WorkflowVersion row, int nodeCount) {

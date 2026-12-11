@@ -393,7 +393,10 @@ const openDetail = (a: Assistant) => {
 }
 
 const startChat = (appId: string) => {
-  router.push({ path: '/conversation', query: { appId } })
+  // 编排应用必须在自己的会话页跑：普通 /conversation 只会走「检索 + 一轮问答」，
+  // 表单暂停与恢复没有落点（0.19.1 真实会话）。这里按类型分流，不再一律去 /conversation。
+  const app = list.value.find((a) => a.id === appId)
+  router.push({ path: app?.type === 'WORKFLOW' ? '/workflow-chat' : '/conversation', query: { appId } })
 }
 
 /**

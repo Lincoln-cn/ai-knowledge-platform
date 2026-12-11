@@ -149,6 +149,7 @@ class WorkflowPublishHttpTest {
     assertThat(first.statusCode()).as("合法图 ⇒ 200：%s", first.body()).isEqualTo(200);
     assertThat(intField(first.body(), "version")).isEqualTo(1);
     assertThat(intField(first.body(), "nodeCount")).as("图上两个节点").isEqualTo(2);
+    assertThat(isPublished(app)).as("★ 发布成功必须同时把应用置为已发布，否则应用市场看不到它").isTrue();
 
     HttpResponse<String> second = publish(admin, app, GRAPH, "第二版");
     assertThat(second.statusCode()).isEqualTo(200);
@@ -237,6 +238,13 @@ class WorkflowPublishHttpTest {
     String id = stringField(response.body(), "id");
     assertThat(id).as("建应用必须回 id：%s", response.body()).isNotNull();
     return UUID.fromString(id);
+  }
+
+  private boolean isPublished(UUID app) {
+    Boolean published =
+        jdbc.queryForObject(
+            "select published from as_assistant where id = ?::uuid", Boolean.class, app.toString());
+    return Boolean.TRUE.equals(published);
   }
 
   private int rowCount(UUID app) {
