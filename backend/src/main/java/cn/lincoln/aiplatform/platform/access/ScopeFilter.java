@@ -7,8 +7,9 @@ import java.util.UUID;
 /**
  * 当前请求的**可见范围**（{@code 08 §4.4.2}）。
  *
- * <p>★ 它是"范围"，不是"动作权限"：{@link #scope} 回答"能看到<em>哪些</em>"， {@link #maxClassification}
- * 回答"能看到<em>多敏感的</em>"。两者正交，且都<strong>进查询谓词</strong>。
+ * <p>★ 主体是"范围"，不是"动作权限"：{@link #scope} 回答"能看到<em>哪些</em>"， {@link #maxClassification}
+ * 回答"能看到<em>多敏感的</em>"。两者正交，且都<strong>进查询谓词</strong>。{@link #myPermissions} 是唯一例外 ——
+ * 它只给"工具级权限"这类<strong>动作收口</strong>用，<strong>不要</strong>拿它去拼查询谓词。
  *
  * <p>★ 密级字段与 {@code dataScope} 放在同一个 record 里是刻意的（{@code 13 §8.3}）：
  * 它们最终由<strong>同一个谓词构建器</strong>消费 —— 分两次做等于同一个函数被改两遍， 而第二次改的人未必知道第一次的约定。

@@ -7,6 +7,20 @@
 
 ---
 
+## 1.0.0 · 首个正式版（2026-12-12）
+
+### 这一版能做什么
+
+- **1.0 六条判据全绿**：按图执行 / 17 类节点真执行 / 工具循环检测 / 工具级权限 / tool 事件 / KeyUpdate + 中断恢复 + 检查点 L1/L2，逐条证据见 [`docs/1.0判据逐条表.md`](docs/1.0判据逐条表.md)。
+- **工具级权限收口**：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 `authorities`）+ `visibleTools/resolve` 同一把尺；空权限点保持旧行为。
+- **检查点 L2**：`LinearWorkflowExecutor` 同进程重试（默认 2 次尝试），每次尝试前 `FlowState` 快照恢复；函数/应用/图像生成/TTS 节点显式不重试。
+- **1.0 边界**：私有 1.0 不含公开语料门槛（P1 当前 20 篇 / 356 条），转公开仍按 `ROADMAP §二` 四问；详见 `§11.71.2`。
+
+### 取舍
+
+- 中断点判据原文“识别即拒绝发布”已被 0.19.1/0.19.2 的 FORM/QUESTION 暂停恢复超越；`09 §5.3.2` 已订正，1.0 按“支持挂起/恢复”验收。
+- L3 跨进程检查点仍只占字段（崩溃续跑未做），不在 1.0 范围。
+
 ## 0.20.0 · 1.0-rc：A7 收口、P1 定口径、1.0 判据逐条核（2026-12-12）
 
 ### 这一版能做什么
@@ -15,10 +29,12 @@
 - **A7 权限生效收口**：新增 `FeedbackHttpTest.feedbackListRequiresHandlePermission`（`admin` 200 / `liwei` 403），真实反馈写入由 `ConversationFeedbackHttpTest` 覆盖；A7 台账转 ✅。
 - **P1 规模定口径**：1.0 私有 tag **不设** P1 规模门槛；转公开仍按 `§二` 四问，P1（≥50 份 / ≥200 万字）不达标不许公开。当前 20 篇 / 356 条，差距与理由写进 `§11.71.2`。
 - **工具循环检测**：`ToolLoop` 对“同工具 + 完全相同参数”第 4 次起返回 `LOOP_DETECTED`，不再重复执行；`ToolLoopTest` 8/8。
+- **工具级权限**：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 `authorities`）+ `visibleTools/resolve` 同一把尺；空权限点保持旧行为，`ToolPermissionTest` 3/3。
+- **检查点 L2**：`LinearWorkflowExecutor` 同进程重试（默认 2 次尝试），每次尝试前 `FlowState` 快照恢复；`NodeExecutor.retryable()` 默认允许，函数/应用/图像生成/TTS 节点显式关闭。`LinearWorkflowRetryTest` 2/2。
 
 ### 取舍
 
-- **1.0-rc 仍有两个已知缺口**：工具级权限（`#402`，`tk_tool` 无权限列、`visibleTools` 忽略 scope）与检查点 L2（`#403`，无同进程节点重试）。两项都标了“1.0 前关闭”的判据，不在 1.0-rc 里谎称已完成。
+- **1.0-rc 的 ⑥ 项已有 L2**；工具级权限（`#402`）与检查点 L2（`#403`）均已于 2026-12-12 收口。
 - **中断点判据原文已过时**：0.19.1/0.19.2 已支持 FORM/QUESTION 挂起恢复，比原“识别即拒绝发布”更强；`09 §5.3.2` 已加订正，避免两套说法。
 
 ---
