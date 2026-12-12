@@ -119,10 +119,12 @@ public class ApplicationInvokeAdapter implements ApplicationInvokePort {
    * WorkflowVersionQueryService.require} 同一条纪律）。
    */
   private Optional<WorkflowVersion> publishedVersion(UUID appId, String versionKey) {
-    if (versionKey == null || versionKey.isBlank()) {
+    String key = versionKey == null ? "" : versionKey.strip();
+    // ★ 面板上「留空取最新」和用户手写 latest 是同义；只认留空会让 latest 被当成版本 UUID 解析失败，
+    //   最后被端口统一报成「应用不存在/看不见/未发布」——排障方向完全错。
+    if (key.isEmpty() || "latest".equalsIgnoreCase(key)) {
       return versions.history(appId).stream().findFirst();
     }
-    String key = versionKey.strip();
     try {
       int number = Integer.parseInt(key);
       return versions.findVersion(appId, number);

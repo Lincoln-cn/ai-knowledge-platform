@@ -119,7 +119,7 @@ def cases():
 
     # 11 应用节点：调用已发布简单应用
     yield "APPLICATION_NODE", {"query": "年假怎么计算"}, base_graph(
-        "app", "APPLICATION_NODE", {"applicationId": APPLICATION_ID},
+        "app", "APPLICATION_NODE", {"applicationId": APPLICATION_ID, "version": "latest"},
         "应用=${app_output}")
 
     # 12 条件判断（走模型）

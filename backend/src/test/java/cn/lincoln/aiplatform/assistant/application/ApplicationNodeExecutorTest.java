@@ -82,6 +82,34 @@ class ApplicationNodeExecutorTest {
   }
 
   @Test
+  @DisplayName("version=latest 原样传下去（端口负责解析成最新版）")
+  void passesLatestThrough() {
+    RecordingPort port = new RecordingPort();
+    new ApplicationNodeExecutor(providerOf(port))
+        .execute(
+            context(
+                new FlowState(),
+                Map.of("applicationId", APP_ID.toString(), "version", " latest ")));
+
+    assertThat(port.versionKey).isEqualTo("latest");
+  }
+
+  @Test
+  @DisplayName("version 是乱码：在调用端口前就报出来，别让它伪装成「应用不存在」")
+  void rejectsMalformedVersion() {
+    assertThatThrownBy(
+            () ->
+                new ApplicationNodeExecutor(providerOf(new RecordingPort()))
+                    .execute(
+                        context(
+                            new FlowState(),
+                            Map.of("applicationId", APP_ID.toString(), "version", "v2"))))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("version")
+        .hasMessageContaining("v2");
+  }
+
+  @Test
   @DisplayName("没选应用：明确说要在配置里给 applicationId")
   void rejectsMissingAppId() {
     FlowState state = new FlowState();

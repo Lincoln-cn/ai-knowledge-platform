@@ -58,6 +58,7 @@ public class ApplicationNodeExecutor implements NodeExecutor {
     }
 
     String versionKey = text(context.nodeConfig().get(CONFIG_VERSION));
+    requireVersionKey(versionKey);
     Optional<ApplicationInvokePort.Invocation> result;
     try {
       result = port.invoke(appId, versionKey, context.input());
@@ -82,6 +83,30 @@ public class ApplicationNodeExecutor implements NodeExecutor {
     }
 
     context.state().write(RESULT_KEY, result.get().output(), KeyUpdate.REPLACE);
+  }
+
+  /**
+   * 版本标识只有四种合法形状：留空、latest、整数版本号、版本 UUID。
+   *
+   * <p>★ 在调用端口前就拒掉乱码，而不是等端口返回 empty：端口刻意不区分「不存在 / 看不见 / 没发布」，
+   * 一个写错的版本号会被它统一报成那三种，用户会去查应用权限，而真正该改的是这一格。
+   */
+  private static void requireVersionKey(String versionKey) {
+    if (versionKey == null || "latest".equalsIgnoreCase(versionKey)) {
+      return;
+    }
+    try {
+      Integer.parseInt(versionKey);
+      return;
+    } catch (NumberFormatException notNumber) {
+      // 继续试 UUID
+    }
+    try {
+      UUID.fromString(versionKey);
+    } catch (IllegalArgumentException notUuid) {
+      throw new IllegalStateException(
+          "应用调用节点的 version 只能是留空、latest、版本号或版本 UUID，实际是「" + versionKey + "」");
+    }
   }
 
   private static String text(Object raw) {

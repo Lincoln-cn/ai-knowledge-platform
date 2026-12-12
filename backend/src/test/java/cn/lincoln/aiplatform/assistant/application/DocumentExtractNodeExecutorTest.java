@@ -41,6 +41,18 @@ class DocumentExtractNodeExecutorTest {
   }
 
   @Test
+  @DisplayName("正文带 CommonMark 转义 ⇒ 出口还原，上游数据不改")
+  void unescapesMarkdownOnExit() {
+    DocumentExtractPort port =
+        portReturning(Optional.of(text("a.md", "\\# 标题\n\n\\| 项目 \\| 内容 \\|", "SUCCEEDED")));
+
+    new DocumentExtractNodeExecutor(providerOf(port))
+        .execute(context(Map.of("docId", DOC_ID.toString())));
+
+    assertThat(state.read(DocumentExtractNodeExecutor.RESULT_KEY)).isEqualTo("# 标题\n\n| 项目 | 内容 |");
+  }
+
+  @Test
   @DisplayName("没配 docId ⇒ 说是配置问题，不猜默认文档")
   void rejectsMissingDocId() {
     DocumentExtractPort port = portReturning(Optional.of(text("a.docx", "正文", "SUCCEEDED")));

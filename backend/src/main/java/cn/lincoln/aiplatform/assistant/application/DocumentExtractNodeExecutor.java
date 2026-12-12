@@ -78,7 +78,7 @@ public class DocumentExtractNodeExecutor implements NodeExecutor {
     DocumentExtractPort.DocumentText text =
         found.orElseThrow(() -> new IllegalStateException("文档不存在或已被删除：" + docId));
 
-    String markdown = text.markdown() == null ? "" : text.markdown();
+    String markdown = MarkdownText.clean(text.markdown());
     if (markdown.isBlank()) {
       throw new IllegalStateException(
           "文档「" + text.filename() + "」还没有解析出正文（当前状态 " + text.status() + "），等解析完成或重新上传后再试");
