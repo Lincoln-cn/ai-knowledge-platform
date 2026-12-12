@@ -416,15 +416,18 @@ public class JdbcSegmentSearchQuery implements SegmentSearchPort {
       // 问题里一个可用词元都没有（例如整句都是标点）⇒ 明确返回空，而不是拼一个必然报错的 tsquery
       return List.of();
     }
-    String tsquery = toOrQuery(lexemes);
-    // ★ #280 两段式：AND 版只用来「分组排序」，不作为筛选条件 —— 纯 AND 会漏掉「缺词元」的段
-    //   （实测 SYN-031-1 的 coverage 8/9 ⇒ AND 0 命中），所以召回面仍是 OR，AND 只决定谁排在前面。
+    // ★ #400：短查询「差旅住宿标准」里的「差旅」不是独立词元，语料里是「差旅费」——
+    //   精确 OR 会漏掉它，只剩「标准」这种高频词把《保密管理办法》顶上第一。
+    //   ⇒ 召回面用前缀 OR（`'差旅':*`），排序仍先认「所有词元都精确命中」的段。
+    String tsquery = toPrefixOrQuery(lexemes);
     String tsqueryAll = toAndQuery(lexemes);
+    String tsqueryPrefixAll = toPrefixAndQuery(lexemes);
     RetrievalScope scope = query.scope();
 
     List<Object> args = new ArrayList<>();
-    args.add(tsquery);
     args.add(tsqueryAll);
+    args.add(tsquery);
+    args.add(tsqueryPrefixAll);
     args.add(String.join("\n", lexemes));
     args.add(lexemes.size());
     // ★ 绑定值的位置约定：其余参数 → 三域 → 密级 → limit
@@ -432,13 +435,15 @@ public class JdbcSegmentSearchQuery implements SegmentSearchPort {
     args.add(Math.max(1, query.limit()));
 
     String sql =
-        "with q as (select to_tsquery('chinese_zh', ?) as tq,"
-            + " to_tsquery('chinese_zh', ?) as tq_all,"
+        "with q as (select to_tsquery('chinese_zh', ?) as tq_all,"
+            + " to_tsquery('chinese_zh', ?) as tq,"
+            + " to_tsquery('chinese_zh', ?) as tq_all_prefix,"
             + " string_to_array(cast(? as text), E'\\n') as lex)"
             + " select s.id as segment_id,"
-            // coverage = 查询词里有几个在这条分段里出现了（分子数查询词、分母是查询词数）
-            + " (select count(*) from unnest(q.lex) tok where tok = any"
-            + " (tsvector_to_array(s.content_tsv)))::float   / ? as coverage"
+            // coverage = 查询词里有几个在这条分段里出现了（前缀也算命中；分母是查询词数）
+            + " (select count(*) from unnest(q.lex) tok where exists (select 1 from"
+            + " unnest(tsvector_to_array(s.content_tsv)) t where t like tok || '%'))::float / ? as"
+            + " coverage"
             + JOINS
             + " cross join q"
             + " where s.content_tsv @@ q.tq"
@@ -448,7 +453,8 @@ public class JdbcSegmentSearchQuery implements SegmentSearchPort {
             //   动机见 issue #280 的 16 条定性：同模板句 ts_rank 近分并列成海（「保存期限」1556/5529 = 28%），
             //   答案词不加权 ⇒ 带主语的正确段被淹。AND 组排前把「全中」与「部分中」分开。
             //   ★ 它不改变召回面（OR 仍是筛选条件），只改变名次 ⇒ 不达标的仍然是召回问题，不是它。
-            + " order by (case when s.content_tsv @@ q.tq_all then 0 else 1 end),"
+            + " order by (case when s.content_tsv @@ q.tq_all then 0"
+            + " when s.content_tsv @@ q.tq_all_prefix then 1 else 2 end),"
             + " ts_rank(s.content_tsv, q.tq) desc, s.id"
             + " limit ?";
 
@@ -763,6 +769,18 @@ public class JdbcSegmentSearchQuery implements SegmentSearchPort {
     return lexemes.stream()
         .map(lexeme -> "'" + lexeme.replace("'", "''") + "'")
         .collect(Collectors.joining(" | "));
+  }
+
+  private static String toPrefixOrQuery(List<String> lexemes) {
+    return lexemes.stream()
+        .map(lexeme -> "'" + lexeme.replace("'", "''") + "':*")
+        .collect(Collectors.joining(" | "));
+  }
+
+  private static String toPrefixAndQuery(List<String> lexemes) {
+    return lexemes.stream()
+        .map(lexeme -> "'" + lexeme.replace("'", "''") + "':*")
+        .collect(Collectors.joining(" & "));
   }
 
   private static String placeholders(int count) {

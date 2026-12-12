@@ -144,6 +144,29 @@ class FullTextSearchTest {
   }
 
   @Test
+  void prefixMatchesCompoundChineseTerm() {
+    String kbId = createKb();
+    String good = insertSegment(kbId, "差旅费住宿标准：一线城市每晚不超过五百元");
+    String distractor = insertSegment(kbId, "保密管理分类标准：按影响范围划分等级");
+
+    List<SegmentSearchPort.Scored> hits =
+        SecurityContexts.asClearance(
+            ClassificationLevel.CONFIDENTIAL,
+            () ->
+                segmentSearch.fullText(
+                    new SegmentSearchPort.TextQuery("差旅住宿标准", List.of(UUID.fromString(kbId)), 10)));
+
+    assertThat(hits)
+        .as("「差旅」不是独立词元，必须前缀命中「差旅费」；否则只剩「标准」把干扰段顶上来（#400）")
+        .extracting(SegmentSearchPort.Scored::segmentId)
+        .first()
+        .isEqualTo(UUID.fromString(good));
+    assertThat(hits)
+        .extracting(SegmentSearchPort.Scored::segmentId)
+        .contains(UUID.fromString(distractor));
+  }
+
+  @Test
   void disabledSegmentExcluded() {
     String kbId = createKb();
     String disabled = insertSegment(kbId, "合同违约金按日计收");
