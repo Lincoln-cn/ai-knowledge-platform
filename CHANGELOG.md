@@ -7,6 +7,36 @@
 
 ---
 
+## 0.19.2 · 编排应用的可用闭环：真实会话、表单采集、全节点收口（2026-12-12）
+
+### 这一版能做什么
+
+- **编排应用真的能对话**：已发布 `WORKFLOW` 应用从应用列表进入 `#/workflow-chat?appId=...`，
+  发一轮消息执行一次已发布图；`FORM_NODE` / `QUESTION_NODE` 暂停时在对话里出表单，
+  提交后从 `resumeExecutionId` 继续，不再只活在编辑器调试里。
+- **表单与追问**：表单字段、引导文案、`placeholder`、`replyType` 透传到会话页；
+  `QUESTION_NODE` 支持「跳过，让模型补充」，补充结果写回 `query` 并标记 `query_source=model`，
+  `FORM_NODE` 不允许跳过。工作流对话有左侧历史会话，可回放、可新建，历史里未填完的表单不重放。
+- **函数库作为工具源**：用户脚本落 `tk_function`，以 `fn_<name>` 进工具注册表，由 Docker 沙箱执行；
+  资源上限与失败审计在 `§11.69` 的口径内。
+- **17 类流程节点都有真实执行读数**：`START`、`AI_CHAT`、`FORM`、`QUESTION`、`REPLY` 之外，
+  补齐 `BASE`、`FUNCTION`、`NUMBER_CONDITION`、`SEARCH_DATASET`、`RERANKER`、`DOCUMENT_EXTRACT`、
+  `IMAGE_GENERATE`、`IMAGE_UNDERSTAND`、`TEXT_TO_SPEECH`、`SPEECH_TO_TEXT`、`APPLICATION`、`CONDITION`，
+  `workflow_node_probe.py` 13/13 通过。
+- **本轮修掉的真实问题**：应用节点 `version=latest` 不再报“应用不存在”；文档抽取出口还原
+  Markdown 转义；中文复合词的短查询改为前缀召回 + 全词优先排序，不再被高频词带偏。
+
+### 取舍
+
+- **MCP 客户端、技能包不在本版**：C2/C4 仍是欠账，`0.19.0` 的里程碑没有全部兑现，本版只把
+  C3 函数库和编排会话闭环做实。
+- **工作流会话不是流式节点事件**：一轮只返回最终结果/表单；节点级 SSE 事件未做，
+  也没有多应用共享执行、未填表单恢复列表。
+- **图像理解仍依赖视觉模型**：链路与节点已通，本地只有桩时返回占位文本，不能当真实读数。
+- **短查询召回只跑了全文单测与 13 节点探针**，没有重跑全量 B1/B3；若指标反向移动，应回退排序权重。
+
+---
+
 ## 0.18.0 · 任务与出站策略：多轮子代理、检查点与统一出站守卫（2026-12-10）
 
 ### 这一版能做什么
