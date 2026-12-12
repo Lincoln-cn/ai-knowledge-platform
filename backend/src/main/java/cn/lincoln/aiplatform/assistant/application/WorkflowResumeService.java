@@ -146,7 +146,10 @@ public class WorkflowResumeService {
     // ★ 把用户这次的回答也灌进去 —— 中断点要的就是它。键名与 QUESTION_NODE 的约定一致（见下）。
     String key = answerKey(pause.nodeType());
     if (key != null && answer != null && !answer.isBlank()) {
-      state.write(key, answer, KeyUpdate.REPLACE);
+      // ★ QUESTION 的前端与表单共用提交通道，交上来的是 {"query":"..."}；
+      //   下游 ${query} 要的是一句话，不是整段 JSON —— 这里拆一次，旧客户端交纯文本也照旧放行。
+      String value = "QUESTION_NODE".equals(pause.nodeType()) ? questionAnswer(answer) : answer;
+      state.write(key, value, KeyUpdate.REPLACE);
       if ("FORM_NODE".equals(pause.nodeType())) {
         writeFormFields(state, answer);
       }
@@ -239,6 +242,21 @@ public class WorkflowResumeService {
    *
    * <p>未知类型返回 {@code null} —— 不硬塞一个没人读的键。
    */
+  static String questionAnswer(String answer) {
+    if (answer == null) {
+      return null;
+    }
+    try {
+      JsonNode root = JSON.readTree(answer);
+      if (root != null && root.isObject() && root.get("query") != null) {
+        return root.get("query").asText();
+      }
+    } catch (Exception ignored) {
+      // 不是 JSON 就是旧客户端交来的一句话，原样用。
+    }
+    return answer;
+  }
+
   static String answerKey(String nodeType) {
     if ("QUESTION_NODE".equals(nodeType)) {
       return "query";
@@ -271,6 +289,15 @@ public class WorkflowResumeService {
    *
    * <p>★ 前端禁用提交只是体验，不是边界：直接打端点、旧客户端、脚本都会绕过它。这里返回的是字段的 {@code label}，因为用户看到的是表单，不是 JSON key。
    */
+  /** QUESTION 只有一个 query 字段：纯文本答复就是它的值，不该按 JSON 表单判空。 */
+  private static boolean singleQueryField(List<WorkflowFormSpec.Field> required) {
+    return required.size() == 1 && "query".equals(required.get(0).key());
+  }
+
+  private static List<String> labels(List<WorkflowFormSpec.Field> required) {
+    return required.stream().map(WorkflowFormSpec.Field::label).toList();
+  }
+
   private static List<String> missingRequiredFields(WorkflowFormSpec form, String answer) {
     List<WorkflowFormSpec.Field> required =
         form.fields().stream().filter(WorkflowFormSpec.Field::required).toList();
@@ -285,10 +312,10 @@ public class WorkflowResumeService {
     try {
       root = JSON.readTree(answer);
     } catch (Exception e) {
-      return required.stream().map(WorkflowFormSpec.Field::label).toList();
+      return singleQueryField(required) ? List.of() : labels(required);
     }
     if (root == null || !root.isObject()) {
-      return required.stream().map(WorkflowFormSpec.Field::label).toList();
+      return singleQueryField(required) ? List.of() : labels(required);
     }
     return required.stream()
         .filter(

@@ -52,7 +52,17 @@ public record WorkflowFormSpec(
                 options(map.get("options"))));
       }
     }
+    // ★ QUESTION_NODE 的契约里没有 formFields：它问的是「一句话」，不是一张表。
+    //   早期画布把它当普通表单节点生成，于是暂停时字段列表为空 —— 用户只能点「提交并继续」，
+    //   交回一个 {}，下游读 query 拿到整串 JSON 或空串。这里补一个与 answerKey 同名的 query 字段。
     String format = text(config.get(WorkflowNodeKeys.Config.CONTENT_FORMAT));
+    if ("QUESTION_NODE".equals(step.type()) && fields.isEmpty()) {
+      String prompt = text(config.get(WorkflowNodeKeys.Config.REWRITE_PROMPT));
+      fields.add(new Field("query", "你的回答", "textarea", true, "请输入补充内容", List.of()));
+      if (format == null || format.isBlank()) {
+        format = prompt == null || prompt.isBlank() ? "请补充你的问题。" : prompt;
+      }
+    }
     return new WorkflowFormSpec(
         step.nodeId(),
         format == null ? "table" : format,

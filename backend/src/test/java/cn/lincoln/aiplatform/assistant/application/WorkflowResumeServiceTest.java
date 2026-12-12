@@ -185,6 +185,18 @@ class WorkflowResumeServiceTest {
     assertThat(resumed.read("form_data_question")).isEqualTo("住宿标准是多少");
   }
 
+  /** QUESTION 与表单共用提交通道：{"query":"..."} 要先拆成一句话再写 state。 */
+  @Test
+  void questionJsonAnswerIsUnwrappedBeforeWrite() {
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-ask", "QUESTION_NODE", Map.of("query", "旧问题"))));
+
+    FlowState resumed =
+        captureStateHandedToExecutor(graphWithQuestion(), "{\"query\":\"住宿标准是多少\"}");
+
+    assertThat(resumed.read("query")).as("下游 ${query} 拿到的必须是一句话，不是整段 JSON").isEqualTo("住宿标准是多少");
+  }
+
   /** 表单答复不是 JSON（用户填了一段文本）⇒ 只保留整串，不写子键，也不抛。 */
   @Test
   void aNonJsonFormAnswerOnlyKeepsTheWholeString() {
