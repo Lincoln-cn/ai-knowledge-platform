@@ -46,6 +46,9 @@ public final class ToolLoop {
   /** 默认一轮里最多执行几个工具（防止模型一次要 20 个把时间预算吃光）。 */
   public static final int DEFAULT_MAX_CALLS_PER_ROUND = 5;
 
+  /** 同一个工具 + 完全相同的参数，最多真正执行几次；第 4 次起判为循环并返回结构化结果。 */
+  static final int MAX_IDENTICAL_CALLS = 3;
+
   /** 交给模型的单条结果最多保留多少字符（超出部分截断，原始输出留在审计里）。 */
   public static final int MAX_RESULT_CHARS = 8_000;
 
@@ -179,6 +182,9 @@ public final class ToolLoop {
     List<ChatMessage> messages = new ArrayList<>(conversation);
 
     List<Step> steps = new ArrayList<>();
+    // ★ 循环检测按「工具名 + 原始参数」计数：模型反复用同一参数撞同一个工具时，
+    //   不能让它把轮数/时间预算耗在无意义的重复上（判据 ③）。
+    Map<String, Integer> seenCalls = new LinkedHashMap<>();
     String lastText = "";
     String finishReason = null;
     int round = 0;
@@ -243,6 +249,23 @@ public final class ToolLoop {
           steps.add(cancelled);
           messages.add(ChatMessage.toolResult(call.id(), cancelled.content()));
           listener.onResult(cancelled);
+          seq++;
+          continue;
+        }
+        String fingerprint = call.name() + "\u0000" + call.arguments();
+        int repeats = seenCalls.merge(fingerprint, 1, Integer::sum);
+        if (repeats > MAX_IDENTICAL_CALLS) {
+          Step looped =
+              new Step(
+                  call.id(),
+                  call.name(),
+                  "LOOP_DETECTED",
+                  "同一个工具用完全相同的参数已经执行了 " + MAX_IDENTICAL_CALLS + " 次，这次不再执行。请换参数或换工具。",
+                  false,
+                  0L);
+          steps.add(looped);
+          messages.add(ChatMessage.toolResult(call.id(), looped.content()));
+          listener.onResult(looped);
           seq++;
           continue;
         }

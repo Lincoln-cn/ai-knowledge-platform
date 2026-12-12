@@ -85,6 +85,39 @@ class ToolLoopTest {
   }
 
   @Test
+  void identicalCallsAreCutOffAfterThreeExecutions() {
+    FakeChat chat = new FakeChat();
+    List<ToolCall> calls = new ArrayList<>();
+    for (int i = 1; i <= 4; i++) {
+      calls.add(new ToolCall("call-" + i, "echo", "{\"text\":\"again\"}"));
+    }
+    chat.replies.add(new LoopReply("", calls, "tool_calls", ChatPort.Completion.withoutUsage("")));
+    chat.replies.add(LoopReply.text("换一个说法。", ChatPort.Completion.withoutUsage("")));
+
+    ToolLoop loop = new ToolLoop(chat, new FakeRegistry());
+    ToolLoop.Result result =
+        loop.run(
+            MODEL,
+            List.of(ChatMessage.user("重复调用")),
+            List.of(ECHO),
+            SCOPE,
+            USER,
+            ClassificationLevel.PUBLIC,
+            null,
+            List.<UUID>of(),
+            Duration.ofSeconds(5),
+            ToolLoop.Listener.noop());
+
+    assertThat(result.steps()).hasSize(4);
+    assertThat(result.steps().subList(0, 3))
+        .extracting(ToolLoop.Step::status)
+        .containsOnly("SUCCEEDED");
+    assertThat(result.steps().get(3).status()).isEqualTo("LOOP_DETECTED");
+    assertThat(result.steps().get(3).content()).contains("完全相同的参数");
+    assertThat(result.text()).isEqualTo("换一个说法。");
+  }
+
+  @Test
   void unknownToolBecomesStructuredStepAndLoopContinues() {
     FakeChat chat = new FakeChat();
     chat.replies.add(

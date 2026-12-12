@@ -44,6 +44,21 @@ class FeedbackHttpTest {
   @Autowired JdbcTemplate jdbc;
 
   @Test
+  void feedbackListRequiresHandlePermission() throws Exception {
+    String admin = login("admin", "admin");
+    assertThat(send(admin, "GET", "/api/v1/feedbacks", null).statusCode())
+        .as("admin 有 feedback:handle")
+        .isEqualTo(200);
+
+    String appConfigurator = login("liwei", "123456");
+    HttpResponse<String> denied = send(appConfigurator, "GET", "/api/v1/feedbacks", null);
+    assertThat(denied.statusCode())
+        .as("liwei 没有 feedback:handle，应 403：%s", denied.body())
+        .isEqualTo(403);
+    assertThat(denied.body()).contains("无权限");
+  }
+
+  @Test
   void feedbackManagementLifecycleIsServedFromMessageFeedback() throws Exception {
     UUID conversationId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
@@ -216,9 +231,17 @@ class FeedbackHttpTest {
   }
 
   private String login() throws Exception {
+    return login("admin", "admin");
+  }
+
+  private String login(String username, String password) throws Exception {
     HttpResponse<String> response =
-        send(null, "POST", "/api/v1/auth/login", "{\"username\":\"admin\",\"password\":\"admin\"}");
-    assertThat(response.statusCode()).as("admin 必须能登录").isEqualTo(200);
+        send(
+            null,
+            "POST",
+            "/api/v1/auth/login",
+            "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}");
+    assertThat(response.statusCode()).as("%s 必须能登录", username).isEqualTo(200);
     return stringField(response.body(), "accessToken");
   }
 
