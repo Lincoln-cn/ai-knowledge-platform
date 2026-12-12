@@ -35,6 +35,13 @@ public interface ToolCatalogPort {
    * @param name 显示名
    * @param description 一句话说明
    * @param enabled 是否允许被放出（停用后注册表不再返回它）
+   * @param permissionCode ★ 调用它需要的权限点（{@code tk_tool.permission_code}）；{@code null}/空白 = 不按权限点收口
    */
-  record ToolEntry(UUID id, String code, String name, String description, boolean enabled) {}
+  record ToolEntry(
+      UUID id,
+      String code,
+      String name,
+      String description,
+      boolean enabled,
+      String permissionCode) {}
 }

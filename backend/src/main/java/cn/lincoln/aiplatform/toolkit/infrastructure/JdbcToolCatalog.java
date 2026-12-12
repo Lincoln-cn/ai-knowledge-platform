@@ -19,14 +19,15 @@ public class JdbcToolCatalog implements ToolCatalogPort {
   @Override
   public List<ToolEntry> entries() {
     return jdbc.query(
-        "select id, code, name, description, enabled from tk_tool order by code",
+        "select id, code, name, description, enabled, permission_code from tk_tool order by code",
         (rs, rowNum) ->
             new ToolEntry(
                 rs.getObject("id", UUID.class),
                 rs.getString("code"),
                 rs.getString("name"),
                 rs.getString("description"),
-                rs.getBoolean("enabled")));
+                rs.getBoolean("enabled"),
+                rs.getString("permission_code")));
   }
 
   @Override

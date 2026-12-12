@@ -2467,7 +2467,7 @@ A7 从 🟡 转 ✅：
 
 | 缺口 | 现状 | 关闭条件 |
 |---|---|---|
-| **工具级权限**（`#402`） | `DevToolRegistry.visibleTools` 忽略 `scope`；`tk_tool` 无权限列 | `tk_tool.permission_code` + `ToolEntry.permissionCode` + `ScopeFilter` 暴露权限点集合；补一条“无权用户看不到/调不到该工具”的能红测试 |
+| ~~**工具级权限**（`#402`）~~ | ✅ 2026-12-12 收口：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 authorities）+ `visibleTools/resolve` 同尺过滤 | `ToolPermissionTest` 3/3；`ScopeFilterTest` 18/18；留空权限点的既有工具行为不变 |
 | **检查点 L2**（`#403`） | L1 与业务同事务；无同进程节点重试 | 在 `LinearWorkflowExecutor` 增加可配置的“节点失败重试一次”，并补“第一次失败、第二次成功”的测试；L3 仍只占字段 |
 
 ★ ③ 循环检测已在 0.20.0 补上：`ToolLoop` 对“同工具 + 完全相同参数”第 4 次起返回

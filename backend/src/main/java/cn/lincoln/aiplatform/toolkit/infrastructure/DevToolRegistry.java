@@ -8,7 +8,7 @@ import cn.lincoln.aiplatform.toolkit.ToolRegistry;
 import cn.lincoln.aiplatform.toolkit.function.FunctionLibraryRegistry;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -102,12 +102,13 @@ public class DevToolRegistry implements ToolRegistry {
 
   @Override
   public List<ToolSpec> visibleTools(UUID modelId, ScopeFilter scope) {
-    Set<String> enabled = enabledCodes();
+    Map<String, String> permissions = permissionCodes();
     List<ToolSpec> builtins =
-        enabled == null
+        permissions == null
             ? executors.stream().map(ToolExecutor::spec).toList()
             : executors.stream()
-                .filter(e -> enabled.contains(e.name()))
+                .filter(e -> permissions.containsKey(e.name()))
+                .filter(e -> allowed(permissions.get(e.name()), scope))
                 .map(ToolExecutor::spec)
                 .toList();
     if (functions == null) {
@@ -123,30 +124,44 @@ public class DevToolRegistry implements ToolRegistry {
     if (name != null && name.startsWith("fn_") && functions != null) {
       return functions.find(name);
     }
-    Set<String> enabled = enabledCodes();
-    if (enabled != null && !enabled.contains(name)) {
+    Map<String, String> permissions = permissionCodes();
+    if (permissions != null
+        && (!permissions.containsKey(name) || !allowed(permissions.get(name), scope))) {
       return null;
     }
     return executors.stream().filter(e -> e.name().equals(name)).findFirst().orElse(null);
   }
 
   /**
-   * 允许被放出的工具 code；{@code null} = 登记表读不到 ⇒ 调用方按"全部放行"。
+   * 已放出的工具 → 需要的权限点（空白 = 不锁）；{@code null} = 登记表读不到 ⇒ 调用方按"全部放行"。
    *
-   * <p>★ 空集合与 null 的差别是语义：空集合 = 全部停用（谁也别想用），null = 不知道（保持旧行为）。
+   * <p>★ 空 map 与 null 的差别是语义：空 map = 全部停用（谁也别想用），null = 不知道（保持旧行为）。
    */
-  private Set<String> enabledCodes() {
+  private Map<String, String> permissionCodes() {
     if (catalog == null) {
       return null;
     }
     try {
       return catalog.entries().stream()
           .filter(ToolCatalogPort.ToolEntry::enabled)
-          .map(ToolCatalogPort.ToolEntry::code)
-          .collect(Collectors.toSet());
+          .collect(
+              Collectors.toMap(
+                  ToolCatalogPort.ToolEntry::code,
+                  e -> e.permissionCode() == null ? "" : e.permissionCode(),
+                  (a, b) -> a));
     } catch (DataAccessException e) {
       log.warn("工具登记表不可读，按「全部放行」处理（迁移没跑？）：{}", e.getMessage());
       return null;
     }
+  }
+
+  /** ★ 空白权限点 = 不锁；非空则必须由当前令牌持有，scope 缺失一律拒绝（fail-closed）。 */
+  private static boolean allowed(String permission, ScopeFilter scope) {
+    if (permission == null || permission.isBlank()) {
+      return true;
+    }
+    return scope != null
+        && scope.myPermissions() != null
+        && scope.myPermissions().contains(permission);
   }
 }

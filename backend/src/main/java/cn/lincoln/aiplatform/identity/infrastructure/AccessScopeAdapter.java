@@ -200,7 +200,8 @@ public class AccessScopeAdapter implements AccessScopePort {
     // ★ 密级仍取冻结值，且与主体自己的 clearance 求更窄（08 §4.4.4 纪律 2）：一条冻结 INTERNAL 的链接
     //   被一个 SECRET 的归属人打开，生效的仍是 INTERNAL
     ScopeFilter linkScope =
-        buildScope(subject, ClassificationLevel.narrower(frozenClearance, subject.clearance()));
+        buildScope(
+            subject, ClassificationLevel.narrower(frozenClearance, subject.clearance()), Set.of());
 
     ScopeFilter caller = currentCallerScope();
     if (caller == null) {
@@ -232,14 +233,16 @@ public class AccessScopeAdapter implements AccessScopePort {
    * <p>★ 部门链的<strong>展开</strong>也收在这里（{@link #myOrgIds}）：两条来源给的都是"我一个部门 id"，
    * 展开成"我的部门及全部上级"这件事只发生一次。
    */
-  private ScopeFilter buildScope(SubjectIdentity identity, ClassificationLevel clearance) {
+  private ScopeFilter buildScope(
+      SubjectIdentity identity, ClassificationLevel clearance, Set<String> permissions) {
     return new ScopeFilter(
         identity.userId(),
         identity.dataScope(),
         identity.roleCodes(),
         clearance,
         identity.clLabels(),
-        myOrgIds(identity.orgId()));
+        myOrgIds(identity.orgId()),
+        permissions == null ? Set.of() : Set.copyOf(permissions));
   }
 
   /**
@@ -272,7 +275,8 @@ public class AccessScopeAdapter implements AccessScopePort {
         caller.myRoles(),
         ClassificationLevel.narrower(requested.maxClassification(), caller.maxClassification()),
         caller.clLabels(),
-        caller.myOrgIds());
+        caller.myOrgIds(),
+        caller.myPermissions());
   }
 
   /**
@@ -319,13 +323,23 @@ public class AccessScopeAdapter implements AccessScopePort {
     }
     SubjectIdentity identity = identityOf(jwt);
     // ★ 有认证上下文却读不出身份（sub 缺失 / 不是 UUID）⇒ nobody()，**不**当作匿名放过去
-    return identity == null ? ScopeFilter.nobody() : buildScope(identity, identity.clearance());
+    return identity == null
+        ? ScopeFilter.nobody()
+        : buildScope(identity, identity.clearance(), authoritiesOf(jwt));
   }
 
   private ScopeFilter fromJwt(Jwt jwt) {
     SubjectIdentity identity = identityOf(jwt);
     // 令牌没有 sub（理论上不该发生）⇒ 当作未认证，而不是"无限制"
-    return identity == null ? ScopeFilter.nobody() : buildScope(identity, identity.clearance());
+    return identity == null
+        ? ScopeFilter.nobody()
+        : buildScope(identity, identity.clearance(), authoritiesOf(jwt));
+  }
+
+  /** ★ 权限点来自令牌的 authorities 声明；读不出就是空集（对带权限点的工具 fail-closed）。 */
+  private static Set<String> authoritiesOf(Jwt jwt) {
+    java.util.List<String> values = jwt.getClaimAsStringList("authorities");
+    return values == null ? Set.of() : Set.copyOf(values);
   }
 
   /**

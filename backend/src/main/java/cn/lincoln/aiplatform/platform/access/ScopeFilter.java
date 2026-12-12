@@ -19,6 +19,7 @@ import java.util.UUID;
  * @param maxClassification 密级上限（clearance）：能看到"不高于它"的资源
  * @param clLabels 可涉的密级标签；★ 空集表示**不按标签限制**（而不是"什么标签都看不到"）
  * @param myOrgIds ★ <strong>我的部门及其全部上级</strong>的 id 集合（祖先链，含我自己；{@code 07 §十一} 的第三个消费位：用户身份）。
+ * @param myPermissions 当前令牌持有的权限点（{@code authorities}）；★ 只用于"工具级权限"这类必须按动作收口的场景，查询谓词不要消费它。
  *     <p>★ <strong>方向必须写清楚，因为取反了也能跑</strong>：判定写的是 {@code myOrgIds.contains(共享目标)}，而共享给「技术部」
  *     的含义是「技术部及下级都看得见」（用户口径）⇒ "我在技术部的下级里" ⟺ "技术部在我的祖先链上"。 取成子树（"我的部门 +
  *     下级"）得到的是<strong>镜像语义</strong>： "共享给我的下级部门 ⇒ 我看得见" —— 那不是任何一条产品承诺，还会让上级自动看见下级的共享。
@@ -32,7 +33,19 @@ public record ScopeFilter(
     Set<String> myRoles,
     ClassificationLevel maxClassification,
     Set<String> clLabels,
-    Set<String> myOrgIds) {
+    Set<String> myOrgIds,
+    Set<String> myPermissions) {
+
+  /** 兼容旧调用点：不知道权限点时按空集处理（对带权限点的工具是 fail-closed）。 */
+  public ScopeFilter(
+      UUID me,
+      DataScope scope,
+      Set<String> myRoles,
+      ClassificationLevel maxClassification,
+      Set<String> clLabels,
+      Set<String> myOrgIds) {
+    this(me, scope, myRoles, maxClassification, clLabels, myOrgIds, Set.of());
+  }
 
   /**
    * 不带部门归属的范围（{@code myOrgIds} 为空 ⇒ 看不见任何部门共享）。
@@ -46,7 +59,7 @@ public record ScopeFilter(
       Set<String> myRoles,
       ClassificationLevel maxClassification,
       Set<String> clLabels) {
-    this(me, scope, myRoles, maxClassification, clLabels, Set.of());
+    this(me, scope, myRoles, maxClassification, clLabels, Set.of(), Set.of());
   }
 
   /**
@@ -110,7 +123,8 @@ public record ScopeFilter(
 
   /** 无限制的范围（系统内部任务、定时任务用；★ 不要用在请求路径上）。 */
   public static ScopeFilter unrestricted(UUID me, Set<String> myRoles) {
-    return new ScopeFilter(me, DataScope.ALL, myRoles, ClassificationLevel.CONFIDENTIAL, Set.of());
+    return new ScopeFilter(
+        me, DataScope.ALL, myRoles, ClassificationLevel.CONFIDENTIAL, Set.of(), Set.of(), Set.of());
   }
 
   /**
@@ -120,7 +134,7 @@ public record ScopeFilter(
    * 否则任何一次令牌结构变更都会静默地把所有人变成全平台可见。
    */
   public static ScopeFilter nobody() {
-    return new ScopeFilter(null, DataScope.OWN, Set.of(), null, Set.of());
+    return new ScopeFilter(null, DataScope.OWN, Set.of(), null, Set.of(), Set.of(), Set.of());
   }
 
   private boolean grantCoversMe(Grant grant) {
