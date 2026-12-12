@@ -180,6 +180,10 @@ public class WorkflowResumeService {
       //   下游 ${query} 要的是一句话，不是整段 JSON —— 这里拆一次，旧客户端交纯文本也照旧放行。
       String value = "QUESTION_NODE".equals(pause.nodeType()) ? questionAnswer(answer) : answer;
       state.write(key, value, KeyUpdate.REPLACE);
+      if ("QUESTION_NODE".equals(pause.nodeType())) {
+        // ★ 下游要能分辨这句话是谁说的：模型补充不是用户回答，不能在同一变量里冒充。
+        state.write("query_source", skip ? "model" : "user", KeyUpdate.REPLACE);
+      }
       if ("FORM_NODE".equals(pause.nodeType())) {
         writeFormFields(state, answer);
       }

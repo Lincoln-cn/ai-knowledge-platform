@@ -264,6 +264,7 @@ class WorkflowResumeServiceTest {
     FlowState resumed = captureStateHandedToExecutorWithSkip(graphWithQuestion(), "{}", true);
 
     assertThat(resumed.read("query")).isEqualTo("按 500 元/晚的差旅标准执行");
+    assertThat(resumed.read("query_source")).as("下游要能分辨这是模型补充，不是用户回答").isEqualTo("model");
     verify(chatPort).pickChatModel();
     verify(chatPort).complete(any(), anyString(), any());
   }
