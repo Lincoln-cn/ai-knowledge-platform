@@ -220,7 +220,8 @@ final class CaliberShape {
           // ── 0.19.0 C3（2026-12-10）：函数库（用户脚本作为工具）。
           "toolkit/V159__function_library.sql",
           // ── 0.19.1 C（2026-12-10）：真实对话里的编排执行归属。
-          "conversation/V160__workflow_conversation.sql");
+          "conversation/V160__workflow_conversation.sql",
+          "assistant/V161__assistant_call_count.sql");
 
   private CaliberShape() {}
 

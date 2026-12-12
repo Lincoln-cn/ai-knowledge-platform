@@ -12,7 +12,8 @@
       <el-form @submit.prevent :model="form_data" label-position="top">
         <el-form-item label="表单字段">
           <div v-if="!fieldCount" class="empty-hint">还没有字段。加一个，用户运行时才会被问到。</div>
-          <div v-for="(field, index) in form_data.formFields" :key="index" class="field-row">
+          <div v-for="(field, index) in form_data.formFields" :key="index" class="field-block">
+            <div class="field-row">
             <el-input
               :model-value="field.label"
               placeholder="字段名（问用户的话）"
@@ -42,7 +43,14 @@
             >
               必填
             </el-checkbox>
-            <el-button link type="danger" @click="removeField(index)">删除</el-button>
+              <el-button link type="danger" @click="removeField(index)">删除</el-button>
+            </div>
+            <el-input
+              :model-value="field.placeholder"
+              placeholder="输入框提示（可空，例如：例如：杭州 3 天）"
+              class="field-placeholder"
+              @update:model-value="updateField(index, 'placeholder', $event)"
+            />
           </div>
           <el-button class="mt-8" @click="addField">添加字段</el-button>
         </el-form-item>
@@ -131,7 +139,13 @@ function nextKey(): string {
 
 function addField() {
   const fields = [...(props.nodeModel.properties.node_data?.formFields ?? [])]
-  fields.push({ key: nextKey(), label: `字段 ${fields.length + 1}`, type: 'text', required: false })
+  fields.push({
+    key: nextKey(),
+    label: `字段 ${fields.length + 1}`,
+    type: 'text',
+    required: false,
+    placeholder: ''
+  })
   writeFields(fields)
 }
 
@@ -175,11 +189,19 @@ function updateAsResult(value: boolean) {
   margin-bottom: 4px;
 }
 
+.field-block {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border);
+}
+.field-block:last-of-type {
+  border-bottom: none;
+}
 .field-row {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 
   .field-label,
   .field-key {
@@ -189,5 +211,8 @@ function updateAsResult(value: boolean) {
   .field-type {
     width: 110px;
   }
+}
+.field-placeholder {
+  width: 100%;
 }
 </style>

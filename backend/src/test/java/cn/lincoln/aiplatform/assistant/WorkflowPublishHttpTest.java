@@ -223,6 +223,33 @@ class WorkflowPublishHttpTest {
    * <p>★ 请求体里<b>没有</b> {@code modelId}：编排应用没有应用级模型（模型在各节点里），{@code Assistant.requireTypeModelPair}
    * 与库里的 {@code chk_as_model_by_type} 都按这条规则拦，带上它会被 400 拒掉。
    */
+  @Test
+  void userMessageBumpsAssistantCallCount() throws Exception {
+    String admin = login("admin", "admin");
+    UUID app = createWorkflowApp(admin, "调用计数");
+    UUID userId =
+        jdbc.queryForObject("select id from iam_user where username = 'admin'", UUID.class);
+    long before =
+        jdbc.queryForObject(
+            "select call_count from as_assistant where id = ?::uuid", Long.class, app.toString());
+    UUID conversation = UUID.randomUUID();
+    jdbc.update(
+        "insert into cv_conversation(id, user_id, assistant_id, title, created_at, updated_at)"
+            + " values (?::uuid, ?::uuid, ?::uuid, '计数', now(), now())",
+        conversation.toString(),
+        userId.toString(),
+        app.toString());
+    jdbc.update(
+        "insert into cv_message(id, conversation_id, role, status, created_at, updated_at)"
+            + " values (?::uuid, ?::uuid, 'USER', 'GENERATED', now(), now())",
+        UUID.randomUUID().toString(),
+        conversation.toString());
+    long after =
+        jdbc.queryForObject(
+            "select call_count from as_assistant where id = ?::uuid", Long.class, app.toString());
+    assertThat(after).as("USER 消息落库后应用 call_count 必须 +1").isEqualTo(before + 1);
+  }
+
   private UUID createWorkflowApp(String token, String prefix) throws Exception {
     String name = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
     HttpResponse<String> response =

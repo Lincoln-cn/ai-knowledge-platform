@@ -17,7 +17,12 @@ public record WorkflowFormSpec(
 
   /** 一个字段。{@code type} 取前端已经认识的 text / textarea / number / select / date。 */
   public record Field(
-      String key, String label, String type, boolean required, List<String> options) {}
+      String key,
+      String label,
+      String type,
+      boolean required,
+      String placeholder,
+      List<String> options) {}
 
   /** 从节点配置里读；形状不对时返回空字段表，不抛 —— 表单节点允许只做「一段说明 + 确认」。 */
   public static WorkflowFormSpec of(WorkflowCompiler.PlanStep step) {
@@ -43,6 +48,7 @@ public record WorkflowFormSpec(
                 label == null ? key : label,
                 text(map.get("type")) == null ? "text" : text(map.get("type")),
                 Boolean.TRUE.equals(map.get("required")),
+                text(map.get("placeholder")),
                 options(map.get("options"))));
       }
     }
