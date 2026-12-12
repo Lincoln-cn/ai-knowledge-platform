@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAssistant } from '@/api/assistants'
+import { listMessages, type ChatMessage, type Conversation } from '@/api/conversations'
+import HistoryPanel from '@/pages/conversation/components/HistoryPanel.vue'
+import { useHistoryPanel } from '@/pages/conversation/composables/useChatSession'
 import {
   chatWorkflow,
   resumeWorkflowChat,
@@ -23,6 +26,8 @@ const route = useRoute()
 const router = useRouter()
 const appId = computed(() => String(route.query.appId ?? ''))
 const app = ref<Assistant | null>(null)
+const history = useHistoryPanel()
+const loadingMessages = ref(false)
 const loading = ref(true)
 const sending = ref(false)
 const conversationId = ref<string | null>(null)
@@ -55,11 +60,67 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  await history.load(appId.value)
 })
+
+/** 打开一条历史会话：只读回放消息；下一句会在这个会话里开一轮新的流程。 */
+const openConversation = async (conv: Conversation) => {
+  if (sending.value || conv.id === conversationId.value) return
+  loadingMessages.value = true
+  conversationId.value = conv.id
+  messages.value = []
+  paused = null
+  formSpec.value = null
+  submitError.value = ''
+  try {
+    const page = await listMessages(conv.id, { page: -1, size: 100 })
+    messages.value = page.list
+      .filter((m) => m.content)
+      .map((m: ChatMessage) => ({
+        role: m.role === 'USER' ? 'user' as const : 'assistant' as const,
+        text: m.content,
+      }))
+    scrollToLatest()
+  } catch {
+    ElMessage.error('这条会话的历史消息读不出来')
+  } finally {
+    loadingMessages.value = false
+  }
+}
+
+const newConversation = () => {
+  if (sending.value) return
+  conversationId.value = null
+  messages.value = []
+  paused = null
+  formSpec.value = null
+  submitError.value = ''
+}
+
+const removeConversation = async (conv: Conversation) => {
+  try {
+    await ElMessageBox.confirm(`删除「${conv.title}」？删除后不可恢复。`, '删除会话', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await history.remove(conv.id)
+    if (conv.id === conversationId.value) newConversation()
+  } catch {
+    ElMessage.error('删除失败，请稍后重试')
+  }
+}
+
+const renameConversation = async (conv: Conversation, title: string) => {
+  await history.rename(conv.id, title)
+}
 
 const send = async () => {
   const question = draft.value.trim()
   if (!question || sending.value || !appId.value) return
+  const isNewConversation = !conversationId.value
   draft.value = ''
   messages.value.push({ role: 'user', text: question })
   sending.value = true
@@ -70,6 +131,7 @@ const send = async () => {
       question,
     })
     apply(result)
+    if (isNewConversation) void history.load(appId.value)
   } catch (e) {
     messages.value.push({ role: 'assistant', text: errorText(e), error: true })
   } finally {
@@ -148,7 +210,19 @@ const errorText = (e: unknown) => {
 </script>
 
 <template>
-  <div class="wf-chat">
+  <div class="wf-page">
+    <HistoryPanel
+      :groups="history.groups.value"
+      :loading="history.loading.value"
+      :load-error="history.loadError.value"
+      :active-id="conversationId"
+      @select="openConversation"
+      @remove="removeConversation"
+      @rename="renameConversation"
+      @create="newConversation"
+      @reload="history.load(appId)"
+    />
+    <div class="wf-chat">
     <header class="head">
       <div>
         <button class="back" type="button" @click="router.back()">← 返回</button>
@@ -161,7 +235,8 @@ const errorText = (e: unknown) => {
     <div v-else-if="!app" class="empty">应用不存在，或你当前身份看不见它。</div>
     <template v-else>
       <div ref="streamEl" :class="['stream', { 'has-form': !!formSpec }]">
-        <div v-if="!messages.length" class="empty">
+        <div v-if="loadingMessages" class="empty">正在读历史会话…</div>
+        <div v-else-if="!messages.length" class="empty">
           从一句具体的问题开始。流程会在已发布版本上跑，不会用画布上的草稿。
         </div>
         <div v-for="(m, i) in messages" :key="i" :class="['bubble', m.role, { error: m.error }]">
@@ -214,14 +289,39 @@ const errorText = (e: unknown) => {
         <el-button type="primary" :loading="sending" :disabled="!!formSpec" @click="send">发送</el-button>
       </div>
     </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.wf-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--space-lg) var(--space-md) 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+}
+.wf-page :deep(.history) {
+  position: sticky;
+  top: var(--space-md);
+  max-height: calc(100vh - 120px);
+}
 .wf-chat {
   max-width: 980px;
-  margin: 0 auto;
-  padding: var(--space-lg) var(--space-md) 120px;
+  min-width: 0;
+  padding: 0 0 40px;
+}
+@media (max-width: 960px) {
+  .wf-page {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: var(--space-md);
+  }
+  .wf-page :deep(.history) {
+    position: static;
+    max-height: 260px;
+  }
 }
 .head { margin-bottom: var(--space-md); }
 .back { border: 0; background: none; color: var(--text-2); cursor: pointer; padding: 0; }
@@ -277,12 +377,10 @@ const errorText = (e: unknown) => {
   font-size: var(--text-sm);
 }
 .composer {
-  position: fixed;
-  left: 50%;
+  position: sticky;
   bottom: 0;
-  transform: translateX(-50%);
-  width: min(980px, 100%);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
+  width: auto;
+  padding: var(--space-sm) 0 var(--space-md);
   background: var(--bg);
   border-top: 1px solid var(--border);
   display: flex;

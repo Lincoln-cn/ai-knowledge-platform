@@ -2406,6 +2406,7 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 
 ### 11.70.2 形状
 
+- 左侧「历史会话」按 `GET /conversations?appId=...` 列出该编排应用的历史，点开用 `GET /conversations/{id}/messages` 回放；「新建会话」清空 `conversationId`，下一句开新一轮；
 - `POST /api/v1/conversations/workflow/chat`：`{appId, conversationId?, question}`，返回 `{conversationId, executionId, answer, paused, form}`；
 - 同一端点带 `{appId, conversationId, resumeExecutionId, formAnswer}` 即续跑；`resumeExecutionId` 为空才走新的一轮。
 - 执行会话只认**本应用 + 本会话 + 当前用户**：`aip_workflow_conversation`（V160）记住 executionId 的归属，别人拿到 id 也不能续跑；
@@ -2438,7 +2439,7 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 ### 11.70.6 明确不做
 
 - **不做聊天内流式节点事件**：先给“提交一轮、拿完整回答”，不做节点级 trace 推流；
-- **不做表单会话恢复列表**：本版只认最近一次 executionId，不做“继续上次未填完的表单”；
+- **不做表单会话恢复列表**：历史会话只回放消息；上次没填完的表单不会在点开历史时重新出现，继续发问会开新一轮执行。
 - **不做多应用共享执行**：执行仍属于一个 app + 一个 conversation。
 
 ## 附录：归档索引
