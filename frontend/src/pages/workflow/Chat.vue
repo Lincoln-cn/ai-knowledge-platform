@@ -76,10 +76,17 @@ const openConversation = async (conv: Conversation) => {
     const page = await listMessages(conv.id, { page: -1, size: 100 })
     messages.value = page.list
       .filter((m) => m.content)
-      .map((m: ChatMessage) => ({
-        role: m.role === 'USER' ? 'user' as const : 'assistant' as const,
-        text: m.content,
-      }))
+      .map((m: ChatMessage) => {
+        // 0.19.1 曾经把「已提交表单」落成一条 USER 消息；回放时把它还原成系统分隔线，
+        // 否则历史里会看着像用户真的发了一句话「已提交表单」。
+        if (m.role === 'USER' && m.content === '已提交表单') {
+          return { role: 'system' as const, text: '已提交表单' }
+        }
+        return {
+          role: m.role === 'USER' ? 'user' as const : 'assistant' as const,
+          text: m.content,
+        }
+      })
     scrollToLatest()
   } catch {
     ElMessage.error('这条会话的历史消息读不出来')
@@ -222,8 +229,8 @@ const errorText = (e: unknown) => {
       @create="newConversation"
       @reload="history.load(appId)"
     />
-    <div class="wf-chat">
-    <header class="head">
+    <div class="wf-chat panel">
+    <header class="chat-head">
       <div>
         <button class="back" type="button" @click="router.back()">← 返回</button>
         <h1 class="title">{{ title }}</h1>
@@ -237,14 +244,24 @@ const errorText = (e: unknown) => {
       <div ref="streamEl" :class="['stream', { 'has-form': !!formSpec }]">
         <div v-if="loadingMessages" class="empty">正在读历史会话…</div>
         <div v-else-if="!messages.length" class="empty">
-          从一句具体的问题开始。流程会在已发布版本上跑，不会用画布上的草稿。
+          <div class="empty-title">开始提问</div>
+          <p class="micro muted">
+            从一句具体的问题开始。流程会在已发布版本上跑，不会用画布上的草稿。
+          </p>
         </div>
-        <div v-for="(m, i) in messages" :key="i" :class="['bubble', m.role, { error: m.error }]">
-          {{ m.text }}
-        </div>
-      </div>
+        <template v-for="(m, i) in messages" :key="i">
+          <div v-if="m.role === 'system'" class="system-line">{{ m.text }}</div>
+          <article v-else class="msg" :class="m.role">
+            <span v-if="m.role === 'assistant'" class="avatar" aria-hidden="true">AI</span>
+            <header class="msg-head">
+              <span class="label">{{ m.role === 'user' ? '提问' : '回答' }}</span>
+              <span v-if="m.role === 'assistant'" class="bot-name tiny muted ellipsis">{{ title }}</span>
+            </header>
+            <div class="msg-body" :class="{ error: m.error }">{{ m.text }}</div>
+          </article>
+        </template>
 
-      <form v-if="formSpec" ref="formEl" class="form-card" @submit.prevent="submitForm()">
+        <form v-if="formSpec" ref="formEl" class="form-card" @submit.prevent="submitForm()">
         <h2 class="form-title">{{ formSpec.title }}</h2>
         <p class="form-desc">{{ formSpec.description }}</p>
         <label v-for="field in formSpec.fields" :key="field.key" class="field">
@@ -275,7 +292,8 @@ const errorText = (e: unknown) => {
             >跳过，让模型补充</el-button
           >
         </div>
-      </form>
+        </form>
+      </div>
 
       <div class="composer">
         <el-input
@@ -300,7 +318,7 @@ const errorText = (e: unknown) => {
   padding: var(--space-lg) var(--space-md) 40px;
   display: grid;
   grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  gap: var(--space-lg);
+  gap: var(--space-md);
   align-items: start;
 }
 .wf-page :deep(.history) {
@@ -309,9 +327,12 @@ const errorText = (e: unknown) => {
   max-height: calc(100vh - 120px);
 }
 .wf-chat {
-  max-width: 980px;
+  max-width: 1000px;
   min-width: 0;
-  padding: 0 0 40px;
+  min-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 @media (max-width: 960px) {
   .wf-page {
@@ -322,69 +343,172 @@ const errorText = (e: unknown) => {
     position: static;
     max-height: 260px;
   }
+  .wf-chat {
+    min-height: calc(100vh - 220px);
+  }
 }
-.head { margin-bottom: var(--space-md); }
-.back { border: 0; background: none; color: var(--text-2); cursor: pointer; padding: 0; }
+
+/* 标题区：会话页是 TopBar + 消息面板，这里用同一条细分隔线把「这是哪个应用」与消息分开 */
+.chat-head {
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--color-rule);
+}
+.back {
+  border: 0;
+  background: none;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.back:hover { color: var(--color-accent); }
 .title { margin: var(--space-xs) 0 0; font-size: var(--text-xl); }
-.hint { margin: var(--space-xs) 0 0; color: var(--text-2); line-height: var(--leading-body); }
-.stream { display: flex; flex-direction: column; gap: var(--space-sm); min-height: 220px; }
-/* 表单紧跟在暂停消息后面；固定 220px 留给历史会撑出一大块空白。 */
+.hint { margin: var(--space-xs) 0 0; color: var(--color-ink-2); line-height: var(--leading-body); }
+
+/* 消息区：与 /conversation 的 MessageList 同一套尺寸与颜色，避免「同一个平台两种聊天」 */
+.stream {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+}
 .stream.has-form { min-height: 0; }
+
 .empty {
-  color: var(--text-3);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-ink-2);
   text-align: center;
   padding: var(--space-xl) var(--space-md);
   line-height: var(--leading-body);
 }
-.bubble {
-  max-width: 78%;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
+.empty-title { font-size: var(--text-lg); color: var(--color-ink); }
+
+.system-line {
+  align-self: center;
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  align-items: flex-start;
+}
+.msg.user { align-items: flex-end; }
+.msg.assistant { position: relative; padding-left: 38px; }
+.msg.user { padding-left: 0; }
+
+/* 助手头像：与 MessageList 的蓝圆 + AI 一致 */
+.avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.msg-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 20px;
+}
+.msg.user .msg-head { justify-content: flex-end; }
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.06em;
+  color: var(--color-ink-2);
+  text-transform: uppercase;
+}
+.bot-name { max-width: 180px; }
+
+.msg-body {
+  max-width: min(760px, 82%);
+  width: fit-content;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg);
+  background: var(--color-sunken);
   line-height: var(--leading-body);
   white-space: pre-wrap;
   word-break: break-word;
 }
-.bubble.user { align-self: flex-end; background: var(--brand-50); }
-.bubble.assistant { align-self: flex-start; background: var(--bg-subtle); }
-.bubble.system {
-  align-self: center;
-  max-width: 100%;
-  padding: 0;
-  background: none;
-  color: var(--text-3);
-  font-size: var(--text-sm);
+.msg.user .msg-body {
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-weight: 500;
+  border-top-right-radius: var(--radius-sm);
 }
-.bubble.error { color: var(--danger-600); background: var(--danger-50); }
+.msg.assistant .msg-body { border-top-left-radius: var(--radius-sm); }
+.msg-body.error {
+  background: var(--color-danger-soft, var(--color-sunken));
+  color: var(--color-danger, var(--color-ink));
+}
+
+/* 表单是流程的一部分：用与消息同一档的 sunken 底，不再用整块品牌色靠「卡片感」抢视线 */
 .form-card {
-  margin-top: var(--space-md);
+  margin-top: var(--space-xs);
   padding: var(--space-md);
-  border: 1px solid var(--brand-200);
-  border-radius: var(--radius-md);
-  background: var(--brand-50);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-sunken);
 }
 .form-title { margin: 0; font-size: var(--text-md); }
-.form-desc { margin: var(--space-xs) 0 var(--space-md); color: var(--text-2); }
+.form-desc { margin: var(--space-xs) 0 var(--space-md); color: var(--color-ink-2); }
 .field { display: block; margin-bottom: var(--space-sm); }
-.label { display: block; margin-bottom: 4px; color: var(--text-2); font-size: var(--text-sm); }
-.label em { color: var(--danger-600); font-style: normal; margin-left: 2px; }
+.label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.label em { color: var(--color-danger, var(--danger-600)); font-style: normal; margin-left: 2px; }
 .form-actions { margin-top: var(--space-sm); }
 .form-error {
   margin: 0 0 var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
-  background: var(--danger-50);
-  color: var(--danger-600);
+  background: var(--color-danger-soft, var(--danger-50));
+  color: var(--color-danger, var(--danger-600));
   font-size: var(--text-sm);
 }
+
 .composer {
   position: sticky;
   bottom: 0;
-  width: auto;
-  padding: var(--space-sm) 0 var(--space-md);
-  background: var(--bg);
-  border-top: 1px solid var(--border);
+  padding: var(--space-sm) var(--space-lg) var(--space-md);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-rule);
   display: flex;
   gap: var(--space-sm);
   align-items: flex-end;
+}
+.composer :deep(.el-textarea__inner) {
+  background: var(--color-sunken);
+  box-shadow: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: var(--space-sm) var(--space-md);
+  resize: none;
+}
+.composer :deep(.el-textarea__inner:focus) {
+  border-color: var(--color-accent);
 }
 </style>
