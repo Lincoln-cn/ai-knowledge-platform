@@ -134,6 +134,13 @@ public class WorkflowResumeService {
                   + "」。换一份计划接着跑会把状态灌进一张陌生的图，所以拒绝。"));
     }
 
+    if ("FORM_NODE".equals(pause.nodeType())) {
+      List<String> missing = missingRequiredFields(WorkflowFormSpec.of(interruptStep), answer);
+      if (!missing.isEmpty()) {
+        return Result.rejectedResult(List.of("请填写必填字段：" + String.join("、", missing)));
+      }
+    }
+
     FlowState state = new FlowState();
     pause.state().forEach((k, v) -> state.write(k, v, KeyUpdate.REPLACE));
     // ★ 把用户这次的回答也灌进去 —— 中断点要的就是它。键名与 QUESTION_NODE 的约定一致（见下）。
@@ -259,6 +266,40 @@ public class WorkflowResumeService {
    *
    * <p>★ 解析失败只当"用户填的是一段文本"处理（保留整串、不写子键），不抛 —— 表单节点也允许纯文本填写。
    */
+  /**
+   * 必填字段在服务端也要校验。
+   *
+   * <p>★ 前端禁用提交只是体验，不是边界：直接打端点、旧客户端、脚本都会绕过它。这里返回的是字段的 {@code label}，因为用户看到的是表单，不是 JSON key。
+   */
+  private static List<String> missingRequiredFields(WorkflowFormSpec form, String answer) {
+    List<WorkflowFormSpec.Field> required =
+        form.fields().stream().filter(WorkflowFormSpec.Field::required).toList();
+    if (required.isEmpty()) {
+      // 允许「只做一段说明 + 确认」的表单：没有必填字段时，空答案/纯文本答案仍然合法。
+      return List.of();
+    }
+    if (answer == null || answer.isBlank()) {
+      return required.stream().map(WorkflowFormSpec.Field::label).toList();
+    }
+    JsonNode root;
+    try {
+      root = JSON.readTree(answer);
+    } catch (Exception e) {
+      return required.stream().map(WorkflowFormSpec.Field::label).toList();
+    }
+    if (root == null || !root.isObject()) {
+      return required.stream().map(WorkflowFormSpec.Field::label).toList();
+    }
+    return required.stream()
+        .filter(
+            field -> {
+              JsonNode value = root.get(field.key());
+              return value == null || value.isNull() || value.asText().isBlank();
+            })
+        .map(WorkflowFormSpec.Field::label)
+        .toList();
+  }
+
   private static void writeFormFields(FlowState state, String answer) {
     try {
       JsonNode root = JSON.readTree(answer);

@@ -159,6 +159,32 @@ class WorkflowResumeServiceTest {
     assertThat(resumed.read("form_data_days")).isEqualTo("3");
   }
 
+  /** 必填字段为空时，恢复端点在开跑前就拒绝；否则空表单会一路灌进 AI 节点。 */
+  @Test
+  void emptyRequiredFormFieldIsRejectedBeforeRunning() {
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-form", "FORM_NODE", Map.of())));
+
+    WorkflowResumeService.Result result =
+        service.resume(assistantId, executionId, graphWithRequiredForm(), "{}");
+
+    assertThat(result.ok()).isFalse();
+    assertThat(result.errors()).anyMatch(e -> e.contains("你的问题"));
+    verify(executor, never()).resumeAndReturn(any(), any(), anyString(), any(Integer.class), any());
+  }
+
+  /** 填了必填字段就放行，并把它平铺成 form_data_<key>。 */
+  @Test
+  void filledRequiredFormFieldStillResumes() {
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-form", "FORM_NODE", Map.of())));
+
+    FlowState resumed =
+        captureStateHandedToExecutor(graphWithRequiredForm(), "{\"question\":\"住宿标准是多少\"}");
+
+    assertThat(resumed.read("form_data_question")).isEqualTo("住宿标准是多少");
+  }
+
   /** 表单答复不是 JSON（用户填了一段文本）⇒ 只保留整串，不写子键，也不抛。 */
   @Test
   void aNonJsonFormAnswerOnlyKeepsTheWholeString() {
@@ -215,6 +241,30 @@ class WorkflowResumeServiceTest {
         List.of(
             new WorkflowCompiler.Node("n-start", "START_NODE"),
             new WorkflowCompiler.Node("n-form", "FORM_NODE"),
+            new WorkflowCompiler.Node(
+                "n-reply", "REPLY_NODE", Map.of("config", Map.of("content", "已收到")))),
+        List.of(
+            new WorkflowCompiler.Edge("n-start", "n-form", null),
+            new WorkflowCompiler.Edge("n-form", "n-reply", null)));
+  }
+
+  /** 开始 → 表单（含一个必填字段）→ 回复。 */
+  private WorkflowCompiler.Graph graphWithRequiredForm() {
+    return new WorkflowCompiler.Graph(
+        List.of(
+            new WorkflowCompiler.Node("n-start", "START_NODE"),
+            new WorkflowCompiler.Node(
+                "n-form",
+                "FORM_NODE",
+                Map.of(),
+                Map.of(
+                    "formFields",
+                    List.of(
+                        Map.of(
+                            "key", "question",
+                            "label", "你的问题",
+                            "type", "text",
+                            "required", true)))),
             new WorkflowCompiler.Node(
                 "n-reply", "REPLY_NODE", Map.of("config", Map.of("content", "已收到")))),
         List.of(

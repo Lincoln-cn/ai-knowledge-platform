@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getAssistant } from '@/api/assistants'
@@ -26,12 +26,17 @@ const app = ref<Assistant | null>(null)
 const loading = ref(true)
 const sending = ref(false)
 const conversationId = ref<string | null>(null)
-const messages = ref<Array<{ role: 'user' | 'assistant'; text: string; error?: boolean }>>([])
+const messages = ref<Array<{ role: 'user' | 'assistant' | 'system'; text: string; error?: boolean }>>([])
 const draft = ref('')
 let paused: WorkflowChatResult | null = null
 
 const form = reactive<Record<string, string>>({})
 const formSpec = ref<WorkflowChatForm | null>(null)
+const submitError = ref('')
+const streamEl = ref<HTMLElement | null>(null)
+const formEl = ref<HTMLElement | null>(null)
+
+const FORM_PROMPT = '请先填写下面的表单，提交后从这里继续。'
 
 const title = computed(() => app.value?.name || '编排应用')
 
@@ -71,14 +76,28 @@ const send = async () => {
 
 const apply = (result: WorkflowChatResult) => {
   conversationId.value = result.conversationId
+  if (result.error) {
+    // 校验没过 / 执行失败：表单不收起，错误就地显示，用户改完还能再提交。
+    submitError.value = result.error
+    scrollToLatest()
+    return
+  }
+  submitError.value = ''
   messages.value.push({
     role: 'assistant',
-    text: result.answer || (result.paused ? '请先填写下面的表单，提交后从这里继续。' : '（这条流程没有返回文本）'),
+    text: result.answer || (result.paused ? FORM_PROMPT : '（这条流程没有返回文本）'),
   })
   paused = result.paused ? result : null
   formSpec.value = result.paused ? result.form : null
   for (const key of Object.keys(form)) delete form[key]
   for (const field of result.form?.fields ?? []) form[field.key] = ''
+  scrollToLatest()
+}
+
+const scrollToLatest = async () => {
+  await nextTick()
+  const target = formEl.value ?? streamEl.value?.lastElementChild
+  target?.scrollIntoView({ behavior: 'smooth', block: 'end' })
 }
 
 const submitForm = async () => {
@@ -91,7 +110,11 @@ const submitForm = async () => {
   sending.value = true
   try {
     const answer = JSON.stringify({ ...form })
-    messages.value.push({ role: 'user', text: '已提交表单' })
+    // 表单已经提交，刚才那句“请填写表单”不再成立；用一条系统分隔线代替它，避免对话里
+    // 同时出现“请填写”和“已提交”。
+    const last = messages.value[messages.value.length - 1]
+    if (last?.role === 'assistant' && last.text === FORM_PROMPT) messages.value.pop()
+    messages.value.push({ role: 'system', text: '已提交表单' })
     const result = await resumeWorkflowChat({
       appId: appId.value,
       conversationId: paused.conversationId,
@@ -127,7 +150,7 @@ const errorText = (e: unknown) => {
     <div v-if="loading" class="empty">正在读取应用…</div>
     <div v-else-if="!app" class="empty">应用不存在，或你当前身份看不见它。</div>
     <template v-else>
-      <div class="stream">
+      <div ref="streamEl" :class="['stream', { 'has-form': !!formSpec }]">
         <div v-if="!messages.length" class="empty">
           从一句具体的问题开始。流程会在已发布版本上跑，不会用画布上的草稿。
         </div>
@@ -136,7 +159,7 @@ const errorText = (e: unknown) => {
         </div>
       </div>
 
-      <form v-if="formSpec" class="form-card" @submit.prevent="submitForm">
+      <form v-if="formSpec" ref="formEl" class="form-card" @submit.prevent="submitForm">
         <h2 class="form-title">{{ formSpec.title }}</h2>
         <p class="form-desc">{{ formSpec.description }}</p>
         <label v-for="field in formSpec.fields" :key="field.key" class="field">
@@ -192,6 +215,8 @@ const errorText = (e: unknown) => {
 .title { margin: var(--space-xs) 0 0; font-size: var(--text-xl); }
 .hint { margin: var(--space-xs) 0 0; color: var(--text-2); line-height: var(--leading-body); }
 .stream { display: flex; flex-direction: column; gap: var(--space-sm); min-height: 220px; }
+/* 表单紧跟在暂停消息后面；固定 220px 留给历史会撑出一大块空白。 */
+.stream.has-form { min-height: 0; }
 .empty {
   color: var(--text-3);
   text-align: center;
@@ -208,6 +233,14 @@ const errorText = (e: unknown) => {
 }
 .bubble.user { align-self: flex-end; background: var(--brand-50); }
 .bubble.assistant { align-self: flex-start; background: var(--bg-subtle); }
+.bubble.system {
+  align-self: center;
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
 .bubble.error { color: var(--danger-600); background: var(--danger-50); }
 .form-card {
   margin-top: var(--space-md);
@@ -222,6 +255,14 @@ const errorText = (e: unknown) => {
 .label { display: block; margin-bottom: 4px; color: var(--text-2); font-size: var(--text-sm); }
 .label em { color: var(--danger-600); font-style: normal; margin-left: 2px; }
 .form-actions { margin-top: var(--space-sm); }
+.form-error {
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--danger-50);
+  color: var(--danger-600);
+  font-size: var(--text-sm);
+}
 .composer {
   position: fixed;
   left: 50%;

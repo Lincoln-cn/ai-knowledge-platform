@@ -51,7 +51,8 @@ public class WorkflowChatService {
       String answer,
       boolean paused,
       UUID executionId,
-      WorkflowConversationPort.Form form) {}
+      WorkflowConversationPort.Form form,
+      String error) {}
 
   // 不包事务：一次编排可能跑数十秒的模型/工具调用，不能把数据库连接和锁一直攥在手里。
   public View start(UUID userId, UUID appId, UUID conversationId, String question) {
@@ -167,6 +168,7 @@ public class WorkflowChatService {
         execution.output(),
         execution.paused(),
         execution.executionId(),
-        execution.form());
+        execution.form(),
+        execution.error());
   }
 }

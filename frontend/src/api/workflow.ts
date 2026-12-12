@@ -830,6 +830,7 @@ export interface WorkflowChatResult {
   paused: boolean
   executionId: string | null
   form: WorkflowChatForm | null
+  error: string | null
 }
 
 /** 编排应用的一轮：没有暂停就返回 final answer；暂停就返回 form。 */

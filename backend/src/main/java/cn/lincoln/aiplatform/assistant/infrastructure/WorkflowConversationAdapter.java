@@ -151,7 +151,9 @@ public class WorkflowConversationAdapter implements WorkflowConversationPort {
       return null;
     }
     String guide =
-        spec.contentType() == null ? "" : spec.contentType().replace("{{form}}", "").strip();
+        spec.contentType() == null
+            ? ""
+            : spec.contentType().replace("{{form}}", " ").replaceAll("\\s{2,}", " ").strip();
     return new Form(
         spec.nodeId(),
         "需要你补充信息",
