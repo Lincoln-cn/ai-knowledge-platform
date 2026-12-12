@@ -32,6 +32,13 @@ public class ReplyNodeExecutor implements NodeExecutor {
   /** 只支持自定义内容这一种形态；另一种要等 {@code AI_CHAT_NODE} 落地。 */
   private static final String REPLY_TYPE_CONTENT = "content";
 
+  /**
+   * 旧画布写过的同义值：语义与 {@code content} 完全一样（把 content 原样输出）。
+   *
+   * <p>★ 不接受它会让「明显配了内容」的图在恢复时静默失败：REPLY 抛异常、事务回滚、节点记录一条不留， 前端只剩「已提交表单」。
+   */
+  private static final String REPLY_TYPE_TEXT = "text";
+
   @Override
   public String type() {
     return "REPLY_NODE";
@@ -52,7 +59,7 @@ public class ReplyNodeExecutor implements NodeExecutor {
       //   早先这里会直接抛，于是「没写 replyType 的图」与「配错的图」得到同一个错，而前者的正解就是走 content。
       replyType = REPLY_TYPE_CONTENT;
     }
-    if (!REPLY_TYPE_CONTENT.equals(replyType)) {
+    if (!REPLY_TYPE_CONTENT.equals(replyType) && !REPLY_TYPE_TEXT.equals(replyType)) {
       throw new IllegalStateException(
           "回复节点当前只支持自定义内容（replyType=content），按上游字段回复要等 AI 对话节点落地：replyType=" + replyType);
     }

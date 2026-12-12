@@ -96,6 +96,17 @@ class ReplyNodeExecutorTest {
    * #rejectsFieldReferenceForm()} 里。
    */
   @Test
+  @DisplayName("旧画布的 replyType=text 与 content 同义，不能静默失败")
+  void textIsAnAliasForContent() {
+    WorkflowNodeContext ctx =
+        context(config(ReplyNodeExecutor.CONFIG_REPLY_TYPE, "text", "content", "旧画布答复"), "q");
+
+    new ReplyNodeExecutor().execute(ctx);
+
+    assertThat(ctx.state().read(ReplyNodeExecutor.REPLY_KEY)).isEqualTo("旧画布答复");
+  }
+
+  @Test
   @DisplayName("没写回复形态时按唯一合法的 content 跑（缺失 ≠ 配错）")
   void missingReplyTypeMeansContent() {
     WorkflowNodeContext ctx = context(config("content", "有内容且没说形态"), "q");
