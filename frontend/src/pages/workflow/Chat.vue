@@ -312,39 +312,42 @@ const errorText = (e: unknown) => {
 </template>
 
 <style scoped>
+/* 铺满工作区：与 /conversation 一样由父级给高度，页内自己滚动，不让整页滚 */
 .wf-page {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: var(--space-lg) var(--space-md) 40px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-sm);
   display: grid;
   grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  gap: var(--space-md);
-  align-items: start;
+  gap: var(--space-sm);
+  align-items: stretch;
 }
 .wf-page :deep(.history) {
-  position: sticky;
-  top: var(--space-md);
-  max-height: calc(100vh - 120px);
+  position: static;
+  height: 100%;
+  max-height: none;
 }
 .wf-chat {
-  max-width: 1000px;
   min-width: 0;
-  min-height: calc(100vh - 120px);
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 @media (max-width: 960px) {
   .wf-page {
+    height: auto;
+    min-height: 100%;
     grid-template-columns: minmax(0, 1fr);
-    padding-top: var(--space-md);
   }
   .wf-page :deep(.history) {
-    position: static;
+    height: auto;
     max-height: 260px;
   }
   .wf-chat {
-    min-height: calc(100vh - 220px);
+    height: auto;
+    min-height: 70vh;
   }
 }
 
@@ -368,6 +371,8 @@ const errorText = (e: unknown) => {
 /* 消息区：与 /conversation 的 MessageList 同一套尺寸与颜色，避免「同一个平台两种聊天」 */
 .stream {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -441,7 +446,7 @@ const errorText = (e: unknown) => {
 .bot-name { max-width: 180px; }
 
 .msg-body {
-  max-width: min(760px, 82%);
+  max-width: min(860px, 82%);
   width: fit-content;
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-lg);
@@ -464,6 +469,7 @@ const errorText = (e: unknown) => {
 
 /* 表单是流程的一部分：用与消息同一档的 sunken 底，不再用整块品牌色靠「卡片感」抢视线 */
 .form-card {
+  max-width: 860px;
   margin-top: var(--space-xs);
   padding: var(--space-md);
   border: 1px solid var(--color-rule);
@@ -491,8 +497,7 @@ const errorText = (e: unknown) => {
 }
 
 .composer {
-  position: sticky;
-  bottom: 0;
+  flex-shrink: 0;
   padding: var(--space-sm) var(--space-lg) var(--space-md);
   background: var(--color-surface);
   border-top: 1px solid var(--color-rule);
