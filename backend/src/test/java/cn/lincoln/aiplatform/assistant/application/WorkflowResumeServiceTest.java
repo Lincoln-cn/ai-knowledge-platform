@@ -15,6 +15,7 @@ import cn.lincoln.aiplatform.assistant.domain.WorkflowNodeExecutionRepository;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowPause;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowPauseRepository;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowRecordRepository;
+import cn.lincoln.aiplatform.platform.model.ChatPort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,7 @@ class WorkflowResumeServiceTest {
   private final WorkflowNodeExecutionRepository nodeRecords =
       mock(WorkflowNodeExecutionRepository.class);
   private final LinearWorkflowExecutor executor = mock(LinearWorkflowExecutor.class);
+  private final ChatPort chatPort = mock(ChatPort.class);
   private WorkflowResumeService service;
 
   private final UUID assistantId = UUID.randomUUID();
@@ -48,7 +50,7 @@ class WorkflowResumeServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new WorkflowResumeService(pauses, records, executor, catalog);
+    service = new WorkflowResumeService(pauses, records, executor, catalog, chatPort);
   }
 
   /** 前置条件一：快照不存在。 */
@@ -118,7 +120,8 @@ class WorkflowResumeServiceTest {
     LinearWorkflowExecutor real =
         new LinearWorkflowExecutor(
             nodeRecords, List.of(new StartNodeExecutor(), new ReplyNodeExecutor()));
-    WorkflowResumeService resuming = new WorkflowResumeService(pauses, records, real, catalog);
+    WorkflowResumeService resuming =
+        new WorkflowResumeService(pauses, records, real, catalog, chatPort);
     when(pauses.find(executionId)).thenReturn(Optional.of(pause(null)));
 
     WorkflowResumeService.Result result =
@@ -235,6 +238,50 @@ class WorkflowResumeServiceTest {
    * <p>★ 用 mock 执行器是为了在「服务 → 执行器」这个边界上取样本：{@code resume} 不返回装配后的状态
    * （成功时只把**原快照**标记成已恢复，最终状态不回存），直接断言服务交出去的那份 map 才钉得准。
    */
+  /** 跳过只对追问开放：表单的必填字段不能靠 skip 绕过。 */
+  @Test
+  void formNodeCannotBeSkipped() {
+    when(pauses.find(executionId))
+        .thenReturn(Optional.of(pause(null, 1, "n-form", "FORM_NODE", Map.of())));
+
+    WorkflowResumeService.Result result =
+        service.resume(assistantId, executionId, graphWithRequiredForm(), "{}", true);
+
+    assertThat(result.ok()).isFalse();
+    assertThat(result.errors()).anyMatch(e -> e.contains("只有追问节点可以跳过"));
+    verify(executor, never()).resumeAndReturn(any(), any(), anyString(), anyInt(), any());
+    verify(chatPort, never()).complete(any(), anyString(), any());
+  }
+
+  /** 跳过追问时，模型补出来的内容要写进 query 并继续跑。 */
+  @Test
+  void skippedQuestionUsesModelSupplementAsTheAnswer() {
+    when(pauses.find(executionId)).thenReturn(Optional.of(pause(null)));
+    UUID modelId = UUID.randomUUID();
+    when(chatPort.pickChatModel()).thenReturn(Optional.of(modelId));
+    when(chatPort.complete(any(), anyString(), any())).thenReturn("按 500 元/晚的差旅标准执行");
+
+    FlowState resumed = captureStateHandedToExecutorWithSkip(graphWithQuestion(), "{}", true);
+
+    assertThat(resumed.read("query")).isEqualTo("按 500 元/晚的差旅标准执行");
+    verify(chatPort).pickChatModel();
+    verify(chatPort).complete(any(), anyString(), any());
+  }
+
+  private FlowState captureStateHandedToExecutorWithSkip(
+      WorkflowCompiler.Graph graph, String answer, boolean skip) {
+    when(executor.resumeAndReturn(any(), any(), anyString(), anyInt(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(4));
+
+    WorkflowResumeService.Result result =
+        service.resume(assistantId, executionId, graph, answer, skip);
+    assertThat(result.pausedAgain()).isFalse();
+
+    ArgumentCaptor<FlowState> state = ArgumentCaptor.forClass(FlowState.class);
+    verify(executor).resumeAndReturn(any(), any(), anyString(), anyInt(), state.capture());
+    return state.getValue();
+  }
+
   private FlowState captureStateHandedToExecutor(WorkflowCompiler.Graph graph, String answer) {
     when(executor.resumeAndReturn(any(), any(), anyString(), anyInt(), any()))
         .thenAnswer(invocation -> invocation.getArgument(4));

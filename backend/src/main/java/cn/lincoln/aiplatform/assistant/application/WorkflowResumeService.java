@@ -4,6 +4,7 @@ import cn.lincoln.aiplatform.assistant.domain.WorkflowPause;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowPauseRepository;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowRecord;
 import cn.lincoln.aiplatform.assistant.domain.WorkflowRecordRepository;
+import cn.lincoln.aiplatform.platform.model.ChatPort;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -31,17 +32,26 @@ public class WorkflowResumeService {
   private final LinearWorkflowExecutor executor;
   private final WorkflowCompiler compiler;
   private final NodeTypeCatalog catalog;
+  private final ChatPort chatPort;
 
   public WorkflowResumeService(
       WorkflowPauseRepository pauses,
       WorkflowRecordRepository records,
       LinearWorkflowExecutor executor,
-      NodeTypeCatalog catalog) {
+      NodeTypeCatalog catalog,
+      ChatPort chatPort) {
     this.pauses = pauses;
     this.records = records;
     this.executor = executor;
     this.catalog = catalog;
+    this.chatPort = chatPort;
     this.compiler = new WorkflowCompiler(catalog);
+  }
+
+  /** 兼容旧调用：不跳过，按用户真实回答恢复。 */
+  public Result resume(
+      UUID assistantId, UUID executionId, WorkflowCompiler.Graph graph, String answer) {
+    return resume(assistantId, executionId, graph, answer, false);
   }
 
   /**
@@ -89,7 +99,11 @@ public class WorkflowResumeService {
    * 原值会让执行器从同一个中断点重来，答复永远到不了下游。
    */
   public Result resume(
-      UUID assistantId, UUID executionId, WorkflowCompiler.Graph graph, String answer) {
+      UUID assistantId,
+      UUID executionId,
+      WorkflowCompiler.Graph graph,
+      String answer,
+      boolean skip) {
     Optional<WorkflowPause> found = pauses.find(executionId);
     if (found.isEmpty()) {
       return Result.notFoundResult();
@@ -134,6 +148,24 @@ public class WorkflowResumeService {
                   + "」。换一份计划接着跑会把状态灌进一张陌生的图，所以拒绝。"));
     }
 
+    FlowState state = new FlowState();
+    pause.state().forEach((k, v) -> state.write(k, v, KeyUpdate.REPLACE));
+
+    if (skip) {
+      if (!"QUESTION_NODE".equals(pause.nodeType())) {
+        return Result.rejectedResult(List.of("只有追问节点可以跳过；表单的必填字段要填写后才能继续"));
+      }
+      try {
+        answer = supplement(interruptStep, state);
+      } catch (RuntimeException e) {
+        return Result.rejectedResult(
+            List.of("跳过需要模型补充，但补充失败：" + (e.getMessage() == null ? "模型调用失败" : e.getMessage())));
+      }
+      if (answer == null || answer.isBlank()) {
+        return Result.rejectedResult(List.of("跳过需要模型补充，但模型没有给出可用内容，请手动填写或重试"));
+      }
+    }
+
     if ("FORM_NODE".equals(pause.nodeType())) {
       List<String> missing = missingRequiredFields(WorkflowFormSpec.of(interruptStep), answer);
       if (!missing.isEmpty()) {
@@ -141,8 +173,6 @@ public class WorkflowResumeService {
       }
     }
 
-    FlowState state = new FlowState();
-    pause.state().forEach((k, v) -> state.write(k, v, KeyUpdate.REPLACE));
     // ★ 把用户这次的回答也灌进去 —— 中断点要的就是它。键名与 QUESTION_NODE 的约定一致（见下）。
     String key = answerKey(pause.nodeType());
     if (key != null && answer != null && !answer.isBlank()) {
@@ -242,6 +272,43 @@ public class WorkflowResumeService {
    *
    * <p>未知类型返回 {@code null} —— 不硬塞一个没人读的键。
    */
+  /**
+   * 用户跳过追问时，让模型补一句。
+   *
+   * <p>★ 补出来的内容不是「用户回答」，而是「模型建议」：这条路径只用于 QUESTION_NODE（表单必填字段不允许跳过），
+   * 且必须有人工可读的痕迹（回复正文会直接展示它）。模型失败或空内容一律不前进，不能拿占位串糊弄下游。
+   */
+  private String supplement(WorkflowCompiler.PlanStep step, FlowState state) {
+    Object configured =
+        step.config() == null ? null : step.config().get(WorkflowNodeKeys.Config.MODEL_ID);
+    UUID modelId =
+        configured instanceof String text && !text.isBlank()
+            ? UUID.fromString(text)
+            : chatPort.pickChatModel().orElse(null);
+    if (modelId == null) {
+      throw new IllegalStateException("当前没有可用的对话模型");
+    }
+    String question = textOf(state.read(StartNodeExecutor.QUERY_KEY));
+    String ask =
+        textOf(
+            step.config() == null
+                ? null
+                : step.config().get(WorkflowNodeKeys.Config.REWRITE_PROMPT));
+    StringBuilder prompt = new StringBuilder("流程需要用户补充信息，但用户选择跳过。请根据最初的问题给出一个合理的补充回答，只输出补充内容。");
+    if (!question.isBlank()) {
+      prompt.append("\n最初的问题：").append(question);
+    }
+    if (!ask.isBlank()) {
+      prompt.append("\n追问：").append(ask);
+    }
+    String output = chatPort.complete(modelId, prompt.toString(), Duration.ofSeconds(30));
+    return output == null ? null : output.trim();
+  }
+
+  private static String textOf(Object value) {
+    return value instanceof String text ? text : "";
+  }
+
   static String questionAnswer(String answer) {
     if (answer == null) {
       return null;

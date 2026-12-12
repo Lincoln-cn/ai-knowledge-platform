@@ -32,7 +32,8 @@ public class WorkflowChatController {
       UUID conversationId,
       String question,
       UUID resumeExecutionId,
-      String formAnswer) {}
+      String formAnswer,
+      Boolean skip) {}
 
   @PostMapping("/workflow/chat")
   @PreAuthorize("hasAuthority('conversation:view')")
@@ -47,7 +48,8 @@ public class WorkflowChatController {
                 body.appId(),
                 body.conversationId(),
                 body.resumeExecutionId(),
-                body.formAnswer());
+                body.formAnswer(),
+                Boolean.TRUE.equals(body.skip()));
     return ApiResponse.ok(result);
   }
 }

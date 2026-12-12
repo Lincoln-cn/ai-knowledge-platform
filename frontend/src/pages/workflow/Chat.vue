@@ -38,6 +38,9 @@ const formEl = ref<HTMLElement | null>(null)
 
 const FORM_PROMPT = '请先填写下面的表单，提交后从这里继续。'
 
+/** 只有追问节点允许「跳过」，表单的必填字段不能靠跳过绕过。 */
+const skippable = computed(() => paused?.pausedType === 'QUESTION_NODE')
+
 const title = computed(() => app.value?.name || '编排应用')
 
 onMounted(async () => {
@@ -100,16 +103,19 @@ const scrollToLatest = async () => {
   target?.scrollIntoView({ behavior: 'smooth', block: 'end' })
 }
 
-const submitForm = async () => {
+const submitForm = async (skip = false) => {
   if (!paused?.executionId || !paused.conversationId || !formSpec.value) return
-  const missing = formSpec.value.fields.find((f) => f.required && !form[f.key]?.trim())
-  if (missing) {
-    ElMessage.warning(`请填写「${missing.label}」`)
+  if (
+    !skip &&
+    formSpec.value.fields.find((f) => f.required && !form[f.key]?.trim())
+  ) {
+    const missing = formSpec.value.fields.find((f) => f.required && !form[f.key]?.trim())
+    ElMessage.warning(`请填写「${missing?.label ?? '必填项'}」`)
     return
   }
   sending.value = true
   try {
-    const answer = JSON.stringify({ ...form })
+    const answer = skip ? '{}' : JSON.stringify({ ...form })
     // 表单已经提交，刚才那句“请填写表单”不再成立；用一条系统分隔线代替它，避免对话里
     // 同时出现“请填写”和“已提交”。
     const last = messages.value[messages.value.length - 1]
@@ -120,7 +126,11 @@ const submitForm = async () => {
       conversationId: paused.conversationId,
       resumeExecutionId: paused.executionId,
       formAnswer: answer,
+      skip,
     })
+    if (skip && !result.error) {
+      messages.value.push({ role: 'system', text: '已跳过，由模型补充了这一段' })
+    }
     paused = null
     formSpec.value = null
     apply(result)
@@ -159,7 +169,7 @@ const errorText = (e: unknown) => {
         </div>
       </div>
 
-      <form v-if="formSpec" ref="formEl" class="form-card" @submit.prevent="submitForm">
+      <form v-if="formSpec" ref="formEl" class="form-card" @submit.prevent="submitForm()">
         <h2 class="form-title">{{ formSpec.title }}</h2>
         <p class="form-desc">{{ formSpec.description }}</p>
         <label v-for="field in formSpec.fields" :key="field.key" class="field">
@@ -186,6 +196,9 @@ const errorText = (e: unknown) => {
         </label>
         <div class="form-actions">
           <el-button type="primary" native-type="submit" :loading="sending">提交并继续</el-button>
+          <el-button v-if="skippable" :disabled="sending" @click="submitForm(true)"
+            >跳过，让模型补充</el-button
+          >
         </div>
       </form>
 

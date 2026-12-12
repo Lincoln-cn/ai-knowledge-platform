@@ -831,6 +831,7 @@ export interface WorkflowChatResult {
   executionId: string | null
   form: WorkflowChatForm | null
   error: string | null
+  pausedType: string | null
 }
 
 /** 编排应用的一轮：没有暂停就返回 final answer；暂停就返回 form。 */
@@ -852,6 +853,7 @@ export function resumeWorkflowChat(body: {
   conversationId: string
   resumeExecutionId: string
   formAnswer: string
+  skip?: boolean
 }): Promise<WorkflowChatResult> {
   return request<WorkflowChatResult>({
     url: '/conversations/workflow/chat',

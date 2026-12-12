@@ -56,43 +56,50 @@ public class WorkflowConversationAdapter implements WorkflowConversationPort {
   @Override
   public Execution run(UUID appId, UUID conversationId, String input) {
     if (appId == null || assistants.findById(appId).filter(accessScope::canSee).isEmpty()) {
-      return new Execution(false, "应用不存在或当前身份看不见", null, false, null, null);
+      return new Execution(false, "应用不存在或当前身份看不见", null, false, null, null, null);
     }
     Optional<WorkflowVersion> published = versions.history(appId).stream().findFirst();
     if (published.isEmpty()) {
-      return new Execution(false, "这个应用还没有发布过，先用「试用」验证后再发布", null, false, null, null);
+      return new Execution(false, "这个应用还没有发布过，先用「试用」验证后再发布", null, false, null, null, null);
     }
     Parsed parsed = compile(published.get());
     if (parsed.error() != null) {
-      return new Execution(false, parsed.error(), null, false, null, null);
+      return new Execution(false, parsed.error(), null, false, null, null, null);
     }
     WorkflowRunRecorder.Outcome outcome =
         recorder.run(appId, parsed.plan(), input == null ? "" : input, conversationId, "MANUAL");
     if (!outcome.ok() && !outcome.paused()) {
-      return new Execution(false, outcome.failReason(), null, false, outcome.executionId(), null);
+      return new Execution(
+          false, outcome.failReason(), null, false, outcome.executionId(), null, null);
     }
     WorkflowFormSpec spec = outcome.paused() ? formOf(parsed.plan(), outcome.pauseNodeId()) : null;
     return new Execution(
-        outcome.ok(), null, outcome.output(), outcome.paused(), outcome.executionId(), form(spec));
+        outcome.ok(),
+        null,
+        outcome.output(),
+        outcome.paused(),
+        outcome.executionId(),
+        form(spec),
+        outcome.pauseNodeType());
   }
 
   @Override
-  public Execution resume(UUID appId, UUID executionId, String answer) {
+  public Execution resume(UUID appId, UUID executionId, String answer, boolean skip) {
     if (appId == null || assistants.findById(appId).filter(accessScope::canSee).isEmpty()) {
-      return new Execution(false, "应用不存在或当前身份看不见", null, false, executionId, null);
+      return new Execution(false, "应用不存在或当前身份看不见", null, false, executionId, null, null);
     }
     Optional<WorkflowVersion> published = versions.history(appId).stream().findFirst();
     if (published.isEmpty()) {
-      return new Execution(false, "这个应用还没有发布过，无法恢复", null, false, executionId, null);
+      return new Execution(false, "这个应用还没有发布过，无法恢复", null, false, executionId, null, null);
     }
     Parsed parsed = compile(published.get());
     if (parsed.error() != null) {
-      return new Execution(false, parsed.error(), null, false, executionId, null);
+      return new Execution(false, parsed.error(), null, false, executionId, null, null);
     }
     WorkflowResumeService.Result result =
-        resumeService.resume(appId, executionId, parsed.graph(), answer);
+        resumeService.resume(appId, executionId, parsed.graph(), answer, skip);
     if (result.notFound()) {
-      return new Execution(false, "这次执行已经不存在了，或者已经被恢复过", null, false, executionId, null);
+      return new Execution(false, "这次执行已经不存在了，或者已经被恢复过", null, false, executionId, null, null);
     }
     if (!result.ok() && !result.pausedAgain()) {
       return new Execution(
@@ -101,12 +108,19 @@ public class WorkflowConversationAdapter implements WorkflowConversationPort {
           null,
           false,
           executionId,
+          null,
           null);
     }
     WorkflowFormSpec spec =
         result.pausedAgain() ? formOf(parsed.plan(), result.pausedAtNode()) : null;
     return new Execution(
-        result.ok(), null, result.finalOutput(), result.pausedAgain(), executionId, form(spec));
+        result.ok(),
+        null,
+        result.finalOutput(),
+        result.pausedAgain(),
+        executionId,
+        form(spec),
+        result.pausedAtType());
   }
 
   private Parsed compile(WorkflowVersion row) {

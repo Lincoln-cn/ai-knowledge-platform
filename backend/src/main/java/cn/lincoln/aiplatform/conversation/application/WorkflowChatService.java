@@ -52,7 +52,8 @@ public class WorkflowChatService {
       boolean paused,
       UUID executionId,
       WorkflowConversationPort.Form form,
-      String error) {}
+      String error,
+      String pausedType) {}
 
   // 不包事务：一次编排可能跑数十秒的模型/工具调用，不能把数据库连接和锁一直攥在手里。
   public View start(UUID userId, UUID appId, UUID conversationId, String question) {
@@ -74,7 +75,12 @@ public class WorkflowChatService {
   }
 
   public View resume(
-      UUID userId, UUID appId, UUID conversationId, UUID executionId, String formValues) {
+      UUID userId,
+      UUID appId,
+      UUID conversationId,
+      UUID executionId,
+      String formValues,
+      boolean skip) {
     requireWorkflowApp(appId);
     Conversation conversation = requireConversation(userId, appId, conversationId);
     if (executionId == null || !executions.belongs(executionId, conversationId, appId, userId)) {
@@ -84,7 +90,7 @@ public class WorkflowChatService {
     Message assistant = saveAssistant(conversation);
     Instant began = Instant.now();
     WorkflowConversationPort.Execution execution =
-        workflow.resume(appId, executionId, formValues == null ? "" : formValues);
+        workflow.resume(appId, executionId, formValues == null ? "" : formValues, skip);
     finish(assistant, execution, began);
     return view(conversation, user, assistant, execution);
   }
@@ -169,6 +175,7 @@ public class WorkflowChatService {
         execution.paused(),
         execution.executionId(),
         execution.form(),
-        execution.error());
+        execution.error(),
+        execution.pausedType());
   }
 }

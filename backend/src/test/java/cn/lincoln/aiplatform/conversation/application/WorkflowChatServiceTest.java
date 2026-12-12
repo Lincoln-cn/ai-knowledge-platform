@@ -3,6 +3,7 @@ package cn.lincoln.aiplatform.conversation.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -75,7 +76,8 @@ class WorkflowChatServiceTest {
                     "name", "姓名", "text", true, null, List.of())));
     when(workflow.run(eq(appId), eq(conversationId), eq("帮我处理")))
         .thenReturn(
-            new WorkflowConversationPort.Execution(true, null, "请填写表单", true, executionId, form));
+            new WorkflowConversationPort.Execution(
+                true, null, "请填写表单", true, executionId, form, "FORM_NODE"));
 
     WorkflowChatService.View view = service.start(userId, appId, conversationId, "帮我处理");
 
@@ -95,10 +97,10 @@ class WorkflowChatServiceTest {
     assertThatThrownBy(
             () ->
                 service.resume(
-                    userId, appId, conversationId, UUID.randomUUID(), "{\"name\":\"张三\"}"))
+                    userId, appId, conversationId, UUID.randomUUID(), "{\"name\":\"张三\"}", false))
         .isInstanceOf(BusinessException.class)
         .hasMessageContaining("执行");
 
-    verify(workflow, never()).resume(any(), any(), any());
+    verify(workflow, never()).resume(any(), any(), any(), anyBoolean());
   }
 }

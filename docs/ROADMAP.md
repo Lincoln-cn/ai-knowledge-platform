@@ -2410,6 +2410,7 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 - 同一端点带 `{appId, conversationId, resumeExecutionId, formAnswer}` 即续跑；`resumeExecutionId` 为空才走新的一轮。
 - 执行会话只认**本应用 + 本会话 + 当前用户**：`aip_workflow_conversation`（V160）记住 executionId 的归属，别人拿到 id 也不能续跑；
 - 暂停时把表单放进回答里，前端渲染 `WorkflowForm`（text/textarea/select/radio/checkbox）并提交；没有交互 UI 的旧客户端只会看到“请填写表单”的文本；
+- `QUESTION_NODE` 支持 `skip=true`：不填也能继续，由模型按原始问题+追问提示补一段写进 `query`；补不出来就停在原处报错。**`FORM_NODE` 不允许跳过**，必填字段仍要先填；
 - 状态仍走 `tk_workflow_execution`，所以编辑器试运行和应用会话看到的是同一份执行记录。
 
 ### 11.70.3 为什么不做成“聊天里塞流程节点”
@@ -2419,6 +2420,7 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 ### 11.70.4 判据与测试
 
 - `WorkflowChatServiceTest`：暂停返回表单并记住 executionId；跨会话 resume 被拒（2/2）；
+- `WorkflowResumeServiceTest`：跳过只对 `QUESTION_NODE` 开放（`FORM_NODE` 被拒）、跳过时模型补充写回 `query` 并继续（13/13）；
 - 前端 `npm test` 89 pass；`WorkflowChat` 页面在 `vite build` 内；
 - 真实后端冒烟（本地 8080 + 桩模型 + 真 Postgres）：2026-12-12 已走通「配置草稿 → 保存 → 试用（表单暂停/续跑）→ 发布 → 应用市场 → 真实会话 → 表单提交 → 最终回答」，截图见会话记录；
 
@@ -2428,7 +2430,10 @@ B1 95.5% / B3 89.9% 与「实体扩召回关 87.18% → 开 92.31%」都是同�
 - **市场入口固定走普通会话**：`market/Index.vue` 的 `startChat` 不区分应用类型，编排应用被送到 `/conversation`。现在 `WORKFLOW → /workflow-chat`，其余仍走 `/conversation`。
 - **表单引导文案不生效**：编辑器里的引导文案存进 `contentFormat`，但适配器把 `description` 写成固定句。现在把 `contentFormat` 透传为表单说明（去掉 `{{form}}` 占位），真实会话能看到配置的引导语。
 
-仍未做：字段级 `placeholder` 也还没进表单契约（编辑器的字段行目前本来就没有 placeholder 输入），不假装它已生效。
+- **追问字段丢失**：`QUESTION_NODE` 没有 `formFields` 时，暂停页只剩一句提示、没有输入框。现在补一个合成字段「你的回答」，并把它拆成纯文本写进 `query`。
+- **`replyType=text` 静默失败**：画布允许选「文本」，执行器只认 `content`，抛异常后事务回滚，前端只看到“已提交”没有回答。现在 `text` 作为 `content` 的同义值，旧画布不会继续静默丢结果。
+- **字段 placeholder 不生效**：`WorkflowFormSpec` 没读 `placeholder`，表单契约也没这个字段。现在 `placeholder` 进了契约与适配器；追问的合成字段也有了「请输入补充内容」。
+- **跳过缺模型补充**：`QUESTION_NODE` 没有跳过入口。现在「跳过，让模型补充」只在追问暂停页出现，模型补充单独在对话里标成系统消息，不与用户回答混在一起。
 
 ### 11.70.6 明确不做
 

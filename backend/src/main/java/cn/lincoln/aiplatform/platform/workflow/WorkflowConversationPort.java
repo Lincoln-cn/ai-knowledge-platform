@@ -15,7 +15,7 @@ public interface WorkflowConversationPort {
   Execution run(UUID appId, UUID conversationId, String input);
 
   /** 从暂停点接着跑；调用方必须先校验这次执行属于当前会话。 */
-  Execution resume(UUID appId, UUID executionId, String answer);
+  Execution resume(UUID appId, UUID executionId, String answer, boolean skip);
 
   /**
    * 一次执行的结果。
@@ -28,7 +28,13 @@ public interface WorkflowConversationPort {
    * @param form 暂停节点要求填的表单；不是表单节点时为 null
    */
   record Execution(
-      boolean ok, String error, String output, boolean paused, UUID executionId, Form form) {}
+      boolean ok,
+      String error,
+      String output,
+      boolean paused,
+      UUID executionId,
+      Form form,
+      String pausedType) {}
 
   /** 表单说明（只做展示与收集，校验在恢复侧）。 */
   record Form(String nodeId, String title, String description, List<Field> fields) {
