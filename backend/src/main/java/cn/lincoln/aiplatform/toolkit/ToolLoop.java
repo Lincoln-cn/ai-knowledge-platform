@@ -255,6 +255,7 @@ public final class ToolLoop {
         String fingerprint = call.name() + "\u0000" + call.arguments();
         int repeats = seenCalls.merge(fingerprint, 1, Integer::sum);
         if (repeats > MAX_IDENTICAL_CALLS) {
+          listener.onCall(call.id(), call.name(), call.arguments(), seq);
           Step looped =
               new Step(
                   call.id(),
