@@ -168,6 +168,12 @@ app:
       # 出站白名单：逗号分隔的域名，支持 *.example.com；WebFetch/WebSearch 只访问这里。
       outbound-allowlist: ${TOOLKIT_COMMUNITY_OUTBOUND_ALLOWLIST:}
 
+  # 工作流执行（1.0.0 · #403）：节点失败时在同一事务里重试的次数。
+  # 只对标记为可重试的节点生效；函数/应用/图像/语音节点有外部副作用，不重试。
+  workflow:
+    node-retry:
+      max-attempts: ${AIP_WORKFLOW_NODE_RETRY_MAX_ATTEMPTS:2}
+
   # 运行时状态页（/ops/runtime）看多远：只决定读数的默认窗口，不决定数据保留（保留由备份与清理策略管）
   runtime:
     retention-days: ${RUNTIME_RETENTION_DAYS:7}
