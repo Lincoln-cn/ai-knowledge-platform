@@ -88,4 +88,9 @@ public class TextToSpeechNodeExecutor implements NodeExecutor {
     context.state().write(RESULT_KEY, key, KeyUpdate.REPLACE);
     context.state().write(FORMAT_KEY, result.format(), KeyUpdate.REPLACE);
   }
+
+  @Override
+  public boolean retryable() {
+    return false;
+  }
 }

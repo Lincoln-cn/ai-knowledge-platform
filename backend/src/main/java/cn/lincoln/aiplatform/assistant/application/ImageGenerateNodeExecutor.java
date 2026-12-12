@@ -87,4 +87,9 @@ public class ImageGenerateNodeExecutor implements NodeExecutor {
     context.state().write(RESULT_KEY, key, KeyUpdate.REPLACE);
     context.state().write(MIME_KEY, image.mimeType(), KeyUpdate.REPLACE);
   }
+
+  @Override
+  public boolean retryable() {
+    return false;
+  }
 }

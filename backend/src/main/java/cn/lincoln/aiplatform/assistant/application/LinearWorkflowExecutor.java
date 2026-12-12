@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +59,10 @@ public class LinearWorkflowExecutor {
    * WorkflowNodeTypeTest} 钉成与主代码实现完全相等 —— 那是构建期判据，不再在发布校验里重复判一遍。
    */
   private final Set<String> supportedTypes;
+
+  /** L2：节点失败后同进程重试的总尝试次数（1 = 不重试）。 */
+  @Value("${app.workflow.node-retry.max-attempts:2}")
+  private int maxAttempts = 2;
 
   public LinearWorkflowExecutor(
       WorkflowNodeExecutionRepository records, List<NodeExecutor> executors) {
@@ -202,13 +207,33 @@ public class LinearWorkflowExecutor {
     if (executor == null) {
       throw new IllegalStateException("没有类型 " + step.type() + " 的节点执行器");
     }
-    try {
-      executor.execute(
-          new WorkflowNodeContext(
-              executionId, step.nodeId(), step.type(), input, state, step.config()));
-    } catch (Exception ex) {
-      // ★ 抛出去让 @Transactional 整体回滚 —— L1：失败那跑的节点记录不得显示成功。
-      throw ex instanceof RuntimeException runtime ? runtime : new IllegalStateException(ex);
+    int attempts = 0;
+    while (true) {
+      attempts++;
+      // ★ L2 的检查点：每次尝试前留一份状态快照，失败后恢复。否则第一次已经写进 state 的半截键
+      //   会被第二次读走，重试就不再是“从同一个检查点再来一次”。
+      java.util.Map<String, String> before = state.asMap();
+      try {
+        executor.execute(
+            new WorkflowNodeContext(
+                executionId, step.nodeId(), step.type(), input, state, step.config()));
+        break;
+      } catch (Exception ex) {
+        boolean canRetry = executor.retryable() && attempts < Math.max(1, maxAttempts);
+        if (!canRetry) {
+          // ★ 抛出去让 @Transactional 整体回滚 —— L1：失败那跑的节点记录不得显示成功。
+          throw ex instanceof RuntimeException runtime ? runtime : new IllegalStateException(ex);
+        }
+        state.restore(before);
+        log.warn(
+            "#workflow 节点失败，同进程重试：execution={} node={} type={} attempt={}/{} cause={}",
+            executionId,
+            step.nodeId(),
+            step.type(),
+            attempts + 1,
+            Math.max(1, maxAttempts),
+            ex.toString());
+      }
     }
     records.save(
         new WorkflowNodeExecutionRecord(

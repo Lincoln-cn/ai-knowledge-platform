@@ -2468,7 +2468,7 @@ A7 从 🟡 转 ✅：
 | 缺口 | 现状 | 关闭条件 |
 |---|---|---|
 | ~~**工具级权限**（`#402`）~~ | ✅ 2026-12-12 收口：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 authorities）+ `visibleTools/resolve` 同尺过滤 | `ToolPermissionTest` 3/3；`ScopeFilterTest` 18/18；留空权限点的既有工具行为不变 |
-| **检查点 L2**（`#403`） | L1 与业务同事务；无同进程节点重试 | 在 `LinearWorkflowExecutor` 增加可配置的“节点失败重试一次”，并补“第一次失败、第二次成功”的测试；L3 仍只占字段 |
+| ~~**检查点 L2**（`#403`）~~ | ✅ 2026-12-12 收口：`LinearWorkflowExecutor` 同进程重试（默认 2 次尝试，`NodeExecutor.retryable` 可关），每次尝试前 `FlowState` 快照恢复 | `LinearWorkflowRetryTest` 2/2（脏状态恢复 + 非幂等节点不重试）；L3 仍只占字段 |
 
 ★ ③ 循环检测已在 0.20.0 补上：`ToolLoop` 对“同工具 + 完全相同参数”第 4 次起返回
 `LOOP_DETECTED`，`ToolLoopTest` 8/8。★ ⑥ 的“中断点识别即拒绝发布”已被 0.19.1/0.19.2 的

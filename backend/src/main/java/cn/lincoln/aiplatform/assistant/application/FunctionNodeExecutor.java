@@ -40,4 +40,9 @@ public class FunctionNodeExecutor implements NodeExecutor {
     }
     FunctionInvocation.run(context, NODE_NAME, port);
   }
+
+  @Override
+  public boolean retryable() {
+    return false;
+  }
 }

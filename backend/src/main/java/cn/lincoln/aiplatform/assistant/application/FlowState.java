@@ -42,4 +42,16 @@ public final class FlowState {
   public java.util.Map<String, String> asMap() {
     return Map.copyOf(state);
   }
+
+  /**
+   * 用一份快照覆盖当前状态（L2 同进程重试专用）：失败的那次可能已经写了半截键，重试必须从干净状态开始。
+   *
+   * <p>★ 包内可见，不开放给业务：它是执行器的检查点语义，不是“任意节点可以回滚别人”。
+   */
+  void restore(java.util.Map<String, String> snapshot) {
+    state.clear();
+    if (snapshot != null) {
+      state.putAll(snapshot);
+    }
+  }
 }

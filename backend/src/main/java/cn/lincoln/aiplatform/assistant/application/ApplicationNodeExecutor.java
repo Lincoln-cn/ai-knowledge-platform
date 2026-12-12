@@ -116,4 +116,9 @@ public class ApplicationNodeExecutor implements NodeExecutor {
     String value = String.valueOf(raw).strip();
     return value.isEmpty() ? null : value;
   }
+
+  @Override
+  public boolean retryable() {
+    return false;
+  }
 }

@@ -18,4 +18,14 @@ public interface NodeExecutor {
 
   /** 执行一个节点；抛异常 = 失败。 */
   void execute(WorkflowNodeContext ctx) throws Exception;
+
+  /**
+   * 失败后能否在同一进程内重试（L2 检查点）。
+   *
+   * <p>★ 默认允许：读模型 / 检索 / 条件判定这类节点重试一次是安全的。 有外部副作用的节点（发通知、写外部系统、生成文件）必须覆盖成 {@code false} —— 重试会把
+   * "已经发出去一次"再发一次，而执行记录只看得到最终 SUCCEEDED。
+   */
+  default boolean retryable() {
+    return true;
+  }
 }
