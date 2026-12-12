@@ -79,8 +79,9 @@ class SourceAclAuthorityAbsenceTest {
         .as(
             """
             ★ 可见性判定的输入变了。ScopeFilter 是"能看见哪些"的唯一入口（07 §3.3），
-            它今天只吃平台内的东西（me / scope / myRoles / maxClassification / clLabels / myOrgIds）
-            —— 一个源系统标识都没有。若新增了源系统维度，那就是权限的权威源发生了变更：%s\
+            它今天只吃平台内的东西（me / scope / myRoles / maxClassification / clLabels / myOrgIds /
+            myPermissions）—— 一个源系统标识都没有。新增 myPermissions 是为了工具级权限（#402），
+            它不是源系统 ACL。若新增了源系统维度，那就是权限的权威源发生了变更：%s\
             """,
             CaliberShape.render(scopeFilterFields))
         .containsExactlyInAnyOrderElementsOf(
@@ -90,6 +91,7 @@ class SourceAclAuthorityAbsenceTest {
                 "myRoles: Set",
                 "maxClassification: ClassificationLevel",
                 "clLabels: Set",
-                "myOrgIds: Set"));
+                "myOrgIds: Set",
+                "myPermissions: Set"));
   }
 }
