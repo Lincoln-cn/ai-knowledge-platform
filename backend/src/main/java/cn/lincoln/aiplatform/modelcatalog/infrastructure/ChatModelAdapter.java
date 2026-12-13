@@ -339,6 +339,21 @@ public class ChatModelAdapter implements ChatPort, SubagentChatPort {
         messages.stream().map(m -> Map.of("role", m.wireRole(), "content", m.content())).toList();
     try {
       ResolvedUpstream target = upstream.resolve(model);
+      if (onCancel == null) {
+        // ★ 没有取消需求时走 9 参入口：与改动前逐字一致。
+        //   更要紧的是：既有的假网关（单测里的 RecordingGateway / CountingGateway）覆写的都是 9 参那个
+        //   重载，直接调 10 参会绕过它们、落到真实 HTTP 实现上 —— 实测症状是单测去连 localhost:11434。
+        return gateway.streamChatCompletion(
+            model.baseModel(),
+            target.apiBase(),
+            target.apiKey(),
+            history,
+            timeout,
+            onDelta,
+            target.authStyle(),
+            reasoningEffort,
+            onUsage);
+      }
       return gateway.streamChatCompletion(
           model.baseModel(),
           target.apiBase(),

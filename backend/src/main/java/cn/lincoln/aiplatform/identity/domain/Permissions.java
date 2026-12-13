@@ -224,11 +224,15 @@ public final class Permissions {
    * <p>它和 {@code KB_OPERATOR} 恰好都是 11 个，但集合不同：CREATOR 有 {@code assistant:edit/publish}（能建自己的应用），没有
    * {@code dashboard:view} 与 {@code feedback:handle}（不参与运营）。两者的真正差别其实在<strong>数据面</strong> （{@code
    * own} vs {@code all}），那要等第 3 周做数据范围时才落地。
+   *
+   * <p>★ 2026-12-13：加上 {@code knowledge:create-personal} —— 「个人建设者」按定义就该能建自己的库； 这个点只建个人库，建共享库仍要
+   * {@code knowledge:create}。
    */
   private static final List<String> CREATOR =
       List.of(
           KNOWLEDGE_VIEW,
           KNOWLEDGE_CREATE,
+          KNOWLEDGE_CREATE_PERSONAL,
           KNOWLEDGE_MANAGE,
           DOCUMENT_UPLOAD,
           SEGMENT_EDIT,
