@@ -24,7 +24,10 @@
 
 1. 未标完成的 `T` 行不许命中规则 1 / 规则 2（豁免写进 `tools/ledger-drift-allow.txt`，每条要写理由）；
 2. 豁免过期（账上已不再命中）⇒ 红（豁免必须随清理收缩，与其它闸门的基线同规矩）；
-3. `docs/已知问题与欠账.md` 读不到 ⇒ 红（删掉文档等于删掉判据 —— 与"基线缺失"同族）；
+3. 欠账册读不到 ⇒ 红（删掉文档等于删掉判据 —— 与"基线缺失"同族）；
+   ★ 路径不是硬编码的 `docs/已知问题与欠账.md`：2026-12-13 那份账已随"收紧 1.0 文档面"
+   归入 `docs/archive/2026-12-13/`（提交 `bd30beb9`）。闸门按**文件名**在 `docs/` 下找，
+   所以以后再归档也不用改这一行；`docs/` 下同时存在两份同名账 ⇒ 红（不知道该盯哪份）。
 4. 扫到 0 条 `T` 行 ⇒ 红（说明解析写错了，不是说明账目干净）。
 
 用法：
@@ -34,13 +37,15 @@
 
 from __future__ import annotations
 
+import glob
 import io
 import os
 import re
 import sys
 import tempfile
 
-LEDGER = "docs/已知问题与欠账.md"
+LEDGER_NAME = "已知问题与欠账.md"
+LEDGER = "docs/" + LEDGER_NAME
 ALLOW = "tools/ledger-drift-allow.txt"
 
 # `| **T251** | **多维…** | … |` / `| T252 | … |` / `| ~~T263~~ | … |`
@@ -173,7 +178,30 @@ def count_rows(text: str) -> int:
     return sum(1 for line in text.splitlines() if ROW_RE.match(line))
 
 
-def check(path: str = LEDGER) -> int:
+def resolve_ledger() -> str | None:
+    """按文件名在 `docs/` 下找欠账册 —— 归档后路径会变，所以不写死。
+
+    恰好一份才返回；零份或多份都返回 None（调用方按"读不到"报红：多份时不知道该盯哪份，
+    那正是 `#40` 要防的"同一状态多处各写一份"）。
+    """
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pattern = os.path.join(root, "docs", "**", LEDGER_NAME)
+    found = [p for p in glob.glob(pattern, recursive=True) if os.path.isfile(p)]
+    if len(found) != 1:
+        if found:
+            print("✗ docs/ 下同时存在多份欠账册，不知道该盯哪一份：")
+            for item in sorted(found):
+                print(f"  · {os.path.relpath(item, root).replace(chr(92), '/')}")
+        else:
+            print(f"✗ docs/ 下找不到 {LEDGER_NAME} —— 删掉文档等于删掉这条判据")
+        return None
+    return os.path.relpath(found[0], root).replace(chr(92), "/")
+
+
+def check(path: str | None = None) -> int:
+    path = path or resolve_ledger()
+    if path is None:
+        return 1
     try:
         with io.open(path, encoding="utf-8") as fh:
             text = fh.read()
