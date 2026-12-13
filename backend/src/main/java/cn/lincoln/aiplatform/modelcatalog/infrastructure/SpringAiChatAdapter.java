@@ -27,7 +27,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -187,28 +187,29 @@ public class SpringAiChatAdapter {
    *
    * <p>★ {@code call()} 明确抛：这个方法只负责"声明"，执行在 S4 的循环里。万一哪天 {@code ChatClient}
    * 真的开始内部执行，这条异常会让它立刻暴露，而不是悄悄跑一个"平台并不知道"的工具。
+   *
+   * <p>★ `#387`：改用官方的 {@link FunctionToolCallback}（用户 2026-12-03 拍板"两者都要"：内置工具走 {@code
+   * FunctionToolCallback}，插件走 {@code @Tool}）。手写匿名 {@code ToolCallback} 的代价是我们要自己维护 {@code
+   * ToolDefinition} 的拼装 —— 而那是官方 {@code .inputSchema(...)} 一行的事，多写一遍只会多一处与官方形状 漂移的地方（{@code
+   * AGENTS.md} 的"官方能力优先扩展"口径）。
+   *
+   * <p>★ {@code inputType} 给 {@code String}：这东西**不该被调用**（执行在 ToolLoop），而 Spring AI 在 {@code call()}
+   * 里会先把入参按 {@code inputType} 反序列化 —— 声明期只需要一个不会改变 {@code inputSchema} 的类型。
    */
   private static List<ToolCallback> declarations(List<ToolSpec> tools) {
-    return tools.stream()
-        .map(
-            spec ->
-                (ToolCallback)
-                    new ToolCallback() {
-                      @Override
-                      public ToolDefinition getToolDefinition() {
-                        return ToolDefinition.builder()
-                            .name(spec.name())
-                            .description(spec.description() == null ? "" : spec.description())
-                            .inputSchema(schemaOf(spec.parameters()))
-                            .build();
-                      }
+    return tools.stream().map(SpringAiChatAdapter::declaration).toList();
+  }
 
-                      @Override
-                      public String call(String toolInput) {
-                        throw new IllegalStateException("工具执行不在适配器里（0.10.x · S4 的 ToolLoop）");
-                      }
-                    })
-        .toList();
+  private static ToolCallback declaration(ToolSpec spec) {
+    java.util.function.Function<String, String> neverRuns =
+        input -> {
+          throw new IllegalStateException("工具执行不在适配器里（0.10.x · S4 的 ToolLoop）");
+        };
+    return FunctionToolCallback.builder(spec.name(), neverRuns)
+        .description(spec.description() == null ? "" : spec.description())
+        .inputSchema(schemaOf(spec.parameters()))
+        .inputType(String.class)
+        .build();
   }
 
   private static String schemaOf(Map<String, Object> parameters) {
