@@ -135,6 +135,40 @@ class WorkflowNodeKeysTest {
         .isEmpty();
   }
 
+  /**
+   * `#336` 的收口：**AI 对话节点不再声明「配了但不生效」的字段**。
+   *
+   * <p>这两个字段曾经同时满足四件事：在 `node-types.json` 里声明、画布上没有控件、准入不校验、执行器不读。 结果是 schema 声称「AI
+   * 对话节点可以指定知识库与检索参数」，而实际那条路径不存在 —— 一个典型 「看起来能配、实际不生效」的 silent
+   * failure。修法选了「删字段」而不是「加说明」，因为**说明拦不住下一次**： 只要 schema 里还留着键，下一个人就会照着它实现一半。
+   *
+   * <p>★ 这条断言的价值不在「现在是绿的」，而在**有人把字段加回来时会红**：加回来通常意味着他打算实现它， 那他就必须先让执行器真的读这两个键，再来改这条测试。
+   */
+  @Test
+  @DisplayName("#336：AI 对话节点不再声明悬空的 kbIds / retrieval")
+  void aiChatNodeStopsDeclaringDeadFields() throws IOException {
+    CatalogEntry aiChat =
+        catalog().stream()
+            .filter(entry -> "AI_CHAT_NODE".equals(entry.type()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("目录里没有 AI_CHAT_NODE —— 断言的前提没了，先确认目录没被改名"));
+    assertThat(aiChat.fieldKeys())
+        .as("#336：这两个键曾经在 schema 里、画布没控件、准入不查、执行器不用")
+        .doesNotContain("kbIds", "retrieval");
+  }
+
+  /** 删的是**悬空字段**，不是「AI 对话能检索」这个能力本身 —— 检索节点仍然声明它。 */
+  @Test
+  @DisplayName("#336：检索节点仍然声明 kbIds")
+  void searchNodeStillDeclaresKbIds() throws IOException {
+    CatalogEntry search =
+        catalog().stream()
+            .filter(entry -> "SEARCH_DATASET_NODE".equals(entry.type()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("目录里没有 SEARCH_DATASET_NODE"));
+    assertThat(search.fieldKeys()).contains("kbIds");
+  }
+
   // ---------------------------------------------------------------- 读取
 
   private static List<Path> sourceFiles() throws IOException {
