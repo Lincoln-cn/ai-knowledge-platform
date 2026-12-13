@@ -14,7 +14,7 @@
 - **1.0 六条判据全绿**：按图执行 / 17 类节点真执行 / 工具循环检测 / 工具级权限 / tool 事件 / KeyUpdate + 中断恢复 + 检查点 L1/L2，逐条证据见 [`docs/1.0判据逐条表.md`](docs/1.0判据逐条表.md)。
 - **工具级权限收口**：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 `authorities`）+ `visibleTools/resolve` 同一把尺；空权限点保持旧行为。
 - **检查点 L2**：`LinearWorkflowExecutor` 同进程重试（默认 2 次尝试），每次尝试前 `FlowState` 快照恢复；函数/应用/图像生成/TTS 节点显式不重试。
-- **1.0 边界**：私有 1.0 不含公开语料门槛（P1 当前 20 篇 / 356 条），转公开仍按 `ROADMAP §二` 四问；详见 `§11.71.2`。
+- **1.0 边界**：1.0 发布时为私有版；**2026-12-13 仓库已公开**，但 P1 语料门槛（当前 20 篇 / 356 条，准入 ≥50 份 / ≥200 万字）仍未达，`ROADMAP §二` 四问继续作为公开后的质量门槛，详见 `§11.71.2`。
 
 ### 取舍
 
@@ -27,7 +27,7 @@
 
 - **1.0-rc 的账本可核**：新增 [`docs/1.0判据逐条表.md`](docs/1.0判据逐条表.md)，把 `06 §十一` 的六条判据逐条对上证据与缺口；`ROADMAP §11.71` 写清 1.0 的退出条件。
 - **A7 权限生效收口**：新增 `FeedbackHttpTest.feedbackListRequiresHandlePermission`（`admin` 200 / `liwei` 403），真实反馈写入由 `ConversationFeedbackHttpTest` 覆盖；A7 台账转 ✅。
-- **P1 规模定口径**：1.0 私有 tag **不设** P1 规模门槛；转公开仍按 `§二` 四问，P1（≥50 份 / ≥200 万字）不达标不许公开。当前 20 篇 / 356 条，差距与理由写进 `§11.71.2`。
+- **P1 规模定口径**：1.0 私有 tag **不设** P1 规模门槛；发布时口径为“转公开仍按 `§二` 四问”；**2026-12-13 仓库已由用户公开，P1（≥50 份 / ≥200 万字）仍未达，见 `§11.71.2` 更正**。当前 20 篇 / 356 条。
 - **工具循环检测**：`ToolLoop` 对“同工具 + 完全相同参数”第 4 次起返回 `LOOP_DETECTED`，不再重复执行；`ToolLoopTest` 8/8。
 - **工具级权限**：`tk_tool.permission_code`（V162）+ `ScopeFilter.myPermissions`（令牌 `authorities`）+ `visibleTools/resolve` 同一把尺；空权限点保持旧行为，`ToolPermissionTest` 3/3。
 - **检查点 L2**：`LinearWorkflowExecutor` 同进程重试（默认 2 次尝试），每次尝试前 `FlowState` 快照恢复；`NodeExecutor.retryable()` 默认允许，函数/应用/图像生成/TTS 节点显式关闭。`LinearWorkflowRetryTest` 2/2。
