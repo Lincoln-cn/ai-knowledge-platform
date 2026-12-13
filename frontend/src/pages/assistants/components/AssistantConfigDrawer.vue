@@ -9,8 +9,18 @@
     <div class="top-bar">
       <span class="grow micro muted">
         {{ assistant?.builtin ? '内置应用 · 对话设定只读，仅供对话' : '顶部操作：保存草稿 / 发布' }}
-        <span class="section-summary">{{ sectionSummary }}</span>
       </span>
+      <!-- 分区锚点（`#388` 判据 ①）：抽屉一屏到底时靠它跳；标题本身带 id，是 scrollIntoView 的落点 -->
+      <nav class="section-nav" aria-label="配置分区">
+        <span class="micro muted">{{ sections.length }} 个分区</span>
+        <button
+          v-for="s in sections"
+          :key="s.key"
+          type="button"
+          class="section-link"
+          @click="scrollToSection(s.key)"
+        >{{ s.label }}</button>
+      </nav>
       <el-button
         size="small"
         :disabled="!assistant || assistant.builtin || saving"
@@ -36,7 +46,7 @@
         class="form"
         :disabled="assistant?.builtin"
       >
-        <div class="section-title">身份</div>
+        <div id="cfg-sec-identity" class="section-title">身份</div>
 
         <el-form-item label="对话模型" prop="modelId">
           <el-select v-model="form.modelId" placeholder="仅列出已加载的对话模型" style="width: 100%">
@@ -63,7 +73,7 @@
           <span class="hint micro">该模型始终思考，无法关闭；本应用不会发送 <code>reasoning_effort</code>。</span>
         </el-form-item>
 
-        <div class="section-title">角色与提示词</div>
+        <div id="cfg-sec-identity-layer" class="section-title">角色与提示词</div>
 
         <el-form-item label="角色设定" prop="rolePrompt">
           <el-input
@@ -122,7 +132,7 @@
           </div>
         </el-form-item>
 
-        <div class="section-title">知识</div>
+        <div id="cfg-sec-knowledge" class="section-title">知识</div>
 
         <el-form-item label="知识库">
           <div class="kb-tags">
@@ -264,7 +274,7 @@
         <!-- 工具（0.10.x · S7；0.11.0 起智能体也走这里）：勾选 = 这个应用允许模型调用的工具集合。
              ★ 一件都不勾 = 不挂工具（与"没绑过"同义），不是"回到全部"。
              ★ 智能体必须至少绑一个（创建时后端会拦），所以这里不额外限制勾选，只提示。 -->
-        <div v-if="isAgent" class="section-title">工具</div>
+        <div v-if="isAgent" id="cfg-sec-tools" class="section-title">工具</div>
 
         <el-form-item v-if="isAgent" label="工具">
           <div class="tool-box">
@@ -303,7 +313,7 @@
           </div>
         </el-form-item>
 
-        <div v-if="isAgent" class="section-title">任务执行</div>
+        <div v-if="isAgent" id="cfg-sec-execution" class="section-title">任务执行</div>
         <el-form-item v-if="isAgent" label="任务预算">
           <el-checkbox v-model="form.agentBudgetConfigured">单独配置（关闭 = 跟随部署默认）</el-checkbox>
           <div class="budget-grid" :class="{ 'budget-off': !form.agentBudgetConfigured }">
@@ -360,7 +370,7 @@
           </div>
         </el-form-item>
 
-        <div class="section-title">输出</div>
+        <div id="cfg-sec-output" class="section-title">输出</div>
 
         <el-form-item label="开场白">
           <el-input
@@ -448,12 +458,34 @@ const bundleSnapshot = ref<string[]>([])
 const promptTools = ref<AssistantPromptTool[]>([])
 // ★ 0.14.0 · A3：类型决定可见分区。SIMPLE 不看工具/任务执行；AGENT 的检索参数收进「高级」。
 const isAgent = computed(() => props.assistant?.type === 'AGENT')
-const sectionNames = computed(() =>
+/**
+ * 分区锚点（`#388` 判据 ①）。
+ *
+ * <p>`label` 是界面上看到的标题，`key` 是落到 `.section-title` 上的 id 后缀。★ 只列**这一份表单里真的存在**
+ * 的分区：AGENT 才有「工具」「任务执行」，SIMPLE 少这两段 —— 一个点了不动的锚点，比没有锚点更让人怀疑页面坏了。
+ */
+const sections = computed<{ key: string; label: string }[]>(() =>
   isAgent.value
-    ? ['身份', '角色与提示词', '知识', '工具', '任务执行', '输出']
-    : ['身份', '角色与提示词', '知识', '输出']
+    ? [
+        { key: 'identity', label: '身份' },
+        { key: 'identity-layer', label: '角色与提示词' },
+        { key: 'knowledge', label: '知识' },
+        { key: 'tools', label: '工具' },
+        { key: 'execution', label: '任务执行' },
+        { key: 'output', label: '输出' }
+      ]
+    : [
+        { key: 'identity', label: '身份' },
+        { key: 'identity-layer', label: '角色与提示词' },
+        { key: 'knowledge', label: '知识' },
+        { key: 'output', label: '输出' }
+      ]
 )
-const sectionSummary = computed(() => `${sectionNames.value.length} 个分区：${sectionNames.value.join(' · ')}`)
+
+/** 滚到某个分区标题。★ 抽屉的滚动容器是 `el-drawer__body`，`scrollIntoView` 会自己找过去。 */
+function scrollToSection(key: string) {
+  document.getElementById(`cfg-sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 // AGENT 的检索参数默认收起（设计：它不是 AGENT 的主配置，折叠为可选）；SIMPLE 展开。
 const retrievalOpen = ref(false)
 const toolsDirty = computed(
@@ -977,13 +1009,33 @@ defineExpose({ open })
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-ink);
+  /* 锚点跳过来时，别让标题贴到抽屉顶边（`#388` 判据 ①） */
+  scroll-margin-top: var(--space-md);
 }
 .section-title:first-of-type {
   margin-top: 0;
 }
-.section-summary {
-  margin-left: var(--space-sm);
-  color: var(--color-faint);
+/* 分区锚点：顶部一排 chip，点一下跳到对应分区（`#388` 判据 ①） */
+.section-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin-right: var(--space-sm);
+}
+.section-link {
+  padding: 1px 8px;
+  border: 1px solid var(--color-rule-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  cursor: pointer;
+}
+.section-link:hover {
+  color: var(--color-ink);
+  border-color: var(--color-rule);
 }
 .prompt-preview {
   width: 100%;
