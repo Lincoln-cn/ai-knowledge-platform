@@ -451,6 +451,8 @@ public class ChatController {
    * <ul>
    *   <li>会话看不见 / 不属于我 ⇒ {@code 404}（{@code 07 §3.3} 纪律 2：不确认存在性）；
    *   <li>没有可用的对话模型 / 空提问 ⇒ {@code 400}；
+   *   <li>★ 同一个会话还在生成上一条回答（{@code #375}）⇒ {@code 409} —— 与 {@code 08 §4.1} 的码值同义， 不能落进 {@code
+   *       default}：{@code 400} 说的是"你的请求有问题"，而这里请求完全合法， 只是**此刻**不允许（用户该做的是等或点停止，不是改参数）。
    *   <li>认证链出问题（取不出 {@code sub}）⇒ {@code 401}。
    * </ul>
    *
@@ -463,6 +465,7 @@ public class ChatController {
           case NOT_FOUND -> HttpStatus.NOT_FOUND;
           case UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
           case FORBIDDEN -> HttpStatus.FORBIDDEN;
+          case CONFLICT -> HttpStatus.CONFLICT;
           // ★ 公开面四态码（40401–40404）：它们的数值不与 HTTP 状态重合（40001–59999），全局处理器
           //   会落进 default 给 400 —— 而这四态与 NOT_FOUND 是同一族"这条链接打不开"。
           //   ★ 判据取包络里的 code，不取 HTTP 状态（前端 utils/public-gate.ts 就是这么分支的）。

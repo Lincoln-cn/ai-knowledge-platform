@@ -38,7 +38,16 @@ class UpstreamStreamingChatAdapterUsageTest {
               return true;
             })
         .when(chat)
-        .streamChat(any(UUID.class), anyList(), anyBoolean(), any(Duration.class), any(), any());
+        .streamChat(
+            any(UUID.class),
+            anyList(),
+            anyBoolean(),
+            any(Duration.class),
+            any(),
+            any(),
+            // ★ `#374`：适配器现在多带一个"把取消动作交回去"的出口，stub 必须跟着 7 参走 ——
+            //   否则它钉不住任何东西（stub 不命中时 onChunk 一次都不会被调用，断言会以"空 list"失败）。
+            any());
 
     UpstreamStreamingChatAdapter adapter = new UpstreamStreamingChatAdapter(chat);
     RecordingCallback callback = new RecordingCallback();

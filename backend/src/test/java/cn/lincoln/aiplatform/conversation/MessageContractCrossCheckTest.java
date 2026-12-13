@@ -295,6 +295,10 @@ class MessageContractCrossCheckTest {
    * 那时整条会话都已判定要销毁，没有"状态"可言，也就无从绕开状态机。它只接受一个 {@code conversationId}、 不接受任何状态条件，形状上就做不了"改状态"这件事。
    *
    * <p>★ 如果将来有人想给它加重载（比如按状态删、按时间删），先回来读这段：那才是这条断言真正要挡的东西。
+   *
+   * <p>★★ 2026-12-13（{@code #375}）：加 {@code hasGeneratingAssistant} —— 重复提交要能被提前挡下 （正在生成时再发一条 =
+   * 两条助手消息抢同一个会话）。它是 {@code default} 方法、只**读**一遍 {@code
+   * listByConversation}，不写任何状态，所以也不是"绕开状态机"的写入口。
    */
   @Test
   void repositoryPortKeepsASingleWritePath() {
@@ -311,6 +315,8 @@ class MessageContractCrossCheckTest {
             "windowAround",
             // ★ #299：会话彻底删除用（见上方 javadoc 里为什么它不算"绕开状态机"）
             "countByConversation",
-            "deleteByConversation");
+            "deleteByConversation",
+            // ★ #375：只读判断"这条会话已有正在生成的助手消息"，不写状态
+            "hasGeneratingAssistant");
   }
 }

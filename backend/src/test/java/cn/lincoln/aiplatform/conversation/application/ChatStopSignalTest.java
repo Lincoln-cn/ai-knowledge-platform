@@ -200,4 +200,53 @@ class ChatStopSignalTest {
     assertThat(signal.agree(messageId)).as("★ 新一轮必须能被停（上一轮的'终态已取下'不许漏过来）").isTrue();
     assertThat(signal.settle(messageId)).isTrue();
   }
+
+  // ────────────── `#374`：停止必须能断开上游，而不只是"下一页读到它" ──────────────
+  //
+  // ★ 三条一起才说明"顺序无关且不跨轮"：
+  //   ① 上游先连上、用户后点停止  → 点下去那一刻就断开（这条是主要的用户路径）
+  //   ② 用户先点停止、上游后连上  → 连上那一刻立刻断开（否则"先停后连"就永远断不掉）
+  //   ③ 两轮之间                 → 上一轮没执行的动作不许在下一轮生效
+
+  @Test
+  void cancelRegisteredBeforeTheStopRunsAtTheMomentOfTheStop() {
+    UUID messageId = UUID.randomUUID();
+    java.util.concurrent.atomic.AtomicInteger fired =
+        new java.util.concurrent.atomic.AtomicInteger();
+
+    signal.attachCancel(messageId, fired::incrementAndGet);
+    assertThat(fired.get()).as("★ 还没人点停止 ⇒ 不许提前断开上游").isZero();
+
+    signal.request(messageId);
+    assertThat(fired.get()).as("★★ 点停止那一刻必须断开上游（不依赖下一帧到达）").isEqualTo(1);
+
+    // ★ 幂等：同一轮的重复请求不许把关闭动作再执行一遍
+    signal.request(messageId);
+    assertThat(fired.get()).as("★ 关闭动作只执行一次").isEqualTo(1);
+  }
+
+  @Test
+  void cancelRegisteredAfterTheStopRunsImmediately() {
+    UUID messageId = UUID.randomUUID();
+    java.util.concurrent.atomic.AtomicInteger fired =
+        new java.util.concurrent.atomic.AtomicInteger();
+
+    signal.request(messageId);
+    signal.attachCancel(messageId, fired::incrementAndGet);
+
+    assertThat(fired.get()).as("★★ 先点停止、上游后连上 ⇒ 连上就必须立刻关（否则这一路永远断不开）").isEqualTo(1);
+  }
+
+  @Test
+  void beginDropsAPendingCancelFromThePreviousRun() {
+    UUID messageId = UUID.randomUUID();
+    java.util.concurrent.atomic.AtomicInteger fired =
+        new java.util.concurrent.atomic.AtomicInteger();
+
+    signal.attachCancel(messageId, fired::incrementAndGet);
+    signal.begin(messageId);
+    signal.request(messageId);
+
+    assertThat(fired.get()).as("★ 上一轮注册的关闭动作不许跨轮生效（那一路上游已经不在了）").isZero();
+  }
 }

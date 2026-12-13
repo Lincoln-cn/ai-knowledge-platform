@@ -37,6 +37,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class ChatStopSignal {
 
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(ChatStopSignal.class);
+
   private final Set<UUID> requested = ConcurrentHashMap.newKeySet();
 
   /**
@@ -81,6 +84,32 @@ public class ChatStopSignal {
   private final Object gate = new Object();
 
   /**
+   * ★★ {@code #374}：这一轮注册进来的「立刻断开上游」动作（最多一个）。
+   *
+   * <h3>它补的是哪一条缺口</h3>
+   *
+   * <p>停止在今天只在一个地方生效：{@code ChatService.Run#onChunk} 里逐帧检查信号并抛 {@code
+   * StopUpstream}。上游<strong>不吐字</strong>的时候（模型在长思考、或上游卡住）， 那个检查点<strong>一次都不会被调用</strong> ⇒
+   * 用户点了停止，界面已经切到「已停止」， 而服务端仍在 {@code reader.readLine()} 上阻塞 —— 上游继续计费，且这个事实不会报任何错。
+   *
+   * <p>⇒ 把"断开上游"这件事做成<strong>可以远程触发</strong>的：流式适配器读到响应体之后， 把"关闭那个 `InputStream`"的动作注册到这里；{@link
+   * #request}/{@link #agree} 一置上信号， 就立刻执行它（关闭后 {@code readLine} 抛 IOException ⇒ 这一路按失败收尾， 而终态仍由
+   * {@link #settle} 判成 {@code STOPPED}）。
+   *
+   * <h3>★ 与 {@link #begin} 的关系（顺序无关，两端都不丢）</h3>
+   *
+   * <ul>
+   *   <li>先 {@link #attachCancel} 后请求 ⇒ {@code request}/{@code agree} 里取出来执行；
+   *   <li>先请求后 {@link #attachCancel} ⇒ attach 时发现已经有信号 ⇒ 当场执行；
+   *   <li>一轮开始（{@link #begin}）⇒ 清掉上一轮没执行完的动作（不许跨轮生效）。
+   * </ul>
+   *
+   * <p>★ 仍然只覆盖"响应体已经拿到"这一段。{@code HttpClient.send} 还在等响应头时 （上游迟迟不吐第一帧的极端情形）没有可关的流 —— 那一段由 {@code
+   * timeout} 兜着， 见 {@code #374} 的评论（如实记成已知不足，不假装已经覆盖）。
+   */
+  private final java.util.Map<UUID, Runnable> cancels = new ConcurrentHashMap<>();
+
+  /**
    * ★★ <strong>一轮生成开始：清掉这条消息 id 上的残留</strong>（{@code #143} 后半，2026-10-16）。
    *
    * <h3>它把哪一条"侥幸"变成机制</h3>
@@ -103,6 +132,8 @@ public class ChatStopSignal {
         decided.remove(assistantMessageId);
         // ★ 上一轮的"终态已取下"也必须清掉（#242）：同一 id 重新生成时，它又是一轮全新的、可以被停的生成。
         settledTerminal.remove(assistantMessageId);
+        // ★ `#374`：上一轮没来得及执行（或已经执行过）的"断开上游"动作不许跨轮生效。
+        cancels.remove(assistantMessageId);
       }
     }
   }
@@ -127,6 +158,7 @@ public class ChatStopSignal {
     if (assistantMessageId == null) {
       return false;
     }
+    Runnable cancel;
     synchronized (gate) {
       // ★★ ⓪ 终态已经取下 ⇒ 一律拒收（`#242`）：这时候答应下来也改不动终态了。
       //   宁可回 accepted=false（"这一轮已经收尾了"），也不能回 true 再被生成线程的 COMPLETE 覆盖 ——
@@ -150,8 +182,13 @@ public class ChatStopSignal {
       }
       requested.remove(assistantMessageId);
       decided.add(assistantMessageId);
-      return true;
+      // ★ `#374`：认领成功 ⇒ 也立刻断开上游（`request` 已经执行过的这里取不到东西，幂等）。
+      cancel = cancels.remove(assistantMessageId);
     }
+    if (cancel != null) {
+      fireCancel(cancel, assistantMessageId);
+    }
+    return true;
   }
 
   /**
@@ -191,8 +228,54 @@ public class ChatStopSignal {
    * @param assistantMessageId 助手消息 id
    */
   public void request(UUID assistantMessageId) {
-    if (assistantMessageId != null) {
+    if (assistantMessageId == null) {
+      return;
+    }
+    Runnable cancel;
+    synchronized (gate) {
       requested.add(assistantMessageId);
+      // ★ `#374`：已经注册过"断开上游"动作的，信号一置上就立刻执行（锁外执行）。
+      cancel = cancels.remove(assistantMessageId);
+    }
+    if (cancel != null) {
+      fireCancel(cancel, assistantMessageId);
+    }
+  }
+
+  /**
+   * ★★ {@code #374}：把"立刻断开上游"的动作交给停止信号 —— <strong>顺序无关</strong>。
+   *
+   * <p>流式适配器读到响应体之后调用一次；若此时停止请求<strong>已经</strong>到了，这里会 当场执行（否则用户先点停止、上游后连上，就没人去关了）。
+   *
+   * <p>★ 只允许一个动作：一轮对话只有一路上游流，多注册说明调用方写错了， 直接覆盖（不报错 —— 停止链路不该因为这件事失败）。
+   *
+   * @param assistantMessageId 助手消息 id（{@code null} ⇒ 无操作）
+   * @param cancel 关闭上游流的动作（非 null）
+   */
+  public void attachCancel(UUID assistantMessageId, Runnable cancel) {
+    if (assistantMessageId == null || cancel == null) {
+      return;
+    }
+    boolean alreadyRequested;
+    synchronized (gate) {
+      alreadyRequested =
+          requested.contains(assistantMessageId) || decided.contains(assistantMessageId);
+      if (!alreadyRequested) {
+        cancels.put(assistantMessageId, cancel);
+      }
+    }
+    if (alreadyRequested) {
+      fireCancel(cancel, assistantMessageId);
+    }
+  }
+
+  /** ★ 执行"断开上游"，失败只记一笔 —— 它不能让停止本身失败（终态由 {@link #settle} 说了算）。 */
+  private void fireCancel(Runnable cancel, UUID assistantMessageId) {
+    try {
+      cancel.run();
+    } catch (RuntimeException e) {
+      // ★ 只打异常类名，不打消息（消息里可能带上游响应片段，与 `#345` 判据 3 同族）。
+      log.warn("停止时断开上游失败（消息 {}）：{}", assistantMessageId, e.getClass().getSimpleName());
     }
   }
 

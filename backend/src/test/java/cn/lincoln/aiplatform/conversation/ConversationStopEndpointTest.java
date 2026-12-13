@@ -425,6 +425,45 @@ class ConversationStopEndpointTest {
 
   // ────────────────────────── 假模型 ──────────────────────────
 
+  // ────────────────────────── ⑤ 同会话并发闸门（#375）──────────────────────────
+
+  /**
+   * ★★ 同一个会话在生成中途再提一个问题 ⇒ <strong>409</strong>，且库里一条消息都不许多。
+   *
+   * <p>★★ 为什么这条必须存在（而不是"前端已经拦住回车了"）：前端只能拦住<strong>这个标签页</strong>。 两个窗口、两台设备同时提问时，两条 {@code
+   * GENERATING} 并存 —— 停止 / 收尾只能收掉其中一条， 另一条会一直转圈，直到 10 分钟的陈旧收敛（{@code
+   * StaleGeneratingReconciler}）把它判成 {@code FAILED}。用户看到的是"我的回答自己变成了失败"，而日志里两边都没报错。
+   *
+   * <p>★ 造法刻意用"直接塞一条 {@code GENERATING} 助手消息"而不是真跑一轮：这条用例要读的是
+   * <strong>闸门本身</strong>（有没有拦），不是"两条流并发时谁赢"（那是竞态，判不稳）。
+   *
+   * <p>★ 断言的四面：① HTTP 409；② 包络 {@code code=409}（{@code 08 §4.1} 同值）； ③
+   * 原因说的是"还在生成上一条回答"而不是泛泛的"状态冲突"；④ ★ 消息总数不变 ——
+   * 这是最要紧的一面：闸门必须拦在<strong>用户消息落库之前</strong>，否则用户看到一句"还在生成"， 而他的问题已经进库了，刷新后凭空多出一条没人回答的提问。
+   */
+  @Test
+  void aSecondQuestionInTheSameConversationIsRejectedWhileGenerating() throws Exception {
+    seedChatModel();
+    UUID conversationId = seedConversation(ADMIN_ID, "并发闸门夹具会话");
+    seedGeneratingMessage(conversationId);
+    String token = login();
+    long before = messageCount(conversationId);
+
+    HttpResponse<String> response = postChat(token, conversationId, "再问一句");
+
+    assertThat(response.statusCode()).as("★★ 判据：生成中途再问 ⇒ 409（不是静默排队、也不是 500）").isEqualTo(409);
+    assertThat(response.body())
+        .as("★ 包络里的码与 HTTP 码同值（08 §4.1）")
+        .contains("\"code\":409")
+        .as("★ 原因要说清是哪件事挡住了他，而不是一句「请求与资源当前状态冲突」")
+        .contains("还在生成上一条回答");
+    assertThat(messageCount(conversationId))
+        .as("★★ 拦早一步：用户消息一个字都不许落库（否则刷新后凭空多出一条没人回答的提问）")
+        .isEqualTo(before);
+  }
+
+  // ────────────────────────── 假模型 ──────────────────────────
+
   /** 逐块吐字、块间停顿的假模型（吐 {@link #LONG_ANSWER} 的全部）。 */
   private static ChatStreamPort slowStreaming(long chunkDelayMs, int chunkChars) {
     return (modelId, prompt, timeout, callback) -> {
@@ -561,26 +600,44 @@ class ConversationStopEndpointTest {
   /** 跑一轮问答并读完全部帧（心跳/开流填充这类注释帧不产生业务帧）。 */
   private List<Frame> chatFrames(String token, UUID conversationId, String question)
       throws Exception {
+    HttpResponse<InputStream> response = sendChat(token, conversationId, question);
+    assertThat(response.statusCode()).as("SSE 端点必须是 200（流开始了，终态在流里）").isEqualTo(200);
+    try (InputStream stream = response.body()) {
+      return readFrames(stream);
+    }
+  }
+
+  /**
+   * 只发一次 chat 请求、不读流（{@code #375} 的 409 用例用 —— 它要读的是<strong>状态码</strong>）。
+   *
+   * <p>★ 为什么不复用 {@link #chatFrames}：那一条会把成功响应当 SSE 读完并断言 200， 而闸门用例期望的正好相反（非 200、非流）。
+   */
+  private HttpResponse<String> postChat(String token, UUID conversationId, String question)
+      throws Exception {
+    HttpRequest request = chatRequest(token, conversationId, question);
+    return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+  }
+
+  private HttpResponse<InputStream> sendChat(String token, UUID conversationId, String question)
+      throws Exception {
+    return http.send(
+        chatRequest(token, conversationId, question), HttpResponse.BodyHandlers.ofInputStream());
+  }
+
+  private HttpRequest chatRequest(String token, UUID conversationId, String question) {
     String body =
         "{\"conversationId\":\""
             + conversationId
             + "\",\"question\":\""
             + question
             + "\",\"attachmentIds\":[],\"thinking\":false}";
-    HttpRequest request =
-        HttpRequest.newBuilder(URI.create(base() + "/api/v1/conversations/chat"))
-            .timeout(Duration.ofSeconds(30))
-            .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .header("Authorization", "Bearer " + token)
-            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-            .build();
-    HttpResponse<InputStream> response =
-        http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-    assertThat(response.statusCode()).as("SSE 端点必须是 200（流开始了，终态在流里）").isEqualTo(200);
-    try (InputStream stream = response.body()) {
-      return readFrames(stream);
-    }
+    return HttpRequest.newBuilder(URI.create(base() + "/api/v1/conversations/chat"))
+        .timeout(Duration.ofSeconds(30))
+        .header("Content-Type", "application/json")
+        .header("Accept", "text/event-stream")
+        .header("Authorization", "Bearer " + token)
+        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+        .build();
   }
 
   /**
@@ -747,5 +804,15 @@ class ConversationStopEndpointTest {
         content,
         status);
     return id;
+  }
+
+  /** 一个会话里现有多少条消息（{@code #375}：闸门拦住时这个数必须不变）。 */
+  private long messageCount(UUID conversationId) {
+    Long count =
+        jdbc.queryForObject(
+            "select count(*) from cv_message where conversation_id = ?::uuid",
+            Long.class,
+            conversationId);
+    return count == null ? 0 : count;
   }
 }

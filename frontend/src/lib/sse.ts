@@ -143,6 +143,42 @@ function emit(
  */
 const IDLE_TIMEOUT = IDLE_TIMEOUT_MS
 
+/**
+ * 读后端的错误包络（`08 §4.1`：`{ code, message, hint }`）。
+ *
+ * ★★ 为什么必须读它（`#391`）：这条链路上原先一律显示「服务端返回 403」+
+ *   「请稍后重试；若持续失败请联系管理员」，而 403（这个账号没有对话权限）与
+ *   409（上一轮还在生成）**都不会因为重试而变好**。把"你该找管理员开通"说成
+ *   "稍后重试"，用户会一直重试到放弃 —— 而页面上的每个字看起来都很正常。
+ *
+ * ★ 读不出来就返回空对象：包络字段名变过（`message` / `msg`），而"读不到"
+ *   绝不能变成一条 `TypeError` 出现在用户面前（同 `#164` 的纪律）。
+ */
+async function readEnvelope(response: Response): Promise<{ reason?: string; hint?: string }> {
+  try {
+    const text = await response.text()
+    if (!text) return {}
+    const parsed = JSON.parse(text) as { message?: string; msg?: string; hint?: string }
+    return { reason: parsed.message || parsed.msg || undefined, hint: parsed.hint || undefined }
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 非 2xx 的兜底提示：按状态码说**下一步该做什么**，而不是一律"稍后重试"。
+ *
+ * ★ 这几条不是措辞问题：`403` 的下一步是"找管理员"，`409` 的下一步是"等或点停止"，
+ *   它们与"等一会儿再试"是三种不同的动作。
+ */
+function fallbackHintFor(status: number): string {
+  if (status === 403) return '这个账号还没有对话权限，请联系管理员开通'
+  if (status === 409) return '上一个问题还在生成，等它结束或先点「停止」'
+  if (status === 429) return '请求太频繁，稍等片刻再问'
+  if (status >= 500) return '服务暂时不可用；若持续失败请联系管理员'
+  return '请稍后重试；若持续失败请联系管理员'
+}
+
 /** 真实后端的流式实现：fetch + ReadableStream，自带中断 */
 export function chatStreamViaSse(options: ChatStreamOptions): StreamHandle {
   const controller = new AbortController()
@@ -270,7 +306,13 @@ export function chatStreamViaSse(options: ChatStreamOptions): StreamHandle {
           return
         }
       }
-      failTerminal(`服务端返回 ${response.status}`, '请稍后重试；若持续失败请联系管理员')
+      // ★★ 用后端的包络说清"被什么拦住了、下一步做什么"（`#391` / `#375` 的 409）。
+      //   兜底文案也按状态码分（见 fallbackHintFor）—— 403 与 409 都不会因重试而变好。
+      const envelope = await readEnvelope(response)
+      failTerminal(
+        envelope.reason ?? `服务端返回 ${response.status}`,
+        envelope.hint ?? fallbackHintFor(response.status)
+      )
       return
     }
 

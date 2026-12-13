@@ -156,6 +156,29 @@ public interface MessageRepository {
   long countByConversation(UUID conversationId);
 
   /**
+   * 这个会话是不是还有一条<strong>正在生成</strong>的助手消息（{@code #375} 同会话并发闸门）。
+   *
+   * <p>★★ 这是<strong>读闸门</strong>，不是状态迁移 —— 它只回答"现在能不能再开一轮"，不改任何消息的状态。 上面那段"不许有库层写方法"的纪律不受影响：被禁的是用
+   * SQL 做 {@code GENERATING → GENERATED} 这类判定（"挡住的非法转移"与"静默无操作"在返回值上长得一模一样），而这里问的是"有没有"。
+   *
+   * <p>★★ 为什么这个判据必须有（而不是"前端拦住就行"）：两条 {@code GENERATING} 并存时， 停止 / 收尾只能收掉其中一条 ⇒ 另一条会一直转圈，直到 10
+   * 分钟的陈旧收敛把它变成 {@code FAILED}。用户看到的是"我的回答自己变成了失败"。
+   *
+   * <p>★ 默认实现走 {@link #listByConversation} 在内存里判：领域层不为测试假件强加查询形状。 真栈实现覆写成一条 count（见 {@code
+   * MessageRepositoryAdapter}）—— 否则长会话会把几百条 正文读出来，只为看一眼状态。
+   *
+   * @param conversationId 会话 id；{@code null} 视为"没有"（调用方还没落到具体会话上）
+   * @return 有一条正在生成的助手消息 ⇒ true
+   */
+  default boolean hasGeneratingAssistant(UUID conversationId) {
+    if (conversationId == null) {
+      return false;
+    }
+    return listByConversation(conversationId).stream()
+        .anyMatch(m -> m.status() == MessageStatus.GENERATING && m.role() == MessageRole.ASSISTANT);
+  }
+
+  /**
    * 一页消息 + 该会话的总条数。
    *
    * <p>★ 两个分量一起返回是刻意的：分两次问会出现"这中间又落了一条消息"的窗口 ⇒ {@code total} 与页内容不同口径，而那是没人会怀疑的读数。

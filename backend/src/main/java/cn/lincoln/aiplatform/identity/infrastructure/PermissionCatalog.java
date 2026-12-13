@@ -72,6 +72,8 @@ public class PermissionCatalog {
           new Item(Permissions.CONVERSATION_SETTINGS, "配置通用问答", "对话"),
           new Item(Permissions.KNOWLEDGE_VIEW, "查看知识库", "知识"),
           new Item(Permissions.KNOWLEDGE_CREATE, "创建知识库", "知识"),
+          // ★ 个人库（#391）与「创建知识库」分开：前者是"我的"，后者是"所有人的"。
+          new Item(Permissions.KNOWLEDGE_CREATE_PERSONAL, "创建个人知识库", "知识"),
           new Item(Permissions.KNOWLEDGE_MANAGE, "编辑/删除知识库", "知识"),
           new Item(Permissions.DOCUMENT_UPLOAD, "上传与加工文档", "知识"),
           new Item(Permissions.SEGMENT_EDIT, "治理分段", "知识"),

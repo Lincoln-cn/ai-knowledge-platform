@@ -268,6 +268,26 @@ public class ChatTurnWriter implements ChatTurnStore {
     //   否则「会话 A + appId B」会用 B 的模型/知识库写进 A 的会话（#190）。
     AppBindingPort.AppBinding requestedApp = appId == null ? null : requireVisibleApp(appId);
     Conversation conversation = resolveOrCreate(conversationId, requestedApp, question, userId);
+
+    /*
+     * ★★ 同一个会话同时只允许一轮生成（`#375`）。
+     *
+     * 位置是刻意的：必须在**任何落库之前**（下面两句 `messages.save` 之前）抛 —— 否则会留下
+     * 一条"没有回答的提问"，而用户只看到一句 409，并不知道那句话其实已经进库了。
+     *
+     * ★ 为什么前端拦住不够（Composer 里已经有提示了）：前端只能拦住"这个标签页"。
+     *   两个浏览器窗口、两个设备、或者一个页面在另一个设备上还开着，都会各发一条 ——
+     *   而两条 `GENERATING` 并存时，停止 / 收尾只能收掉其中一条，另一条会一直转圈，
+     *   直到 10 分钟的陈旧收敛把它判成 `FAILED`。用户看到的是"我的回答自己变成了失败"，
+     *   而日志里两边都没报错 —— 这正是本项目反复出现的 silent-failure 形状。
+     *
+     * ★ 只判 `conversationId != null`（已有会话）：新建会话时 `resolveOrCreate` 刚建出来的
+     *   会话里不可能有 `GENERATING`，而公开分享面每轮都是新会话，也不该被这条拦住。
+     */
+    if (conversationId != null && messages.hasGeneratingAssistant(conversation.id())) {
+      throw new BusinessException(ErrorCode.CONFLICT, "这个会话还在生成上一条回答", "等它结束，或先点「停止」再提问");
+    }
+
     AppBindingPort.AppBinding app =
         conversation.assistantId() == null ? null : requireVisibleApp(conversation.assistantId());
 

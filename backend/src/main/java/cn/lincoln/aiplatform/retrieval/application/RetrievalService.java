@@ -795,7 +795,11 @@ public class RetrievalService implements SegmentRetrievalPort {
     // ★ 一次请求只读一次快照：三处判断必须看到同一份值，否则配置页正好在这中间保存，
     //   就会出现"按新窗口重排、按旧 listwise 收尾"这种缝里的状态。
     RetrievalEngineSettings engine = effective();
-    if (engine.rerankEnabled() && finalIds.size() > 1) {
+    // ★★ 纯向量模式不重排（#404）：这个模式的用途就是"看原始向量排序"。重排会改变顺序却不改
+    //     items[].score，于是 rank 与 score 自相矛盾 —— 用户据此判断"向量召回好不好"会得到反向结论。
+    //     要重排请用 HYBRID（默认）。
+    boolean pureVector = request.modeOrDefault() == RetrievalMode.VECTOR;
+    if (engine.rerankEnabled() && !pureVector && finalIds.size() > 1) {
       long rerankStartedAt = System.nanoTime();
       finalIds = rerankPort.rerank(request.question(), finalIds, rerankTexts, engine.rerankTopK());
       timer.add("重排", elapsedMs(rerankStartedAt));
@@ -808,7 +812,7 @@ public class RetrievalService implements SegmentRetrievalPort {
     //       null 表示"这次请求没指定"，交给全局。
     Boolean listwiseWanted = request.rerankListwise();
     boolean listwiseOn = listwiseWanted != null ? listwiseWanted : engine.listwiseEnabled();
-    if (listwiseOn && finalIds.size() > 1) {
+    if (listwiseOn && !pureVector && finalIds.size() > 1) {
       long listwiseStartedAt = System.nanoTime();
       finalIds =
           listwiseRerankPort.rerank(
@@ -948,7 +952,9 @@ public class RetrievalService implements SegmentRetrievalPort {
     return new Spec(
         request.mode(),
         request.threshold(),
-        request.topN(),
+        // ★ #344：诊断口径（diagnosticTopN）优先，否则展示口径的 topN ——
+        //   合并只发生在 HitTestQuery 的访问器里一处，这里不再判第二次。
+        request.diagnosticTopNOrDefault(),
         request.noRefStrategy(),
         request.kbIds(),
         request.question(),
@@ -1035,6 +1041,15 @@ public class RetrievalService implements SegmentRetrievalPort {
     }
     if (topN > HitTestQuery.MAX_TOP_N) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, "TopN 应在 1～20 之间");
+    }
+    // ★ #344：诊断口径单开一格。它**不是**把展示上限抬高 —— 展示仍 1–20，
+    //   想看到答案段排在第 23 位还是根本没召回，用 diagnosticTopN。
+    Integer diagnosticTopN = request.diagnosticTopN();
+    if (diagnosticTopN != null
+        && (diagnosticTopN < 1 || diagnosticTopN > HitTestQuery.MAX_DIAGNOSTIC_TOP_N)) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST,
+          "diagnosticTopN 应在 1～" + HitTestQuery.MAX_DIAGNOSTIC_TOP_N + " 之间");
     }
     // ★ 越界一律 400 而不是静默夹到边界：界面上滑块到不了的值，只可能来自直接调接口 ——
     //   "收下但按别的值跑"会让调参的人以为参数生效了

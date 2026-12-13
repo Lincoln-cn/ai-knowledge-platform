@@ -8,6 +8,14 @@
 export const PERM = {
   knowledgeView: 'knowledge:view',
   knowledgeCreate: 'knowledge:create',
+  /**
+   * 建「我的个人知识库」（#391）。
+   *
+   * ★ 与 `knowledgeCreate` 分开：后者是建**共享库**（所有人可见的池子），
+   * 个人库只在本人对话的隐式档可见（`07 §十` 三域口径）。
+   * 复用同一个点 ⇒ 「普通用户建 SHARED 库必须 403」这条判据失效。
+   */
+  knowledgeCreatePersonal: 'knowledge:create-personal',
   knowledgeManage: 'knowledge:manage',
   documentUpload: 'knowledge:document:upload',
   segmentEdit: 'knowledge:segment:edit',

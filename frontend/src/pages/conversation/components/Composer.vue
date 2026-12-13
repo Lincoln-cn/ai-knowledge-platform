@@ -255,7 +255,30 @@ function removeAtt(id: string) {
 
 function submit() {
   const value = text.value.trim()
-  if (!value || props.generating || hasBlockingAtt.value) return
+  if (!value) return
+  /*
+   * ★★ 生成中按回车要说出来（`#375`）。
+   *
+   * 原先这里是一行 `if (... || props.generating || ...) return` —— 用户按了回车，
+   * **什么都不会发生**：他看不到"被拦了"，只看到自己那句话没发出去。于是他会
+   * ① 再按一次（还是没反应）② 以为键盘坏了 ③ 或者关掉页面重进，而上一轮的生成
+   * 还在服务端跑（`#374` 的另一半）。静默 return 是本项目反复出现的头号病。
+   *
+   * ★ 为什么不用"按钮置灰"代替：生成中右下角那个位置是**「停止」按钮**，不是灰掉的
+   *   「发送」—— 用户看到的是一个可点的停止，不会想到"回车被禁了"。
+   */
+  if (props.generating) {
+    ElMessage.warning({
+      message: '上一条回答还在生成，等它结束或先点「停止」再提问',
+      grouping: true
+    })
+    return
+  }
+  // ★ 附件异常也要说：原先同样被并进上面那个静默 return
+  if (hasBlockingAtt.value) {
+    ElMessage.warning({ message: '有附件还在上传或上传失败，请等它完成或移除后再发送', grouping: true })
+    return
+  }
   // 只发已就绪的真实附件；失败/上传中的已在按钮上拦住，这里再兜一层
   const ready = attachments.value.filter((a) => a.status === 'ready')
   if (attachments.value.some((a) => a.status === 'failed')) {

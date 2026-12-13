@@ -395,6 +395,10 @@ jobs:
                    #   宽屏上永远过 —— 所以它非要有，且必须真的切视口。
                    check_kb_wizard_layout)
           failed=()
+          # ★ 增量日志窗口的起点（`#372`）：后端日志路径 + "上次读到第几行"。
+          #   文件不存在时 `wc -l` 会失败，所以用 `|| echo 0` 兜成 0（第一条闸门就从第 1 行开始读）。
+          AIP_BACKEND_LOG=backend/logs/ai-platform.log
+          log_seen=$( [ -f "$AIP_BACKEND_LOG" ] && wc -l < "$AIP_BACKEND_LOG" || echo 0 )
           for g in "${gates[@]}"; do
             echo "::group::${g}.py"
             # ★ 每条闸门前把桩的 fail_rate 复位 —— `check_failure_visible_e2e` 会把 fail_rate 设成 1.0
@@ -404,12 +408,37 @@ jobs:
             #   「向量模型 … 的分组检索失败，跳过该组：向量化失败：上游返回 HTTP 500：
             #    {"error": {"message": "桩服务按 fail_rate 注入的故障"}}」——
             #   即**上一次闸门注入的故障泄漏到了下一次**。★ 判据：共享一个桩的闸门，状态必须在入口显式归零。
-            curl -s -X POST -d '{"fail_rate": 0.0}' "${AIP_STUB_URL}/__stub/config" > /dev/null || true
+            #
+            #   ★★ `delay_ms` 一起归零（`#372` 的处置 2）：`check_s1` 会注入 `delay_ms=300`，
+            #   它的注记写着「三批 ⇒ 约 0.9s 窗口」，而**它只负责复位**（`check_s1:505`）——
+            #   一旦那个复位没跑到（脚本中途崩），后面的闸门就在一个"上游慢 300ms"的世界里跑。
+            #   `#372` 里 S3 第 1 轮 500 的一个**待证**共同前提就是它，而当时的日志窗口不足以下结论。
+            #   ⇒ 不指望每个脚本自己复位，入口一次归零（★ 只归零 `delay_ms`，**不碰**
+            #   `chunk_delay_ms`：后者默认 40ms 是流式可读性的基线，归零会改变别的闸门要验的中间态）。
+            curl -s -X POST -d '{"fail_rate": 0.0, "delay_ms": 0}' "${AIP_STUB_URL}/__stub/config" > /dev/null || true
             if python "${g}.py"; then
               echo "✓ ${g}.py 通过"
             else
               echo "::error::${g}.py 失败"
               failed+=("${g}.py")
+              # ★★ 增量日志窗口（`#372` 的处置 1）：失败是**这一条闸门**造成的，而 `tail -n 400`
+              #   在 job 结束时再捞，那 400 行早已被后面几条闸门的输出挤走（实测：S3 的 500 在
+              #   13:10:16，而日志尾部起于 13:15:16 ⇒ 一条栈都没有）。这里在**失败的那一刻**把
+              #   "自上次记录以来的新增行"打出来 —— 窗口跟着闸门走，而不是跟着"job 结束时还剩多少"。
+              if [ -f "$AIP_BACKEND_LOG" ]; then
+                now_lines=$(wc -l < "$AIP_BACKEND_LOG")
+                if [ "${now_lines:-0}" -gt "${log_seen:-0}" ]; then
+                  echo "::group::后端日志增量（行 $((log_seen + 1))–$now_lines，对应 ${g}.py）"
+                  sed -n "$((log_seen + 1)),${now_lines}p" "$AIP_BACKEND_LOG"
+                  echo "::endgroup::"
+                else
+                  echo "（${g}.py 期间后端日志没有新增行）"
+                fi
+              fi
+            fi
+            # ★ 无论成败都推进窗口：否则"成功闸门"的日志会堆到下一次失败里（归因错位）
+            if [ -f "$AIP_BACKEND_LOG" ]; then
+              log_seen=$(wc -l < "$AIP_BACKEND_LOG")
             fi
             echo "::endgroup::"
           done

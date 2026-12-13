@@ -88,7 +88,9 @@ class PermissionCatalogTest {
     //   12 → 13 是权限点**真实增加**的结果，不是把断言放松。
     assertThat(countFor("KB_OPERATOR", null)).isEqualTo(13);
     assertThat(countFor("APP_CONFIG", null)).isEqualTo(8);
-    assertThat(countFor("USER", null)).isEqualTo(4);
+    // ★ 2026-12-13：「建个人知识库」（`knowledge:create-personal`）是普通用户本来就该有的能力
+    //   —— 个人库按定义只属于创建者，共享库里也能直接建 —— 所以它进了 `Permissions.USER`：4 → 5。
+    assertThat(countFor("USER", null)).isEqualTo(5);
     // 未定义的角色代码 ⇒ 空集合（而不是异常，见 Permissions.of 的注释）
     assertThat(Permissions.of("NOT_A_ROLE")).isEmpty();
   }

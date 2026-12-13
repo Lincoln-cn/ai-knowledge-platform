@@ -6,6 +6,8 @@ import type { ClassificationLevel } from '@/api/types'
 export const permissions: PermissionItem[] = [
   { code: PERM.knowledgeView, label: '查看知识库', module: '知识' },
   { code: PERM.knowledgeCreate, label: '创建知识库', module: '知识' },
+  // ★ 个人库（#391）单开一颗点：普通用户能建"我的库"，但建不了共享库。
+  { code: PERM.knowledgeCreatePersonal, label: '创建个人知识库', module: '知识' },
   { code: PERM.knowledgeManage, label: '编辑/删除知识库', module: '知识' },
   { code: PERM.documentUpload, label: '上传与加工文档', module: '知识' },
   { code: PERM.segmentEdit, label: '治理分段', module: '知识' },
@@ -110,6 +112,7 @@ export const roles: Role[] = [
     maxClassification: 'INTERNAL',
     permissions: [
       PERM.knowledgeView,
+      PERM.knowledgeCreatePersonal,
       PERM.assistantView,
       PERM.conversationView,
       PERM.conversationShare

@@ -19,14 +19,18 @@ class UpstreamStreamingChatAdapterTest {
   void forwardsThinkingFlagToTheModelAdapter() {
     ChatModelAdapter chat = mock(ChatModelAdapter.class);
     UUID modelId = UUID.randomUUID();
-    when(chat.streamChat(eq(modelId), anyList(), eq(true), any(), any(), any())).thenReturn(true);
+    // ★ `#374`：适配器多带了一个"把取消动作交回去"的出口 —— stub 与 verify 都必须跟着 7 参走，
+    //   否则它们匹配不到任何一次真实调用（stub 不命中时方法返回默认 false，断言会以"没有 onEnd"失败）。
+    when(chat.streamChat(eq(modelId), anyList(), eq(true), any(), any(), any(), any()))
+        .thenReturn(true);
     ChatStreamPort.Callback callback = mock(ChatStreamPort.Callback.class);
 
     new UpstreamStreamingChatAdapter(chat)
         .stream(modelId, "问题", true, Duration.ofSeconds(5), callback);
 
     verify(chat)
-        .streamChat(eq(modelId), anyList(), eq(true), eq(Duration.ofSeconds(5)), any(), any());
+        .streamChat(
+            eq(modelId), anyList(), eq(true), eq(Duration.ofSeconds(5)), any(), any(), any());
     verify(callback).onEnd(ChatStreamPort.End.COMPLETE, null);
   }
 }

@@ -1,6 +1,8 @@
 package cn.lincoln.aiplatform.conversation.infrastructure;
 
 import cn.lincoln.aiplatform.conversation.domain.Message;
+import cn.lincoln.aiplatform.conversation.domain.MessageRole;
+import cn.lincoln.aiplatform.conversation.domain.MessageStatus;
 import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
@@ -61,4 +63,16 @@ public interface JpaMessageRepository extends JpaRepository<Message, UUID> {
 
   /** 数一个会话的消息条数（`#299` dry-run 读数）。 */
   long countByConversationId(UUID conversationId);
+
+  /**
+   * 这个会话里"正在生成的助手消息"有几条（{@code #375} 同会话并发闸门）。
+   *
+   * <p>★ 为什么用 {@code count} 而不是 {@code exists}：Spring Data 的派生 {@code existsBy…} 在
+   * 某些版本上会退化成"查全量再判空"，而这里刻意要一条聚合 SQL。{@code > 0} 由调用方判。
+   *
+   * <p>★ 命中 {@code idx_msg_conv (conversation_id, created_at)} 的前缀列：会话内条数不多，
+   * 但这条只按会话读、不读正文，代价与会话长度无关地小。
+   */
+  long countByConversationIdAndStatusAndRole(
+      UUID conversationId, MessageStatus status, MessageRole role);
 }
