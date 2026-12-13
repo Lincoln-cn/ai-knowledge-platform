@@ -1,6 +1,6 @@
 # backend · 后端服务
 
-与 `frontend/` 一起构成平台的前后端两侧。**当前版本：`0.4.5`（M4a 端点齐全 · M4b 判据⑤已接非流式）** ——
+与 `frontend/` 一起构成平台的前后端两侧。**当前版本：`1.0.0`（首个正式版，五条 CI 全绿）** ——
 "这一版能做什么"与验证记录（含本版踩到的坑）见根目录 [`CHANGELOG.md`](../CHANGELOG.md)；
 改代码前的环境、闸门与"加一个模块"步骤见 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 
@@ -30,7 +30,7 @@
 
 - `platform` 是**共享内核**（不属于任何业务域），`vectorindex` 是**基础设施模块**（无对外端点，
   `ingestion` 与 `retrieval` 通过它的 `api` 包调用）—— 两者都必须存在，只是不出现在端点清单里。
-- `workflow` 只交付**配置面**（执行引擎在 V1.0），但它是独立业务域，保留。
+- `workflow` 是独立业务域，配置面进 MVP，**执行引擎已在 1.0.0 交付**。
 - `prompts` **不单列模块**：它是 `assistant` 的配置数据。前端为它留了独立契约文件
   （`api/prompts.ts`）不代表后端需要独立模块 —— 写进 `assistant` 的 `api` 包即可。
 
@@ -47,26 +47,26 @@
 | `conversation` | 流式问答、引用、多轮、停止/重生成 | `api/conversations.ts` + `api/stream.ts` |
 | `feedback` | 赞踩、处理闭环（状态流转、指派、沉淀） | `api/feedback.ts` |
 | `analytics` | 用量指标、趋势、质量观测 | `api/analytics.ts` |
-| **`workflow`** | **流程定义存取、发布前校验、版本与回滚、画布内调试、流程记录；V1.0 补执行引擎** | `api/workflow.ts` |
+| **`workflow`** | **流程定义存取、发布前校验、版本与回滚、画布内调试、流程记录；1.0 已补执行引擎（17 类节点 + 挂起恢复）** | `api/workflow.ts` |
 
-**`workflow` 的特别说明**：它与其它模块的交付节奏不同 —— **配置界面已进 MVP，执行引擎仍是 V1.0**。
-理由是"难的是执行引擎，不是配置界面"，而产品需要"简单应用配提示词、复杂应用配流程"两档并存：
+**`workflow` 的交付状态（1.0.0）**：
 
 | | 状态 | 说明 |
 |---|---|---|
-| 流程定义格式 | **已冻结** | `frontend/src/api/workflow.ts`。前端按它存取画布；后端按它实现存储与引擎。**改它 = 破坏性变更** |
-| 配置界面 | **已在 MVP 内** | 画布 + 节点面板 + 存草稿/校验/发布/版本回滚 + 画布内调试 + 流程记录 |
-| 执行引擎 | **V1.0** | 真实按图执行（含条件分支运行时判定）。在它到位前，`Assistant.type = 'workflow'` 的应用只能配置与发布，**不能真正问答** |
+| 流程定义格式 | **已冻结** | `frontend/src/api/workflow.ts`。改它 = 破坏性变更 |
+| 配置界面 | **已交付** | 画布 + 节点面板 + 存草稿/校验/发布/版本回滚 + 画布内调试 + 流程记录 |
+| 执行引擎 | **已交付（1.0.0）** | 真实按图执行，调试/试用与实际会话同一引擎；条件分支运行时判定 |
+| 挂起/恢复 | **已交付（0.19.1/0.19.2）** | 表单/追问节点暂停，提交后从原步骤继续；跳过追问由模型补充 |
 
-节点体系：枚举 17 种，**已实现 7 种**（`start` `base` `ai-chat` `search-dataset` `question` `condition` `reply`），
-其余 10 种（函数库/函数/重排/应用调用/文档提取/图片理解/表单/TTS/STT/图片生成）在契约里**保留枚举并标 `implemented: false`**，
-界面上标注「规划中」且不可拖拽 —— 保留枚举是为了让规划可见，不可拖拽是为了不让界面暗示一个不存在的能力。
-**不要**把这 10 种当成未完成的 bug 去补实现，它们不在 V1.0 的引擎范围内。
+节点体系：枚举 17 种，**17 种全部可执行**（`start` `base` `ai-chat` `search-dataset` `question`
+`condition` `number-condition` `reply` `form` `function` `reranker` `application` `document-extract`
+`image-generate` `image-understand` `text-to-speech` `speech-to-text`）。
+真实执行读数见 `docs/工作流节点测试-0.19.2.md`。
 
-`Assistant.type`（`simple` / `workflow`）**创建时选定、之后不可更改**；改类型等于换了应用，应新建。
+`Assistant.type`（`simple` / `agent` / `workflow`）**创建时选定、之后不可更改**；改类型等于换了应用，应新建。
 
-后续版本再加：`toolkit`（V1.0 工具调用）、`documentgen`（V1.1）、`crawler`（V1.2）。
-`workflow` 已从这份"后续"清单里移出 —— 它的**配置面进 MVP**，但**执行引擎仍在 V1.0**，见下。
+`toolkit`（工具调用/工具包/权限点）与 `security`（PII 掩码、安全闸门）是 1.0 的支撑模块；
+`documentgen`（V1.1）、`crawler`（V1.2）仍不在 1.0 范围。
 
 ## 关键路径与工期
 
