@@ -112,6 +112,7 @@ export const roles: Role[] = [
     maxClassification: 'INTERNAL',
     permissions: [
       PERM.knowledgeView,
+      PERM.knowledgeCreatePersonal,
       PERM.assistantView,
       PERM.conversationView,
       PERM.conversationShare
