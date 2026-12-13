@@ -795,7 +795,11 @@ public class RetrievalService implements SegmentRetrievalPort {
     // ★ 一次请求只读一次快照：三处判断必须看到同一份值，否则配置页正好在这中间保存，
     //   就会出现"按新窗口重排、按旧 listwise 收尾"这种缝里的状态。
     RetrievalEngineSettings engine = effective();
-    if (engine.rerankEnabled() && finalIds.size() > 1) {
+    // ★★ 纯向量模式不重排（#404）：这个模式的用途就是"看原始向量排序"。重排会改变顺序却不改
+    //     items[].score，于是 rank 与 score 自相矛盾 —— 用户据此判断"向量召回好不好"会得到反向结论。
+    //     要重排请用 HYBRID（默认）。
+    boolean pureVector = request.modeOrDefault() == RetrievalMode.VECTOR;
+    if (engine.rerankEnabled() && !pureVector && finalIds.size() > 1) {
       long rerankStartedAt = System.nanoTime();
       finalIds = rerankPort.rerank(request.question(), finalIds, rerankTexts, engine.rerankTopK());
       timer.add("重排", elapsedMs(rerankStartedAt));
@@ -808,7 +812,7 @@ public class RetrievalService implements SegmentRetrievalPort {
     //       null 表示"这次请求没指定"，交给全局。
     Boolean listwiseWanted = request.rerankListwise();
     boolean listwiseOn = listwiseWanted != null ? listwiseWanted : engine.listwiseEnabled();
-    if (listwiseOn && finalIds.size() > 1) {
+    if (listwiseOn && !pureVector && finalIds.size() > 1) {
       long listwiseStartedAt = System.nanoTime();
       finalIds =
           listwiseRerankPort.rerank(
