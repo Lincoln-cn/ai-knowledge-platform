@@ -308,12 +308,18 @@
                 promptTools.length ? '（提示词带入的仍生效）' : ''
               }}。
               工具在一次性容器里执行，结果只回给这一轮，不会写进知识库。
-              Task 子代理是单轮、只读、不调工具；AskUserQuestion 会停下来等用户回答。
+              Task 子代理会带着当前应用的工具做有限多轮（最多 5 次工具调用），但 Task 与
+              AskUserQuestion 不下放给它；AskUserQuestion 会停下来等用户回答。
             </div>
           </div>
         </el-form-item>
 
         <div v-if="isAgent" id="cfg-sec-execution" class="section-title">任务执行</div>
+        <div v-if="isAgent" class="hint micro">
+          配置项与 SIMPLE 相同（身份 / 检索 / 工具命名空间对两者都有效），但<strong>执行形状不同</strong>：
+          AGENT 是「规划 → 多步 → 可暂停」，SIMPLE 是单轮问答。下面这些只对 AGENT 生效 ——
+          切回 SIMPLE 不会清掉它们，只是不参与执行。
+        </div>
         <el-form-item v-if="isAgent" label="任务预算">
           <el-checkbox v-model="form.agentBudgetConfigured">单独配置（关闭 = 跟随部署默认）</el-checkbox>
           <div class="budget-grid" :class="{ 'budget-off': !form.agentBudgetConfigured }">

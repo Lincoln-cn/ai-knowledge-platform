@@ -114,21 +114,6 @@
         "default": []
       },
       {
-        "key": "kbIds",
-        "label": "知识库",
-        "type": "string-list",
-        "panelOnly": true,
-        "required": false,
-        "default": []
-      },
-      {
-        "key": "retrieval",
-        "label": "检索参数",
-        "type": "object",
-        "panelOnly": true,
-        "required": false
-      },
-      {
         "key": "thinkingEnabled",
         "label": "深度思考",
         "type": "boolean",
