@@ -110,9 +110,14 @@ public class KnowledgeBaseController {
 
   // ────────────────────────── 写 ──────────────────────────
 
-  /** 创建我的个人库：只问名字，其余默认。重复调用返回既有那一行。 */
+  /**
+   * 创建我的个人库：只问名字，其余默认。重复调用返回既有那一行。
+   *
+   * <p>★ 门禁是 {@code knowledge:create-personal}（{@code #391}）：普通用户能建自己的库， 但不能借这个点建共享库 —— 后者仍要 {@code
+   * knowledge:create}（见 {@link #create}）。
+   */
   @PostMapping("/personal")
-  @PreAuthorize("hasAuthority('knowledge:create')")
+  @PreAuthorize("hasAuthority('knowledge:create-personal')")
   public ApiResponse<KnowledgeBaseView> createPersonal(
       @Valid @RequestBody PersonalKnowledgeBaseBody body, @AuthenticationPrincipal Jwt jwt) {
     return ApiResponse.ok(

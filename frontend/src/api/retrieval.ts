@@ -52,6 +52,16 @@ export interface RetrievalParams {
    * 合并之后"跟随全局"就没法表达了。优先级：请求 > 应用 > 全局。
    */
   rerankListwise?: boolean | null
+  /**
+   * 诊断口径的取回条数，**合法区间 `[1, 200]`**（`#344`）。
+   *
+   * ★ 它与 `topN` 是**两种语义**，不是"大小两个上限"：`topN` 回答"界面一次显示几条"（仍 1–20），
+   * 这个回答"为了判断是排序问题还是召回问题，我要看多深"。给了它就按它取，展示仍只看 `items.length`。
+   *
+   * ★ 病根：同一个字段承担两种语义时，上限永远被其中一方抱怨 —— 20 让诊断说不清"不在前 20"的 6 条
+   * 是排第 23 位还是根本没召回。
+   */
+  diagnosticTopN?: number
 }
 
 export interface HitItem {

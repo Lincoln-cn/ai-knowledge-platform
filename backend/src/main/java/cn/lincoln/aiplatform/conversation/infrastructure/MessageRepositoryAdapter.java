@@ -2,6 +2,8 @@ package cn.lincoln.aiplatform.conversation.infrastructure;
 
 import cn.lincoln.aiplatform.conversation.domain.Message;
 import cn.lincoln.aiplatform.conversation.domain.MessageRepository;
+import cn.lincoln.aiplatform.conversation.domain.MessageRole;
+import cn.lincoln.aiplatform.conversation.domain.MessageStatus;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -132,5 +134,20 @@ public class MessageRepositoryAdapter implements MessageRepository {
   @Override
   public long countByConversation(UUID conversationId) {
     return conversationId == null ? 0 : jpa.countByConversationId(conversationId);
+  }
+
+  /**
+   * {@code #375}：一条 count 判"这个会话还有没有在生成"。
+   *
+   * <p>★ 覆写 domain 的默认实现（那是"读全量再在内存里判"）：默认实现会把会话里 <strong>每一条正文</strong>都读出来，只为看一眼状态。
+   */
+  @Override
+  public boolean hasGeneratingAssistant(UUID conversationId) {
+    if (conversationId == null) {
+      return false;
+    }
+    return jpa.countByConversationIdAndStatusAndRole(
+            conversationId, MessageStatus.GENERATING, MessageRole.ASSISTANT)
+        > 0;
   }
 }

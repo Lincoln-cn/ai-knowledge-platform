@@ -92,7 +92,7 @@ public class SpreadsheetMarkdownParser {
     try {
       String markdown =
           switch (ext) {
-            case "xlsx", "xls" -> fromWorkbook(content);
+            case "xlsx", "xls" -> fromWorkbook(content, filename);
             case "csv" -> fromDelimited(content, ',', "CSV");
             case "tsv" -> fromDelimited(content, '\t', "TSV");
             default -> null;
@@ -105,35 +105,81 @@ public class SpreadsheetMarkdownParser {
       }
       return ParseResult.ok(markdown, 0, 0);
     } catch (Exception e) {
-      log.warn("表格解析失败：{}（{}）", filename, e.toString());
+      // ★★ `#345` 判据 3：「日志不泄敏感值」。`e.toString()` 里**可能带着单元格原文**——
+      //   POI 的异常消息常常是 `不支持的合并区域: <把那个字符串拼进去>`，而这里处理的正是
+      //   "用户上传的表格内容"。日志是运维随手能翻、并且会随日志收集流出去的地方，
+      //   判据要的是"打文件名与异常类型，不打内容"。
+      //   ⇒ warn 只留文件名 + 异常类名；异常消息放 debug（默认不输出，出问题时由维护者显式打开）。
+      log.warn("表格解析失败，整份文件跳过：{}（{}）。", filename, e.getClass().getSimpleName());
+      log.debug("表格解析失败的详细消息：{}", filename, e);
       return ParseResult.failed(describeFailure(e, ext), "");
     }
   }
 
   // ────────────────────────── xlsx / xls ──────────────────────────
 
-  private String fromWorkbook(byte[] content) throws Exception {
+  /**
+   * 一张表读出来的东西。
+   *
+   * <p>★ {@code totalRows} 与 {@code readRows} 分开，是因为「截断」这件事必须<strong>可观测</strong> （{@code #345}）：只把
+   * {@code Math.min(...)} 写进循环里，读数和日志都看不见少了多少行 —— 用户看到的是「解析成功、入库段少一半」，而这正是本项目头号病 silent-failure
+   * 的形状。
+   *
+   * @param grid 铺平合并区域、去掉全空行之后的网格
+   * @param totalRows 原表一共多少行（{@code getLastRowNum() + 1}）
+   * @param readRows 实际读了前多少行（= {@code min(totalRows, MAX_ROWS_PER_SHEET)}）
+   */
+  private record SheetData(List<List<String>> grid, int totalRows, int readRows) {
+    boolean truncated() {
+      return totalRows > readRows;
+    }
+  }
+
+  private String fromWorkbook(byte[] content, String filename) throws Exception {
     try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(content))) {
       int sheetCount = workbook.getNumberOfSheets();
       List<String> blocks = new ArrayList<>();
       for (int i = 0; i < sheetCount; i++) {
         Sheet sheet = workbook.getSheetAt(i);
-        List<List<String>> grid = readSheet(sheet);
-        if (grid.isEmpty()) {
+        SheetData data = readSheet(sheet);
+        if (data.grid().isEmpty()) {
           continue;
         }
         // ★ 多 sheet 才加标题：单 sheet 加一个 `## Sheet1` 是噪音（且它多半是默认名）
         String title = sheetCount > 1 ? "## " + safeTitle(sheet.getSheetName()) + "\n\n" : "";
-        blocks.add(title + toGfmTable(grid));
+        String block = title + toGfmTable(data.grid());
+        if (data.truncated()) {
+          // ★ 两个地方都要留痕（#345）：日志给运维，Markdown 给用户 ——
+          //   只留日志的话，用户看到的仍是"一份被砍了一半的表"，而他会以为原表就这么多。
+          log.warn(
+              "表格 {} 的「{}」共 {} 行，超过单表上限 {} 行 ⇒ 只处理前 {} 行，其余 {} 行未导入",
+              filename,
+              sheet.getSheetName(),
+              data.totalRows(),
+              MAX_ROWS_PER_SHEET,
+              data.readRows(),
+              data.totalRows() - data.readRows());
+          block +=
+              "\n\n> ★ 本表共 "
+                  + data.totalRows()
+                  + " 行（含表头），本次只处理了前 "
+                  + data.readRows()
+                  + " 行；其余 "
+                  + (data.totalRows() - data.readRows())
+                  + " 行未导入。\n";
+        }
+        blocks.add(block);
       }
       return String.join("\n\n", blocks);
     }
   }
 
-  private List<List<String>> readSheet(Sheet sheet) {
+  private SheetData readSheet(Sheet sheet) {
     // ★ 先铺平合并区域：GFM 没有合并单元格，不铺平下游拿到的就是空串
     List<CellRangeAddress> merged = sheet.getMergedRegions();
+    int totalRows = sheet.getLastRowNum() + 1;
     int lastRow = Math.min(sheet.getLastRowNum(), MAX_ROWS_PER_SHEET - 1);
+    int readRows = Math.max(lastRow + 1, 0);
     int width = 0;
     List<String[]> raw = new ArrayList<>();
     for (int r = 0; r <= lastRow; r++) {
@@ -151,7 +197,7 @@ public class SpreadsheetMarkdownParser {
       raw.add(cells);
     }
     if (width == 0) {
-      return List.of();
+      return new SheetData(List.of(), totalRows, readRows);
     }
     // 合并区域：左上角的值铺到整个区域
     for (CellRangeAddress range : merged) {
@@ -189,7 +235,7 @@ public class SpreadsheetMarkdownParser {
       }
       grid.add(List.of(padded));
     }
-    return grid;
+    return new SheetData(grid, totalRows, readRows);
   }
 
   private static String[] widen(String[] cells, int width) {

@@ -105,6 +105,24 @@ public interface ChatStreamPort {
     void onChunk(String chunk);
 
     /**
+     * ★★ {@code #374}：端口把"立刻断开这一路上游"的动作交给调用方（<strong>可选</strong>，默认不交）。
+     *
+     * <h3>为什么需要它</h3>
+     *
+     * <p>{@link #onChunk} 那条注释说的是"抛异常即可中断" —— 但那个中断<strong>只在有块到达时</strong>
+     * 才发生。上游长时间不吐字（模型在思考、或上游卡住）时，停止请求没有任何生效点：界面已显示 「已停止」，服务端仍阻塞在读流上，上游继续计费，且不报错（本仓最贵的静默失效形状）。
+     *
+     * <p>⇒ 实现读到响应体之后调一次 {@code holder.accept(cancel)}；调用方（{@code ChatService}） 把 {@code cancel}
+     * 挂到停止信号上，信号一置上就执行 → 流被关闭 → 读循环抛异常 → 按停止收尾。
+     *
+     * <p>★ 默认实现<strong>什么都不做</strong>：兜底适配器与测试里的假实现没有可关闭的流， 它们仍然只靠 {@link #onChunk}
+     * 的检查点（行为与改动前逐字一致）。
+     *
+     * @param cancel 关闭这一路上游流的动作（实现只应调用一次；{@code cancel} 必须幂等）
+     */
+    default void onCancelAction(Runnable cancel) {}
+
+    /**
      * 这一路调用<strong>上报用量</strong>（{@code #142} ④：此前本接口没有这条通道 ⇒ 生产上 {@code done.tokens}
      * 恒为零，而"零用量"与"没有模型调用"在成本口径上完全不可分）。
      *

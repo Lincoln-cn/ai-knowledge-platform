@@ -13,36 +13,58 @@
         <el-form-item label="表单字段">
           <div v-if="!fieldCount" class="empty-hint">还没有字段。加一个，用户运行时才会被问到。</div>
           <div v-for="(field, index) in form_data.formFields" :key="index" class="field-block">
+            <!--
+              ★★ 两行、每格带固定小标题（`#386` 判据 4）。
+
+              原先五个控件挤在一行 flex 里（label / key / 类型 / 必填 / 删除），而"字段名"和"变量名"
+              只靠 placeholder 区分 —— 一旦用户输入，placeholder 就消失，两个框看起来一模一样：
+              他不知道哪个是"运行时问用户的那句话"、哪个是"后面节点里 `form_data.xxx` 引用的名字"。
+              判据要的是"配置项名称与运行时输入框一一对齐"，而 placeholder 不是名称。
+            -->
             <div class="field-row">
-            <el-input
-              :model-value="field.label"
-              placeholder="字段名（问用户的话）"
-              class="field-label"
-              @update:model-value="updateField(index, 'label', $event)"
-            />
-            <el-input
-              :model-value="field.key"
-              placeholder="变量名"
-              class="field-key"
-              @update:model-value="updateField(index, 'key', $event)"
-            />
-            <el-select
-              :model-value="field.type"
-              class="field-type"
-              @change="updateField(index, 'type', $event)"
-            >
-              <el-option label="单行文本" value="text" />
-              <el-option label="多行文本" value="textarea" />
-              <el-option label="数字" value="number" />
-              <el-option label="日期" value="date" />
-              <el-option label="下拉选择" value="select" />
-            </el-select>
-            <el-checkbox
-              :model-value="field.required"
-              @change="updateField(index, 'required', $event)"
-            >
-              必填
-            </el-checkbox>
+              <div class="field-cell">
+                <span class="field-cap">字段名（运行时问用户的那句话）</span>
+                <el-input
+                  :model-value="field.label"
+                  placeholder="例如：入住日期"
+                  class="field-label"
+                  @update:model-value="updateField(index, 'label', $event)"
+                />
+              </div>
+              <div class="field-cell">
+                <span class="field-cap">变量名（后续节点用 form_data.xxx 引用）</span>
+                <el-input
+                  :model-value="field.key"
+                  placeholder="例如：checkin_date"
+                  class="field-key"
+                  @update:model-value="updateField(index, 'key', $event)"
+                />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-cell field-type">
+                <span class="field-cap">类型</span>
+                <el-select
+                  :model-value="field.type"
+                  class="field-type-sel"
+                  @change="updateField(index, 'type', $event)"
+                >
+                  <el-option label="单行文本" value="text" />
+                  <el-option label="多行文本" value="textarea" />
+                  <el-option label="数字" value="number" />
+                  <el-option label="日期" value="date" />
+                  <el-option label="下拉选择" value="select" />
+                </el-select>
+              </div>
+              <div class="field-cell field-req">
+                <span class="field-cap">是否必填</span>
+                <el-checkbox
+                  :model-value="field.required"
+                  @change="updateField(index, 'required', $event)"
+                >
+                  必填
+                </el-checkbox>
+              </div>
               <el-button link type="danger" @click="removeField(index)">删除</el-button>
             </div>
             <el-input
@@ -199,19 +221,40 @@ function updateAsResult(value: boolean) {
 }
 .field-row {
   display: flex;
+  /* ★ 允许折行：窄侧栏（节点设置面板本来就窄）上不折行会把两个输入框压成 40px */
+  flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
+  /* ★ 对齐到"底"而不是"中"：每格上面多一行小标题，居中对齐会让输入框上下错位 */
+  align-items: flex-end;
   margin-bottom: 6px;
-
-  .field-label,
-  .field-key {
-    flex: 1;
-  }
-
-  .field-type {
-    width: 110px;
-  }
 }
+
+/* 一格 = 一行小标题 + 一个控件；两格并排就各占一半 */
+.field-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 140px;
+  /* ★ 必须写：flex 子项的默认 min-width 是 auto，长 placeholder 会把整格撑破 */
+  min-width: 0;
+}
+
+.field-cap {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.field-type {
+  flex: 0 0 110px;
+}
+.field-req {
+  flex: 0 0 auto;
+}
+.field-type-sel {
+  width: 100%;
+}
+
 .field-placeholder {
   width: 100%;
 }

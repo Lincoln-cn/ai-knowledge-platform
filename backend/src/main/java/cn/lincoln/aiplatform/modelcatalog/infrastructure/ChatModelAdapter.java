@@ -300,6 +300,26 @@ public class ChatModelAdapter implements ChatPort, SubagentChatPort {
       Duration timeout,
       java.util.function.Consumer<String> onDelta,
       java.util.function.BiConsumer<Integer, Integer> onUsage) {
+    return streamChat(modelId, messages, thinking, timeout, onDelta, onUsage, null);
+  }
+
+  /**
+   * ★★ {@code #374}：再带一个"把取消动作交回去"的出口 —— 上游 不吐字时，停止请求只有靠它才断得开。
+   *
+   * <p>★ 只有 {@code UpstreamGateway} 那条路径接它（它才握着 {@code InputStream}）。 {@code Spring AI} 那条路径（{@code
+   * ChatClient} + Reactor）暂时<strong>不接</strong>： 它的取消需要 {@code Disposable}，而那要改 {@code
+   * SpringAiChatAdapter} 的返回形状 —— 属于另一批（记在 {@code #374} 的评论里，不在这里悄悄少做一半）。
+   *
+   * @param onCancel {@code null} = 调用方不关心（行为与改动前逐字一致）
+   */
+  public boolean streamChat(
+      UUID modelId,
+      List<cn.lincoln.aiplatform.platform.model.ChatMessage> messages,
+      boolean thinking,
+      Duration timeout,
+      java.util.function.Consumer<String> onDelta,
+      java.util.function.BiConsumer<Integer, Integer> onUsage,
+      java.util.function.Consumer<Runnable> onCancel) {
     Model model = requireChatModel(modelId);
     String reasoningEffort =
         model.thinking() == cn.lincoln.aiplatform.modelcatalog.domain.ThinkingMode.TOGGLEABLE
@@ -328,7 +348,8 @@ public class ChatModelAdapter implements ChatPort, SubagentChatPort {
           onDelta,
           target.authStyle(),
           reasoningEffort,
-          onUsage);
+          onUsage,
+          onCancel);
     } catch (UpstreamGateway.UpstreamUnreachableException e) {
       throw new BusinessException(
           ErrorCode.UPSTREAM_UNAVAILABLE,

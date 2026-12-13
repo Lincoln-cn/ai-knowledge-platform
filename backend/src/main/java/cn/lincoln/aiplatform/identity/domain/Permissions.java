@@ -36,9 +36,18 @@ import java.util.Set;
  */
 public final class Permissions {
 
-  // ── 知识（6）──
+  // ── 知识（7）──
   public static final String KNOWLEDGE_VIEW = "knowledge:view";
   public static final String KNOWLEDGE_CREATE = "knowledge:create";
+
+  /**
+   * 建「我的个人知识库」（{@code #391}，用户 2026-12-03 拍板）。
+   *
+   * <p>★ 不复用 {@link #KNOWLEDGE_CREATE}：后者是「建共享库」——那是把内容放进所有人可见的池子， 而个人库只在本人对话的隐式档可见（{@code 07 §十}
+   * 三域口径）。复用同一个点会让「能建共享库的人」 与「能建自己的库的人」变成同一批人，判据「普通用户建 SHARED 库必须 403」直接失效。
+   */
+  public static final String KNOWLEDGE_CREATE_PERSONAL = "knowledge:create-personal";
+
   public static final String KNOWLEDGE_MANAGE = "knowledge:manage";
   public static final String DOCUMENT_UPLOAD = "knowledge:document:upload";
   public static final String SEGMENT_EDIT = "knowledge:segment:edit";
@@ -142,6 +151,7 @@ public final class Permissions {
       List.of(
           KNOWLEDGE_VIEW,
           KNOWLEDGE_CREATE,
+          KNOWLEDGE_CREATE_PERSONAL,
           KNOWLEDGE_MANAGE,
           DOCUMENT_UPLOAD,
           SEGMENT_EDIT,
@@ -193,8 +203,19 @@ public final class Permissions {
           CONVERSATION_SHARE,
           DASHBOARD_VIEW);
 
+  /**
+   * 普通用户。
+   *
+   * <p>★ {@link #KNOWLEDGE_CREATE_PERSONAL} 在这一档：{@code #391} 的诉求就是「普通用户能建自己的库」， 而 {@link
+   * #KNOWLEDGE_CREATE}（建共享库）仍然只给知识运营/创建者。
+   */
   private static final List<String> USER =
-      List.of(KNOWLEDGE_VIEW, ASSISTANT_VIEW, CONVERSATION_VIEW, CONVERSATION_SHARE);
+      List.of(
+          KNOWLEDGE_VIEW,
+          KNOWLEDGE_CREATE_PERSONAL,
+          ASSISTANT_VIEW,
+          CONVERSATION_VIEW,
+          CONVERSATION_SHARE);
 
   /**
    * ⚠️ {@code CREATOR} 的这份集合是**按 {@code 07 §4.1} 的功能矩阵推出来的** —— 前端 mock 里<em>没有</em>这个角色（只有

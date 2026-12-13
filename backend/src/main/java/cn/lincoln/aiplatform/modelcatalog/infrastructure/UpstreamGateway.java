@@ -496,6 +496,38 @@ public class UpstreamGateway {
       AuthStyle authStyle,
       String reasoningEffort,
       java.util.function.BiConsumer<Integer, Integer> onUsage) {
+    return streamChatCompletion(
+        model,
+        apiBase,
+        apiKey,
+        history,
+        timeout,
+        onDelta,
+        authStyle,
+        reasoningEffort,
+        onUsage,
+        null);
+  }
+
+  /**
+   * ★★ {@code #374}：把"关闭上游响应体"的动作交回去 —— 上游不吐字时，停止请求只有靠它才断得开。
+   *
+   * <p>★ 为什么在**拿到响应体之后**才交：关不掉还没建立的连接；而 {@code http.send} 阻塞在 "等响应头"那一段是 HttpClient 的同步模型决定的（那一段只由
+   * {@code timeout} 兜）。这里如实 记成已知边界，不假装覆盖。
+   *
+   * @param onCancel {@code null} = 调用方不关心
+   */
+  public boolean streamChatCompletion(
+      String model,
+      String apiBase,
+      String apiKey,
+      List<Map<String, String>> history,
+      Duration timeout,
+      java.util.function.Consumer<String> onDelta,
+      AuthStyle authStyle,
+      String reasoningEffort,
+      java.util.function.BiConsumer<Integer, Integer> onUsage,
+      java.util.function.Consumer<Runnable> onCancel) {
     Map<String, Object> payload = new java.util.LinkedHashMap<>();
     payload.put("model", model);
     payload.put("messages", history);
@@ -525,6 +557,20 @@ public class UpstreamGateway {
         String text = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
         throw new UpstreamUnreachableException(
             "上游返回 HTTP " + response.statusCode() + "：连接 " + url + " 失败。响应片段：" + abbreviate(text));
+      }
+      // ★★ `#374`：把"关掉响应体"的能力交给调用方（停止信号会直接执行它）。
+      //   关闭之后 `reader.readLine()` 立刻抛 IOException ⇒ 本方法按"上游流式调用失败"收尾，
+      //   而调用方的终态由停止信号决定（STOPPED），不是 FAILED —— 两条判据各管一段。
+      if (onCancel != null) {
+        java.io.InputStream body = response.body();
+        onCancel.accept(
+            () -> {
+              try {
+                body.close();
+              } catch (java.io.IOException ignored) {
+                // 已经关了 / 上游已经收尾：停止这件事不能被一个关闭动作拖失败
+              }
+            });
       }
       boolean[] sawFrame = {false};
       try (var reader =

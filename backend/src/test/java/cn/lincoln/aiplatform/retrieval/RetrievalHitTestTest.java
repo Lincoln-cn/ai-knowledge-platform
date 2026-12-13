@@ -258,6 +258,46 @@ class RetrievalHitTestTest {
         .contains("检索模式只支持 VECTOR / FULLTEXT / HYBRID");
   }
 
+  /**
+   * 诊断口径与展示口径<strong>各有一把尺子</strong>（{@code #344}）。
+   *
+   * <h3>★ 这两条断言各自在哪一刻会红</h3>
+   *
+   * <p>① 把 {@code diagnosticTopN} 从 {@code specOf} 里摘掉（退回只读 {@code topN}） ⇒ 第二次请求 只回 1 条（{@code
+   * topN=1}）⇒ 断言 {@code hasSize(3)} 红 —— 这正是"诊断口径没接线"的可观测形式。
+   *
+   * <p>② 把 {@code MAX_DIAGNOSTIC_TOP_N} 改回 20（或删掉那行校验）⇒ 第一次请求 {@code diagnosticTopN=50} 会 400、或者
+   * {@code 201} 不再被拦 —— 两次断言各红一次。
+   *
+   * <p>★ 为什么用 {@code topN=1} 做对照：展示条数与诊断条数<strong>必须能不同</strong>。若两者总是同一个值， "这条请求到底走了哪个口径"就不可观测 ——
+   * 而 {@code #344} 的病根正是同一个字段承担了两种语义。
+   */
+  @Test
+  void diagnosticTopNIsSeparateFromTheDisplayLimit() throws Exception {
+    Fixture f = seed();
+    String token = token("admin", "admin");
+
+    // ① 展示口径不动：21 仍被拦（诊断上限的引入没有顺带把界面能传的条数放大）
+    assertThat(hitTestRaw(token, "{\"question\":\"" + QUESTION + "\",\"topN\":21}"))
+        .as("展示口径仍是 1–20")
+        .contains("TopN 应在 1～20 之间");
+
+    // ② 诊断口径：topN=1 + diagnosticTopN=50 ⇒ 三段全回（诊断要的就是条数，不是"展示一页"）
+    String body =
+        ("{\"question\":\"%s\",\"mode\":\"HYBRID\",\"threshold\":0,\"topN\":1,"
+                + "\"diagnosticTopN\":50,\"noRefStrategy\":\"REFUSE\",\"kbIds\":[\"%s\"]}")
+            .formatted(QUESTION, f.kbId());
+    String diag = hitTestRaw(token, body);
+    assertThat(segmentIdsOf(diag))
+        .as("★ 诊断口径 50 条 ⇒ 三条命中全部返回；若 diagnosticTopN 没接进 specOf 只剩 1 条（回包：%s）", diag)
+        .hasSize(3);
+
+    // ③ 诊断口径有上限：201 被拦（没有上限就等于把"一次拉几百条"变成默认可能）
+    assertThat(hitTestRaw(token, "{\"question\":\"" + QUESTION + "\",\"diagnosticTopN\":201}"))
+        .as("诊断口径上限 200")
+        .contains("diagnosticTopN 应在 1～200 之间");
+  }
+
   // ────────────────────────── 检索参数（GET / PUT） ──────────────────────────
 
   @Test

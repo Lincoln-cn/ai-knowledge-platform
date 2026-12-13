@@ -25,6 +25,8 @@ import java.util.UUID;
  * @param maxSubQuestions 子问题数上限；缺省 {@value #DEFAULT_MAX_SUB_QUESTIONS}
  * @param multiHopEnabled 是否开启多跳（{@code 10 §3.4.2}）；缺省 <strong>false</strong>
  * @param maxHops 多跳轮数上限（含首轮）；缺省 {@value #DEFAULT_MAX_HOPS}，硬顶 {@value #MAX_HOPS_CAP}
+ * @param diagnosticTopN 诊断口径的条数（{@code #344}）；缺省 {@code null} = 按 {@link #topN} 的 {@value
+ *     #MAX_TOP_N} 上限走。上限 {@value #MAX_DIAGNOSTIC_TOP_N}
  */
 public record HitTestQuery(
     String mode,
@@ -38,10 +40,27 @@ public record HitTestQuery(
     Integer maxSubQuestions,
     Boolean multiHopEnabled,
     Integer maxHops,
-    Boolean rerankListwise) {
+    Boolean rerankListwise,
+    Integer diagnosticTopN) {
 
-  /** TopN 上限与 mock 的 PUT 校验一致（1–20）。 */
+  /**
+   * 展示口径的 TopN 上限（1–20），与 mock 的 PUT 校验一致。
+   *
+   * <p>★ {@code #344}：这个上限是为<strong>页面展示</strong>定的（一次返回给界面的条数）。 它曾经同时充当诊断上限，于是「第 21 位以后」在读数里叫「不在前
+   * 20」—— 排序问题与召回问题分不开。 现在诊断口径走 {@link #MAX_DIAGNOSTIC_TOP_N} / {@code diagnosticTopN}，两者不共用一把尺子。
+   */
   public static final int MAX_TOP_N = 20;
+
+  /**
+   * 诊断口径的 TopN 上限（{@code #344}）。
+   *
+   * <p>★ 为什么不是无限：诊断也是走同一条真检索链路，一次拉几百条会把延迟抬起来； 200 足够把"不在前 20"拆成"在 21–50 / 51–200 / 不在前
+   * 200"三组（本轮要的就是这个分辨率）。
+   *
+   * <p>★ 它与 {@link #MAX_TOP_N} 的差别<strong>不是"谁更宽"</strong>，而是语义：一个回答"界面显示几条"，
+   * 一个回答"为了判断是排序还是召回，我要看多深"。
+   */
+  public static final int MAX_DIAGNOSTIC_TOP_N = 200;
 
   /** 查询理解条数的默认值与上限（{@code 10 §8.1} / {@code §6.2} 第 3 项）—— 与 mock 的 {@code findParams} 逐字一致。 */
   public static final int DEFAULT_QUERY_COUNT = 3;
@@ -68,6 +87,15 @@ public record HitTestQuery(
 
   public int topNOrDefault() {
     return topN == null ? 5 : topN;
+  }
+
+  /**
+   * 这次请求实际要的条数：给了 {@code diagnosticTopN} 就用它，否则用展示口径的 {@code topN}。
+   *
+   * <p>★ 只在这里做一次合并，{@code RetrievalService.specOf} 直接用它的结果 —— 两处各判一次 是"改了一处忘了另一处"的入口。
+   */
+  public int diagnosticTopNOrDefault() {
+    return diagnosticTopN == null ? topNOrDefault() : diagnosticTopN;
   }
 
   /** {@code 0} = 不做查询理解（直接用原始问题）—— ★ 这是一个**合法配置**，不是错误。 */
@@ -126,6 +154,43 @@ public record HitTestQuery(
         maxSubQuestions,
         multiHopEnabled,
         maxHops,
+        null,
+        null);
+  }
+
+  /**
+   * 旧签名的构造器（{@code rerankListwise} 那一批，{@code #151}）。
+   *
+   * <p>★ {@code diagnosticTopN}（{@code #344}）加进来时，{@code RetrievalService.specOf} 与 {@code
+   * WorkflowSearchAdapter} 都是 12 参直接 {@code new} 出来的 —— 不给这个重载就全部编译失败。 缺省 {@code null} =
+   * 这次请求没指定诊断口径。
+   */
+  public HitTestQuery(
+      String mode,
+      Double threshold,
+      Integer topN,
+      String noRefStrategy,
+      List<UUID> kbIds,
+      String question,
+      Integer queryCount,
+      Boolean decomposeEnabled,
+      Integer maxSubQuestions,
+      Boolean multiHopEnabled,
+      Integer maxHops,
+      Boolean rerankListwise) {
+    this(
+        mode,
+        threshold,
+        topN,
+        noRefStrategy,
+        kbIds,
+        question,
+        queryCount,
+        decomposeEnabled,
+        maxSubQuestions,
+        multiHopEnabled,
+        maxHops,
+        rerankListwise,
         null);
   }
 }

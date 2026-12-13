@@ -92,6 +92,12 @@ public class UpstreamStreamingChatAdapter implements ChatStreamPort {
     //   前者是 B4 要管的那段等待，后者只差一次本地 flush，把 HTTP 握手算成首字会低估真实体感。
     //   ★ 用数组而不是 AtomicBoolean：本方法在一条线程上跑；用原子类会让人误以为这里有并发。
     boolean[] firstChunk = {false};
+    // ★★ `#374`：把"关闭上游响应体"的动作透传到底层 —— 它是"上游不吐字时停止也能立刻生效"的唯一载体。
+    //   这条链路是 端口 → 适配器 → `ChatModelAdapter.streamChat` → `UpstreamGateway.streamChatCompletion`，
+    //   每一层只是转手（没有任何一层可以自己造一个 cancel：只有拿到 `InputStream` 的那一层关得掉）。
+    //   ★ 下层（`UpstreamGateway`）把"关闭响应体"的动作交给 `Consumer<Runnable>`；
+    //   端口层同一个东西叫 `onCancelAction(Runnable)` —— 直接引过去，方向一致。
+    java.util.function.Consumer<Runnable> cancelHolder = callback::onCancelAction;
     try {
       boolean streamed =
           chat.streamChat(
@@ -106,7 +112,8 @@ public class UpstreamStreamingChatAdapter implements ChatStreamPort {
                 }
                 callback.onChunk(chunk);
               },
-              callback::onUsage);
+              callback::onUsage,
+              cancelHolder);
       if (!streamed) {
         // ★ 上游 200 但一个 data 帧都没有：这是"它不支持 stream:true"或"回了空"。
         //   明确报失败而不是当成功收尾 —— 否则界面会显示"生成了 0 个字的答案"。

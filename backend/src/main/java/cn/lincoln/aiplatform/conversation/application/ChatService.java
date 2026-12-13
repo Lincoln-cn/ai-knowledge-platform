@@ -3620,6 +3620,18 @@ public class ChatService {
     }
 
     /**
+     * ★★ {@code #374}：把上游的"取消动作"挂到停止信号上 —— 这一轮从此<strong>不依赖有块到达</strong>才停得下来。
+     *
+     * <p>★ 为什么挂在 {@link ChatStopSignal} 而不是这里存一个字段：停止请求来自<strong>另一个 HTTP 线程</strong> （{@code POST
+     * /conversations/…/stop}），它拿不到 {@code Run}。信号类是双方唯一的交汇点， 且它已经负责"顺序无关"（见 {@code
+     * ChatStopSignal#attachCancel}）。
+     */
+    @Override
+    public void onCancelAction(Runnable cancel) {
+      stopSignal.attachCancel(messageId, cancel);
+    }
+
+    /**
      * 按 {@code 03 §1.4} 的节奏落库：<strong>500ms 或 200 字，先到者</strong>。
      *
      * <p>★ flush 之外的正文仍在装配器的内存里，收尾时会一次补齐（见 {@code ChatTurnWriter#finish}）—— 所以"flush

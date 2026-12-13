@@ -948,7 +948,9 @@ public class RetrievalService implements SegmentRetrievalPort {
     return new Spec(
         request.mode(),
         request.threshold(),
-        request.topN(),
+        // ★ #344：诊断口径（diagnosticTopN）优先，否则展示口径的 topN ——
+        //   合并只发生在 HitTestQuery 的访问器里一处，这里不再判第二次。
+        request.diagnosticTopNOrDefault(),
         request.noRefStrategy(),
         request.kbIds(),
         request.question(),
@@ -1035,6 +1037,15 @@ public class RetrievalService implements SegmentRetrievalPort {
     }
     if (topN > HitTestQuery.MAX_TOP_N) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, "TopN 应在 1～20 之间");
+    }
+    // ★ #344：诊断口径单开一格。它**不是**把展示上限抬高 —— 展示仍 1–20，
+    //   想看到答案段排在第 23 位还是根本没召回，用 diagnosticTopN。
+    Integer diagnosticTopN = request.diagnosticTopN();
+    if (diagnosticTopN != null
+        && (diagnosticTopN < 1 || diagnosticTopN > HitTestQuery.MAX_DIAGNOSTIC_TOP_N)) {
+      throw new BusinessException(
+          ErrorCode.BAD_REQUEST,
+          "diagnosticTopN 应在 1～" + HitTestQuery.MAX_DIAGNOSTIC_TOP_N + " 之间");
     }
     // ★ 越界一律 400 而不是静默夹到边界：界面上滑块到不了的值，只可能来自直接调接口 ——
     //   "收下但按别的值跑"会让调参的人以为参数生效了
